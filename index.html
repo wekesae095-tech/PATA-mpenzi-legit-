@@ -495,8 +495,11 @@ async function loadMatches(){
   matches.forEach(p=>{const card=document.createElement("article");card.className="member-card";const photo=document.createElement("img");photo.className="member-photo";photo.alt="Profile photo for "+(p.display_name||"match");photo.loading="lazy";const photoUrl=p.photo_url||p.avatar_url||p.profile_photo_url||p.photo||"";if(typeof photoUrl==="string"&&/^https:\/\//i.test(photoUrl)){photo.src=photoUrl;photo.onerror=()=>{photo.style.display="none"}}else{photo.style.display="none"}card.append(photo);const body=document.createElement("div");body.className="member-card-body";const name=document.createElement("h4");name.textContent="💞 "+(p.display_name||"Your match");body.append(name);const detail=document.createElement("p");detail.className="member-meta";detail.textContent=[p.age?p.age+" years":"Age not shared",p.city||"Location not shared"].join(" · ");body.append(detail);const about=document.createElement("p");about.textContent=p.about||"You both liked each other.";body.append(about);const chat=document.createElement("button");chat.type="button";chat.className="action";chat.dataset.chat=p.id;chat.textContent="💬 Open chat";body.append(chat);card.append(body);addSafetyActions(card,p.id);list.append(card)});
  }catch(e){status.textContent=e.message}
 }
-let activeChatMember=null,activeChatChannel=null;
-function stopChatRealtime(){if(activeChatChannel&&supa){supa.removeChannel(activeChatChannel);activeChatChannel=null}}
+let activeChatMember=null,activeChatChannel=null,activeChatPollTimer=null;
+function stopChatRealtime(){
+ if(activeChatChannel&&supa){supa.removeChannel(activeChatChannel);activeChatChannel=null}
+ if(activeChatPollTimer){clearInterval(activeChatPollTimer);activeChatPollTimer=null}
+}
 async function openChat(memberId,name){
  stopChatRealtime();
  activeChatMember=memberId;document.querySelector("#chat-heading").textContent="Chat with "+name;
@@ -507,6 +510,9 @@ async function openChat(memberId,name){
     if(activeChatMember&&(m.sender_id===activeChatMember||m.sender_id===currentMemberId)&&
        (m.recipient_id===activeChatMember||m.recipient_id===currentMemberId))loadChatMessages();
    }).subscribe();
+ }else{
+  // Render API fallback: keep both sides in sync even without Supabase credentials.
+  activeChatPollTimer=setInterval(()=>{if(activeChatMember===memberId)loadChatMessages()},2500);
  }
  document.querySelector("#chat-panel").hidden=false;document.querySelector("#chat-status").textContent="Loading conversation…";
  await loadChatMessages();document.querySelector("#chat-panel").scrollIntoView({behavior:"smooth",block:"nearest"});
