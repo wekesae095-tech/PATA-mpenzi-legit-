@@ -403,8 +403,11 @@ app.get("/api/wallet",requireAuth,async(req,res)=>{
   } catch(e){console.error("wallet read failed",e.message);res.status(500).json({error:"Could not load wallet."})}
 });
 app.get("/api/subscriptions",requireAuth,async(req,res)=>{
-  try{const r=await pool.query("SELECT id,plan_key,status,starts_at,ends_at,message_limit,messages_used,voice_minutes,video_minutes FROM subscriptions WHERE member_id=$1 ORDER BY created_at DESC LIMIT 20",[req.member.id]);res.json({subscriptions:r.rows,plans:PLAN_RULES})}
-  catch(e){console.error("subscription read failed",e.message);res.status(500).json({error:"Could not load subscriptions."})}
+  try{
+    await pool.query("UPDATE subscriptions SET status='expired' WHERE member_id=$1 AND status='active' AND ends_at<=NOW()",[req.member.id]);
+    const r=await pool.query("SELECT id,plan_key,status,starts_at,ends_at,message_limit,messages_used,voice_minutes,video_minutes FROM subscriptions WHERE member_id=$1 ORDER BY created_at DESC LIMIT 20",[req.member.id]);
+    res.json({subscriptions:r.rows,plans:PLAN_RULES});
+  }catch(e){console.error("subscription read failed",e.message);res.status(500).json({error:"Could not load subscriptions."})}
 });
 app.post("/api/subscriptions/intent",requireAuth,async(req,res)=>{
   const planKey=String(req.body?.planKey||"");const plan=PLAN_RULES[planKey];
