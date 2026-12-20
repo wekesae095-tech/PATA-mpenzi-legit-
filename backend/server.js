@@ -103,6 +103,8 @@ await pool.query(`
 `);
 
 await pool.query("ALTER TABLE members ADD COLUMN IF NOT EXISTS token_version INTEGER NOT NULL DEFAULT 0");
+await pool.query("ALTER TABLE members ADD COLUMN IF NOT EXISTS admin_totp_secret_enc TEXT");
+await pool.query("ALTER TABLE members ADD COLUMN IF NOT EXISTS admin_totp_enabled BOOLEAN NOT NULL DEFAULT FALSE");
 
 await pool.query(`
   CREATE TABLE IF NOT EXISTS audit_events (
@@ -180,6 +182,35 @@ await pool.query(`
     ('leopard','Leopard',600,400,FALSE),('gun','Gun',400,200,FALSE),('flower','Flower',200,90,FALSE)
     ON CONFLICT(gift_key) DO NOTHING;
 `);
+function base32Encode(buffer){
+ const alphabet="ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";let bits=0,value=0,out="";
+ for(const byte of buffer){value=(value<<8)|byte;bits+=8;while(bits>=5){out+=alphabet[(value>>>(bits-5))&31];bits-=5}}
+ if(bits)out+=alphabet[(value<<(5-bits))&31];return out;
+}
+function base32Decode(input){
+ const alphabet="ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";let bits=0,value=0;const out=[];
+ for(const ch of input.replace(/=+$/,"").toUpperCase()){const n=alphabet.indexOf(ch);if(n<0)throw new Error("Invalid authenticator secret.");value=(value<<5)|n;bits+=5;if(bits>=8){out.push((value>>>(bits-8))&255);bits-=8}}
+ return Buffer.from(out);
+}
+function totpCode(secret,at=Date.now()){
+ const counter=BigInt(Math.floor(at/30000)),msg=Buffer.alloc(8);msg.writeBigUInt64BE(counter);
+ const digest=crypto.createHmac("sha1",base32Decode(secret)).update(msg).digest(),offset=digest[digest.length-1]&15;
+ const binary=((digest[offset]&127)<<24)|((digest[offset+1]&255)<<16)|((digest[offset+2]&255)<<8)|(digest[offset+3]&255);
+ return String(binary%1000000).padStart(6,"0");
+}
+function verifyTotp(secret,code){
+ if(!/^\d{6}$/.test(String(code||"")))return false;
+ const supplied=Buffer.from(String(code));for(const shift of [-30000,0,30000]){const expected=Buffer.from(totpCode(secret,Date.now()+shift));if(crypto.timingSafeEqual(supplied,expected))return true}return false;
+}
+function totpEncryptionKey(){return crypto.createHash("sha256").update(JWT_SECRET+"|pata-admin-totp-v1").digest()}
+function encryptTotpSecret(secret){
+ const iv=crypto.randomBytes(12),cipher=crypto.createCipheriv("aes-256-gcm",totpEncryptionKey(),iv),encrypted=Buffer.concat([cipher.update(secret,"utf8"),cipher.final()]);
+ return [iv.toString("base64"),cipher.getAuthTag().toString("base64"),encrypted.toString("base64")].join(".");
+}
+function decryptTotpSecret(value){
+ const [iv,tag,body]=String(value||"").split("."),decipher=crypto.createDecipheriv("aes-256-gcm",totpEncryptionKey(),Buffer.from(iv,"base64"));
+ decipher.setAuthTag(Buffer.from(tag,"base64"));return Buffer.concat([decipher.update(Buffer.from(body,"base64")),decipher.final()]).toString("utf8");
+}
 function issueSession(res, member) {
   const token = jwt.sign({ sub: member.id, email: member.email, ver: Number(member.token_version || 0) }, JWT_SECRET, { expiresIn: "7d", issuer: "pata-mpenzi-api", audience: "pata-mpenzi-app" });
   res.cookie("pata_session", token, cookieOptions);
@@ -220,10 +251,13 @@ app.post("/api/auth/login", authLimiter, async (req,res) => {
   const email = String(req.body?.email || "").trim().toLowerCase();
   const password = String(req.body?.password || "");
   try {
-    const result = await pool.query("SELECT id,email,password_hash,status,created_at,token_version FROM members WHERE email=$1", [email]);
+    const result = await pool.query("SELECT id,email,password_hash,status,created_at,token_version,admin_totp_secret_enc,admin_totp_enabled FROM members WHERE email=$1", [email]);
     const member = result.rows[0];
     if (!member || !(await bcrypt.compare(password,member.password_hash))) return res.status(401).json({ error:"Email or password is incorrect." });
     if (member.status !== "active") return res.status(403).json({ error:"This account is not active. Contact support." });
+    const roleCheck=await pool.query("SELECT role FROM admin_roles WHERE member_id=$1",[member.id]);
+    const isAdmin=roleCheck.rowCount>0||(process.env.OWNER_EMAIL||"").toLowerCase()===member.email.toLowerCase();
+    if(isAdmin&&member.admin_totp_enabled){let secret;try{secret=decryptTotpSecret(member.admin_totp_secret_enc)}catch{return res.status(503).json({error:"Administrator 2FA secret could not be opened. Contact the owner."})}if(!verifyTotp(secret,req.body?.totpCode))return res.status(401).json({error:"Enter the current six-digit administrator authenticator code."})}
     await pool.query("UPDATE members SET last_login_at=NOW() WHERE id=$1",[member.id]);
     issueSession(res,member);
     res.json({ member:{id:member.id,email:member.email,created_at:member.created_at}, message:"Signed in." });
@@ -425,9 +459,36 @@ app.post("/api/auth/logout", (_req,res) => { res.clearCookie("pata_session",{...
 async function audit(actorId, action, targetId=null, details={}) {
   await pool.query("INSERT INTO audit_events(actor_id,action,target_id,details) VALUES($1,$2,$3,$4)",[actorId,action,targetId,JSON.stringify(details)]);
 }
+app.post("/api/admin/2fa/setup",requireAuth,authLimiter,async(req,res)=>{
+ try{
+  const role=await pool.query("SELECT role FROM admin_roles WHERE member_id=$1",[req.member.id]);
+  const isOwner=(process.env.OWNER_EMAIL||"").toLowerCase()===req.member.email.toLowerCase();
+  if(!isOwner&&!role.rowCount)return res.status(403).json({error:"Administrator access required."});
+  const secret=base32Encode(crypto.randomBytes(20));
+  await pool.query("UPDATE members SET admin_totp_secret_enc=$1,admin_totp_enabled=FALSE WHERE id=$2",[encryptTotpSecret(secret),req.member.id]);
+  const issuer="Pata Mpenzi Legit",label=encodeURIComponent(issuer+":"+req.member.email);
+  const uri="otpauth://totp/"+label+"?secret="+secret+"&issuer="+encodeURIComponent(issuer)+"&algorithm=SHA1&digits=6&period=30";
+  await audit(req.member.id,"admin.2fa.setup.started",req.member.id,{});
+  res.json({secret,otpauthUri:uri,message:"Add this secret to an authenticator app, then verify the current six-digit code. This secret is shown only now."});
+ }catch(e){console.error("admin 2fa setup failed",e.message);res.status(500).json({error:"Could not start administrator 2FA setup."})}
+});
+app.post("/api/admin/2fa/verify",requireAuth,authLimiter,async(req,res)=>{
+ try{
+  const role=await pool.query("SELECT role FROM admin_roles WHERE member_id=$1",[req.member.id]),isOwner=(process.env.OWNER_EMAIL||"").toLowerCase()===req.member.email.toLowerCase();
+  if(!isOwner&&!role.rowCount)return res.status(403).json({error:"Administrator access required."});
+  const row=await pool.query("SELECT admin_totp_secret_enc FROM members WHERE id=$1",[req.member.id]);
+  if(!row.rows[0]?.admin_totp_secret_enc)return res.status(409).json({error:"Start 2FA setup first."});
+  if(!verifyTotp(decryptTotpSecret(row.rows[0].admin_totp_secret_enc),req.body?.code))return res.status(400).json({error:"Authenticator code is incorrect or expired."});
+  await pool.query("UPDATE members SET admin_totp_enabled=TRUE WHERE id=$1",[req.member.id]);
+  await audit(req.member.id,"admin.2fa.enabled",req.member.id,{});
+  res.json({enabled:true,message:"Administrator two-factor authentication is enabled. Future admin sign-ins require an authenticator code."});
+ }catch(e){console.error("admin 2fa verify failed",e.message);res.status(500).json({error:"Could not verify administrator 2FA."})}
+});
 async function requireAdmin(req,res,next) {
   try {
     const role=await pool.query("SELECT role FROM admin_roles WHERE member_id=$1",[req.member.id]);
+    const twofa=await pool.query("SELECT admin_totp_enabled FROM members WHERE id=$1",[req.member.id]);
+    if(!twofa.rows[0]?.admin_totp_enabled)return res.status(403).json({error:"Administrator access is locked until you enable authenticator two-factor authentication in the dashboard."});
     const configuredOwner=(process.env.OWNER_EMAIL||"").toLowerCase();
     if(configuredOwner && req.member.email.toLowerCase()===configuredOwner) { req.adminRole="owner"; return next(); }
     if(!role.rowCount) return res.status(403).json({error:"Administrator access required."});
