@@ -70,3 +70,11 @@ Still blocked or not production-verified:
 - PostgreSQL integration tests, migration execution against a real database, Android APK build/install and end-to-end device testing.
 
 No production deployment or public launch has been performed for these latest changes. Do not claim launch readiness until external connections and the release gates above pass.
+
+## Latest backend hardening (20 December 2026)
+- Account export now includes calls in both directions, reports submitted and received, creator gift earnings, active/expired Live and Night pass history, and security alerts.
+- Live/Night pass purchase intents are recorded server-side and remain pending until the authenticated payment-provider webhook confirms the exact amount and reference. Confirmed passes are time-bounded; Night Session is restricted to 23:55–03:55 East Africa Time and pass duration is capped at session close. International surcharge is applied to Night Session only.
+- Duplicate provider callbacks are idempotent for both subscription and Live/Night pass purchases.
+- Login, password/session security changes, safety reports, incoming gifts, staff role changes, and confirmed Live/Night passes create in-app security notifications.
+- TOTP functions are isolated in `backend/security.js` and covered by Node's built-in test runner, including the RFC 6238 SHA-1 test vector and malformed-code rejection. CI runs `npm test`.
+- These API changes do not connect a payment provider, start real-time media, or create a finished Live/Night interface. A provider webhook secret and real provider checkout are still required; database-backed integration and device tests remain outstanding.
