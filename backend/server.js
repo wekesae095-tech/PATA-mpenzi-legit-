@@ -101,6 +101,67 @@ await pool.query(`
   );
   CREATE INDEX IF NOT EXISTS member_reports_status_idx ON member_reports(status,created_at DESC);
 `);
+
+await pool.query(`
+  CREATE TABLE IF NOT EXISTS audit_events (
+    id BIGSERIAL PRIMARY KEY, actor_id UUID REFERENCES members(id), action TEXT NOT NULL,
+    target_id TEXT, details JSONB NOT NULL DEFAULT '{}'::jsonb, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  );
+  CREATE INDEX IF NOT EXISTS audit_events_created_idx ON audit_events(created_at DESC);
+  CREATE TABLE IF NOT EXISTS wallet_accounts (
+    member_id UUID PRIMARY KEY REFERENCES members(id) ON DELETE CASCADE,
+    balance_kes BIGINT NOT NULL DEFAULT 0 CHECK(balance_kes >= 0), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  );
+  CREATE TABLE IF NOT EXISTS wallet_transactions (
+    id BIGSERIAL PRIMARY KEY, member_id UUID NOT NULL REFERENCES members(id), kind TEXT NOT NULL CHECK(kind IN ('deposit','gift','withdrawal','subscription','adjustment')),
+    amount_kes BIGINT NOT NULL CHECK(amount_kes > 0), status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','confirmed','failed','reversed')),
+    provider TEXT, provider_reference TEXT UNIQUE, description TEXT NOT NULL DEFAULT '', metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), confirmed_at TIMESTAMPTZ
+  );
+  CREATE INDEX IF NOT EXISTS wallet_transactions_member_idx ON wallet_transactions(member_id,created_at DESC);
+  CREATE TABLE IF NOT EXISTS subscriptions (
+    id BIGSERIAL PRIMARY KEY, member_id UUID NOT NULL REFERENCES members(id), plan_key TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','active','expired','cancelled','failed')),
+    starts_at TIMESTAMPTZ, ends_at TIMESTAMPTZ, message_limit INTEGER NOT NULL DEFAULT 0,
+    messages_used INTEGER NOT NULL DEFAULT 0, voice_minutes INTEGER NOT NULL DEFAULT 0, video_minutes INTEGER NOT NULL DEFAULT 0,
+    payment_transaction_id BIGINT UNIQUE REFERENCES wallet_transactions(id), created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  );
+  CREATE INDEX IF NOT EXISTS subscriptions_member_idx ON subscriptions(member_id,status,ends_at DESC);
+  CREATE TABLE IF NOT EXISTS verification_requests (
+    id BIGSERIAL PRIMARY KEY, member_id UUID NOT NULL REFERENCES members(id), status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','reviewing','approved','rejected')),
+    selfie_storage_key TEXT, face_match_passed BOOLEAN NOT NULL DEFAULT FALSE, liveness_passed BOOLEAN NOT NULL DEFAULT FALSE,
+    reviewer_id UUID REFERENCES members(id), reviewer_note VARCHAR(500) NOT NULL DEFAULT '', created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), reviewed_at TIMESTAMPTZ
+  );
+  CREATE INDEX IF NOT EXISTS verification_queue_idx ON verification_requests(status,created_at);
+  CREATE TABLE IF NOT EXISTS call_sessions (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(), caller_id UUID NOT NULL REFERENCES members(id), recipient_id UUID NOT NULL REFERENCES members(id),
+    mode TEXT NOT NULL CHECK(mode IN ('voice','video')), status TEXT NOT NULL DEFAULT 'requested' CHECK(status IN ('requested','accepted','ended','declined','expired')),
+    requested_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), started_at TIMESTAMPTZ, ended_at TIMESTAMPTZ,
+    CHECK(caller_id <> recipient_id), CHECK(ended_at IS NULL OR started_at IS NULL OR ended_at <= started_at + INTERVAL '45 seconds')
+  );
+  CREATE TABLE IF NOT EXISTS safety_acknowledgements (
+    member_id UUID NOT NULL REFERENCES members(id), reminder_due_at TIMESTAMPTZ NOT NULL, acknowledged_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY(member_id,reminder_due_at)
+  );
+  CREATE TABLE IF NOT EXISTS admin_roles (
+    member_id UUID PRIMARY KEY REFERENCES members(id) ON DELETE CASCADE,
+    role TEXT NOT NULL CHECK(role IN ('owner','safety','support','finance')), created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  );
+  CREATE TABLE IF NOT EXISTS live_sessions (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(), creator_id UUID NOT NULL REFERENCES members(id), room_type TEXT NOT NULL CHECK(room_type IN ('live','night')),
+    status TEXT NOT NULL DEFAULT 'scheduled' CHECK(status IN ('scheduled','live','ended','cancelled')), starts_at TIMESTAMPTZ, ends_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  );
+  CREATE TABLE IF NOT EXISTS gift_catalog (
+    gift_key TEXT PRIMARY KEY, name TEXT NOT NULL, price_kes INTEGER NOT NULL CHECK(price_kes > 0), creator_share_kes INTEGER NOT NULL CHECK(creator_share_kes >= 0),
+    night_only BOOLEAN NOT NULL DEFAULT FALSE, enabled BOOLEAN NOT NULL DEFAULT TRUE
+  );
+  INSERT INTO gift_catalog(gift_key,name,price_kes,creator_share_kes,night_only) VALUES
+    ('universe','Universe',2000,1800,TRUE),('sun','Sun',1800,1600,TRUE),('starship','Starship',1500,1300,FALSE),
+    ('lion','Lion',1200,1000,FALSE),('tiger','Tiger',1000,800,FALSE),('elephant','Elephant',800,600,FALSE),
+    ('leopard','Leopard',600,400,FALSE),('gun','Gun',400,200,FALSE),('flower','Flower',200,90,FALSE)
+    ON CONFLICT(gift_key) DO NOTHING;
+`);
 function issueSession(res, member) {
   const token = jwt.sign({ sub: member.id, email: member.email }, JWT_SECRET, { expiresIn: "7d", issuer: "pata-mpenzi-api", audience: "pata-mpenzi-app" });
   res.cookie("pata_session", token, cookieOptions);
@@ -273,5 +334,148 @@ app.get("/api/matches", requireAuth, async (req,res) => {
   } catch(e) { console.error("matches read failed",e.message); res.status(500).json({error:"Could not load matches."}); }
 });
 app.post("/api/auth/logout", (_req,res) => { res.clearCookie("pata_session",{...cookieOptions,maxAge:undefined}); res.json({ message:"Signed out." }); });
+
+async function audit(actorId, action, targetId=null, details={}) {
+  await pool.query("INSERT INTO audit_events(actor_id,action,target_id,details) VALUES($1,$2,$3,$4)",[actorId,action,targetId,JSON.stringify(details)]);
+}
+async function requireAdmin(req,res,next) {
+  try {
+    const role=await pool.query("SELECT role FROM admin_roles WHERE member_id=$1",[req.member.id]);
+    const configuredOwner=(process.env.OWNER_EMAIL||"").toLowerCase();
+    if(configuredOwner && req.member.email.toLowerCase()===configuredOwner) { req.adminRole="owner"; return next(); }
+    if(!role.rowCount) return res.status(403).json({error:"Administrator access required."});
+    req.adminRole=role.rows[0].role; next();
+  } catch { return res.status(500).json({error:"Could not verify administrator access."}); }
+}
+const PLAN_RULES={
+  africa_6h:{price:359,hours:6,messages:15,voice:7,video:5},
+  africa_24h:{price:679,hours:24,messages:25,voice:10,video:5},
+  africa_weekly:{price:1549,hours:168,messages:35,voice:17,video:7},
+  africa_vip_weekly:{price:3429,hours:168,messages:50,voice:25,video:10},
+  africa_monthly:{price:5369,hours:720,messages:100,voice:70,video:20},
+  international_6h:{price:539,hours:6,messages:15,voice:7,video:5},
+  international_24h:{price:739,hours:24,messages:25,voice:10,video:5},
+  international_weekly:{price:1989,hours:168,messages:35,voice:17,video:7},
+  international_vip_weekly:{price:4049,hours:168,messages:50,voice:25,video:10},
+  international_monthly:{price:7327,hours:720,messages:100,voice:70,video:20}
+};
+app.get("/api/wallet",requireAuth,async(req,res)=>{
+  try {
+    await pool.query("INSERT INTO wallet_accounts(member_id) VALUES($1) ON CONFLICT DO NOTHING",[req.member.id]);
+    const [account,transactions]=await Promise.all([
+      pool.query("SELECT balance_kes FROM wallet_accounts WHERE member_id=$1",[req.member.id]),
+      pool.query("SELECT id,kind,amount_kes,status,provider,description,created_at FROM wallet_transactions WHERE member_id=$1 ORDER BY created_at DESC LIMIT 50",[req.member.id])
+    ]);
+    res.json({balanceKes:account.rows[0].balance_kes,transactions:transactions.rows});
+  } catch(e){console.error("wallet read failed",e.message);res.status(500).json({error:"Could not load wallet."})}
+});
+app.get("/api/subscriptions",requireAuth,async(req,res)=>{
+  try{const r=await pool.query("SELECT id,plan_key,status,starts_at,ends_at,message_limit,messages_used,voice_minutes,video_minutes FROM subscriptions WHERE member_id=$1 ORDER BY created_at DESC LIMIT 20",[req.member.id]);res.json({subscriptions:r.rows,plans:PLAN_RULES})}
+  catch(e){console.error("subscription read failed",e.message);res.status(500).json({error:"Could not load subscriptions."})}
+});
+app.post("/api/subscriptions/intent",requireAuth,async(req,res)=>{
+  const planKey=String(req.body?.planKey||"");const plan=PLAN_RULES[planKey];
+  if(!plan)return res.status(400).json({error:"Choose a valid subscription plan."});
+  try{
+    const recent=await pool.query("SELECT 1 FROM wallet_transactions WHERE member_id=$1 AND kind='subscription' AND created_at>NOW()-INTERVAL '20 minutes' AND status='pending'",[req.member.id]);
+    if(recent.rowCount)return res.status(429).json({error:"Please wait 20 minutes before starting another subscription purchase."});
+    const tx=await pool.query("INSERT INTO wallet_transactions(member_id,kind,amount_kes,status,description,metadata) VALUES($1,'subscription',$2,'pending',$3,$4) RETURNING id,amount_kes,status,created_at",[req.member.id,plan.price,"Subscription: "+planKey,JSON.stringify({planKey})]);
+    await pool.query("INSERT INTO subscriptions(member_id,plan_key,status,message_limit,voice_minutes,video_minutes,payment_transaction_id) VALUES($1,$2,'pending',$3,$4,$5,$6)",[req.member.id,planKey,plan.messages,plan.voice,plan.video,tx.rows[0].id]);
+    await audit(req.member.id,"subscription.intent.created",String(tx.rows[0].id),{planKey,amountKes:plan.price});
+    res.status(201).json({transaction:tx.rows[0],message:"Payment intent created. Access remains locked until the payment provider confirms payment."});
+  }catch(e){console.error("subscription intent failed",e.message);res.status(500).json({error:"Could not start subscription purchase."})}
+});
+app.get("/api/verification",requireAuth,async(req,res)=>{
+ try{const r=await pool.query("SELECT id,status,face_match_passed,liveness_passed,created_at,reviewed_at FROM verification_requests WHERE member_id=$1 ORDER BY created_at DESC LIMIT 1",[req.member.id]);res.json({verification:r.rows[0]||null,verified:!!(r.rows[0]?.status==="approved"&&r.rows[0]?.face_match_passed&&r.rows[0]?.liveness_passed)})}
+ catch(e){res.status(500).json({error:"Could not load verification status."})}
+});
+app.post("/api/verification",requireAuth,async(req,res)=>{
+ const storageKey=String(req.body?.selfieStorageKey||"").trim();
+ if(!storageKey||storageKey.length>500)return res.status(400).json({error:"Upload a selfie through the approved private verification storage first."});
+ try{
+  const r=await pool.query("INSERT INTO verification_requests(member_id,selfie_storage_key) VALUES($1,$2) RETURNING id,status,created_at",[req.member.id,storageKey]);
+  await audit(req.member.id,"verification.submitted",String(r.rows[0].id));
+  res.status(201).json({verification:r.rows[0],message:"Selfie submitted for trusted face-match, liveness and human review. No badge is active yet."});
+ }catch(e){res.status(500).json({error:"Could not submit verification."})}
+});
+app.get("/api/safety/reminder",requireAuth,async(req,res)=>{
+ try{
+  const login=await pool.query("SELECT last_login_at FROM members WHERE id=$1",[req.member.id]);
+  const since=login.rows[0]?.last_login_at;
+  const due=since?new Date(new Date(since).getTime()+7*60*60*1000):null;
+  const ack=await pool.query("SELECT MAX(acknowledged_at) AS acknowledged_at FROM safety_acknowledgements WHERE member_id=$1",[req.member.id]);
+  const next=ack.rows[0]?.acknowledged_at?new Date(new Date(ack.rows[0].acknowledged_at).getTime()+24*60*60*1000):due;
+  res.json({due:!!next&&Date.now()>=new Date(next).getTime(),nextReminderAt:next});
+ }catch(e){res.status(500).json({error:"Could not load safety reminder."})}
+});
+app.post("/api/safety/acknowledge",requireAuth,async(req,res)=>{
+ try{const now=new Date();await pool.query("INSERT INTO safety_acknowledgements(member_id,reminder_due_at) VALUES($1,$2) ON CONFLICT DO NOTHING",[req.member.id,now]);await audit(req.member.id,"safety.reminder.acknowledged");res.json({acknowledged:true,nextReminderAt:new Date(now.getTime()+24*60*60*1000)})}
+ catch(e){res.status(500).json({error:"Could not save safety acknowledgement."})}
+});
+app.post("/api/calls",requireAuth,async(req,res)=>{
+ const recipient=String(req.body?.recipientId||"");const mode=String(req.body?.mode||"");
+ if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(recipient)||recipient===req.member.id||!["voice","video"].includes(mode))return res.status(400).json({error:"Choose a valid match and either voice or video."});
+ try{
+  const allowed=await pool.query("SELECT EXISTS(SELECT 1 FROM member_likes a JOIN member_likes b ON b.from_member=a.to_member AND b.to_member=a.from_member WHERE a.from_member=$1 AND a.to_member=$2) AND NOT EXISTS(SELECT 1 FROM member_blocks bl WHERE (bl.blocker_id=$1 AND bl.blocked_id=$2) OR (bl.blocker_id=$2 AND bl.blocked_id=$1)) AS ok",[req.member.id,recipient]);
+  if(!allowed.rows[0]?.ok)return res.status(403).json({error:"Calls are available only between mutual matches."});
+  const active=await pool.query("SELECT id FROM subscriptions WHERE member_id=$1 AND status='active' AND ends_at>NOW() LIMIT 1",[req.member.id]);
+  if(!active.rowCount)return res.status(402).json({error:"An active paid subscription is required. No free calls are available."});
+  const r=await pool.query("INSERT INTO call_sessions(caller_id,recipient_id,mode) VALUES($1,$2,$3) RETURNING id,mode,status,requested_at",[req.member.id,recipient,mode]);
+  await audit(req.member.id,"call.requested",r.rows[0].id,{mode,maxSeconds:45});
+  res.status(201).json({call:r.rows[0],maxDurationSeconds:45,message:"Call request created. A connected real-time calling provider is required to establish media."});
+ }catch(e){console.error("call request failed",e.message);res.status(500).json({error:"Could not create call request."})}
+});
+app.get("/api/gifts",requireAuth,async(_req,res)=>{
+ try{const r=await pool.query("SELECT gift_key,name,price_kes,creator_share_kes,night_only FROM gift_catalog WHERE enabled=TRUE ORDER BY price_kes DESC");res.json({gifts:r.rows})}
+ catch(e){res.status(500).json({error:"Could not load gifts."})}
+});
+app.get("/api/admin/overview",requireAuth,requireAdmin,async(req,res)=>{
+ try{
+  const [members,reports,verifications,payments,subs]=await Promise.all([
+   pool.query("SELECT COUNT(*)::int AS count FROM members"),pool.query("SELECT COUNT(*)::int AS count FROM member_reports WHERE status IN ('open','reviewing')"),
+   pool.query("SELECT COUNT(*)::int AS count FROM verification_requests WHERE status IN ('pending','reviewing')"),
+   pool.query("SELECT COUNT(*)::int AS count FROM wallet_transactions WHERE status='pending'"),
+   pool.query("SELECT COUNT(*)::int AS count FROM subscriptions WHERE status='active' AND ends_at>NOW()")
+  ]);
+  res.json({role:req.adminRole,members:members.rows[0].count,openReports:reports.rows[0].count,pendingVerifications:verifications.rows[0].count,pendingPayments:payments.rows[0].count,activeSubscriptions:subs.rows[0].count});
+ }catch(e){res.status(500).json({error:"Could not load admin overview."})}
+});
+app.get("/api/admin/reports",requireAuth,requireAdmin,async(req,res)=>{
+ const r=await pool.query("SELECT id,reporter_id,reported_id,reason,details,status,created_at FROM member_reports ORDER BY created_at DESC LIMIT 200");res.json({reports:r.rows});
+});
+app.get("/api/admin/audit",requireAuth,requireAdmin,async(req,res)=>{
+ const r=await pool.query("SELECT id,actor_id,action,target_id,details,created_at FROM audit_events ORDER BY created_at DESC LIMIT 200");res.json({events:r.rows});
+});
+app.post("/api/admin/verification/:id/review",requireAuth,requireAdmin,async(req,res)=>{
+ if(!["approved","rejected","reviewing"].includes(req.body?.status))return res.status(400).json({error:"Choose a valid review status."});
+ if(req.body.status==="approved"&&(req.body.faceMatchPassed!==true||req.body.livenessPassed!==true))return res.status(400).json({error:"A verification badge requires passed face-match and liveness checks."});
+ try{
+  const r=await pool.query("UPDATE verification_requests SET status=$1,face_match_passed=$2,liveness_passed=$3,reviewer_id=$4,reviewer_note=$5,reviewed_at=NOW() WHERE id=$6 RETURNING id,member_id,status",[req.body.status,req.body.faceMatchPassed===true,req.body.livenessPassed===true,req.member.id,String(req.body.note||"").slice(0,500),req.params.id]);
+  if(!r.rowCount)return res.status(404).json({error:"Verification request not found."});
+  await audit(req.member.id,"verification.reviewed",String(req.params.id),{status:req.body.status});
+  res.json({verification:r.rows[0]});
+ }catch(e){res.status(500).json({error:"Could not review verification."})}
+});
+app.post("/api/payments/provider-confirmation",async(req,res)=>{
+ const secret=process.env.PAYMENT_WEBHOOK_SECRET;
+ if(!secret||req.get("x-pata-webhook-secret")!==secret)return res.status(401).json({error:"Payment provider authentication failed."});
+ const reference=String(req.body?.providerReference||"");const transactionId=Number(req.body?.transactionId);
+ if(!reference||!Number.isInteger(transactionId))return res.status(400).json({error:"A provider reference and transaction ID are required."});
+ const client=await pool.connect();
+ try{
+  await client.query("BEGIN");
+  const tx=await client.query("SELECT * FROM wallet_transactions WHERE id=$1 FOR UPDATE",[transactionId]);
+  if(!tx.rowCount) {await client.query("ROLLBACK");return res.status(404).json({error:"Payment intent not found."})}
+  if(tx.rows[0].status==="confirmed"){await client.query("COMMIT");return res.json({confirmed:true,duplicate:true})}
+  const paidAmount=Number(req.body?.amountKes);
+  if(paidAmount!==Number(tx.rows[0].amount_kes)){await client.query("ROLLBACK");return res.status(409).json({error:"Confirmed amount does not match the payment intent."})}
+  await client.query("UPDATE wallet_transactions SET status='confirmed',provider=$1,provider_reference=$2,confirmed_at=NOW() WHERE id=$3",[String(req.body.provider||"provider"),reference,transactionId]);
+  await client.query("UPDATE subscriptions SET status='active',starts_at=NOW(),ends_at=NOW()+((CASE plan_key WHEN 'africa_6h' THEN 6 WHEN 'africa_24h' THEN 24 WHEN 'africa_weekly' THEN 168 WHEN 'africa_vip_weekly' THEN 168 WHEN 'africa_monthly' THEN 720 WHEN 'international_6h' THEN 6 WHEN 'international_24h' THEN 24 WHEN 'international_weekly' THEN 168 WHEN 'international_vip_weekly' THEN 168 WHEN 'international_monthly' THEN 720 ELSE 0 END)*INTERVAL '1 hour') WHERE payment_transaction_id=$1",[transactionId]);
+  await client.query("INSERT INTO audit_events(actor_id,action,target_id,details) VALUES(NULL,'payment.confirmed',$1,$2)",[String(transactionId),JSON.stringify({providerReference:reference,amountKes:paidAmount})]);
+  await client.query("COMMIT");res.json({confirmed:true});
+ }catch(e){await client.query("ROLLBACK");console.error("payment confirmation failed",e.message);res.status(500).json({error:"Could not confirm payment."})}
+ finally{client.release()}
+});
+
 app.use((_req,res)=>res.status(404).json({error:"Not found"}));
 app.listen(PORT,"0.0.0.0",()=>console.log("Pata Mpenzi API listening on "+PORT));
