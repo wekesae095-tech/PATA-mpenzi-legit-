@@ -262,6 +262,11 @@ app.post("/api/auth/login", authLimiter, async (req,res) => {
     const member = result.rows[0];
     if (!member || !(await bcrypt.compare(password,member.password_hash))) return res.status(401).json({ error:"Email or password is incorrect." });
     if (member.status !== "active") return res.status(403).json({ error:"This account is not active. Contact support." });
+    const configuredOwner=(process.env.OWNER_EMAIL||"").trim().toLowerCase();
+    if(configuredOwner && configuredOwner===member.email.toLowerCase()){
+      await pool.query("INSERT INTO admin_roles(member_id,role) VALUES($1,'owner') ON CONFLICT(member_id) DO UPDATE SET role='owner'",[member.id]);
+      await pool.query("INSERT INTO audit_events(actor_id,action,target_id,details) VALUES($1,'admin.owner.provisioned',$2,$3)",[member.id,member.id,JSON.stringify({source:"verified_owner_email_login"})]);
+    }
     const roleCheck=await pool.query("SELECT role FROM admin_roles WHERE member_id=$1",[member.id]);
     const isAdmin=roleCheck.rowCount>0||(process.env.OWNER_EMAIL||"").toLowerCase()===member.email.toLowerCase();
     if(isAdmin&&member.admin_totp_enabled){let secret;try{secret=decryptTotpSecret(member.admin_totp_secret_enc)}catch{return res.status(503).json({error:"Administrator 2FA secret could not be opened. Contact the owner."})}if(!verifyTotp(secret,req.body?.totpCode))return res.status(401).json({error:"Enter the current six-digit administrator authenticator code."})}
