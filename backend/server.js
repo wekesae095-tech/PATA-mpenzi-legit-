@@ -229,7 +229,7 @@ app.post("/api/auth/change-password", requireAuth, authLimiter, async (req,res) 
     res.json({changed:true,otherSessionsRevoked:true,message:"Password changed. Other signed-in sessions have been revoked."});
   }catch(e){console.error("password change failed",e.message);res.status(500).json({error:"Could not change password right now."});}
 });
-app.post("/api/auth/revoke-sessions", requireAuth, async (req,res) => {
+app.post("/api/auth/revoke-sessions", requireAuth, authLimiter, async (req,res) => {
   try{
     await pool.query("UPDATE members SET token_version=token_version+1 WHERE id=$1",[req.member.id]);
     await audit(req.member.id,"account.sessions.revoked",req.member.id,{});
