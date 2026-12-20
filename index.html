@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#09070b"><meta name="description" content="Pata Mpenzi Legit — Love, Chat, Connect, Belong">
+<title>Pata Mpenzi Legit ❤️</title>
+<link rel="manifest" href="manifest.webmanifest">
+<style>
+:root{color-scheme:dark;--bg:#09070b;--panel:#17121b;--pink:#ff3385;--muted:#b8aab8}*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 50% -10%,#57213f 0,#160e18 38%,var(--bg) 75%);color:#fff;font:16px system-ui,sans-serif;min-height:100vh}.app{max-width:1100px;margin:auto;padding:22px}.top{display:flex;align-items:center;justify-content:space-between;gap:12px}.brand{font-weight:800;letter-spacing:.2px}.brand span{color:var(--pink)}.pill{border:1px solid #63334e;border-radius:30px;padding:8px 13px;color:#ffd5e6;font-size:12px}.hero{text-align:center;padding:54px 12px 36px}.heart{font-size:44px}.hero h1{font-size:clamp(30px,6vw,54px);margin:8px 0}.hero h1 em{color:var(--pink);font-style:normal}.tag{color:#d5c2d0;letter-spacing:2px;font-size:12px}.welcome{max-width:600px;margin:18px auto;color:var(--muted);line-height:1.6}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:12px}.tile{background:linear-gradient(145deg,#211723,#120e15);border:1px solid #392537;border-radius:18px;padding:20px 16px;min-height:112px;text-align:left;color:#fff;cursor:pointer}.tile b{display:block;margin-top:12px}.tile small{color:var(--muted)}.tile:focus,.tile:hover{border-color:var(--pink)}.room{margin-top:18px;background:#130f16;border:1px solid #382333;border-radius:18px;padding:22px;min-height:150px}.room h2{margin:0 0 8px}.room p{color:var(--muted);line-height:1.55}.status{color:#f5a8c9;font-size:12px}.footer{text-align:center;color:#887988;font-size:12px;padding:28px 0 12px}
+</style></head>
+<body><main class="app">
+<header class="top"><div class="brand">Pata Mpenzi <span>Legit ❤️</span></div><div class="pill">WELCOME • YOUR SPACE</div></header>
+<section class="hero"><div class="heart">💗</div><h1>Love. Chat. <em>Connect.</em></h1><div class="tag">LOVE • CHAT • CONNECT • BELONG</div><p class="welcome">Your Pata Mpenzi Legit app space is open. This is the first working shell — the rooms are ready for their features to be connected.</p></section>
+<section class="grid" aria-label="App sections">
+<button class="tile" data-room="Dating"><span>💞</span><b>Dating</b><small>Discover and matches</small></button>
+<button class="tile" data-room="Chats"><span>💬</span><b>Chats</b><small>Your conversations</small></button>
+<button class="tile" data-room="Live Streaming"><span>🔴</span><b>Live Streaming</b><small>Creator and viewer rooms</small></button>
+<button class="tile" data-room="Night Session"><span>🌙</span><b>Night Session</b><small>23:55 – 03:55</small></button>
+<button class="tile" data-room="Wallet"><span>👛</span><b>Wallet</b><small>Balance and transactions</small></button>
+<button class="tile" data-room="Gifts"><span>🎁</span><b>Gifts</b><small>Send and receive gifts</small></button>
+<button class="tile" data-room="Verification"><span>🛡️</span><b>Verification</b><small>Identity and safety</small></button>
+<button class="tile" data-room="Profile"><span>👤</span><b>My Profile</b><small>Your account</small></button>
+</section>
+<section class="room" aria-live="polite"><h2 id="room-title">Welcome home</h2><p id="room-copy">Choose a room above. This starter shell is intentionally simple; no payments, calls, identity checks or live broadcasts are represented as active until their real services are connected.</p><div class="status" id="room-status">APP SHELL • INITIAL BUILD</div></section>
+<div class="footer">Pata Mpenzi Legit ❤️ · No advertisements · Built as one app</div>
+</main>
+<script>
+const copy={Dating:"The Dating room is reserved for profiles, discovery, likes and matches.",Chats:"The Chats room is reserved for matched conversations. Message limit target: 105 characters.", "Live Streaming":"The Live Streaming room is reserved for creator and viewer broadcasts.", "Night Session":"The Night Session room is reserved for the paid 23:55–03:55 experience.",Wallet:"The Wallet room is reserved for deposits, payment history and balances.",Gifts:"The Gifts room is reserved for sending and receiving virtual gifts.",Verification:"The Verification room is reserved for selfie, face-match and liveness checks.",Profile:"The Profile room is reserved for your personal details and account settings."};
+document.querySelectorAll("[data-room]").forEach(b=>b.addEventListener("click",()=>{const n=b.dataset.room;document.querySelector("#room-title").textContent=n;document.querySelector("#room-copy").textContent=copy[n];document.querySelector("#room-status").textContent="ROOM OPEN • FEATURE CONNECTION PENDING"}));
+if("serviceWorker" in navigator && location.protocol.startsWith("http")) navigator.serviceWorker.register("./sw.js").catch(()=>{});
+</script></body></html>
