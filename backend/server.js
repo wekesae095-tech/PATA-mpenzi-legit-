@@ -27,7 +27,7 @@ function isAllowedOrigin(origin) {
   if (allowedOrigins.has(origin)) return true;
   try {
     const url = new URL(origin);
-    return url.protocol === "https:" && /^[a-z0-9-]+\\.vercel\\.app$/i.test(url.hostname);
+    return url.protocol === "https:" && /^[a-z0-9-]+\.vercel\.app$/i.test(url.hostname);
   } catch { return false; }
 }
 app.use(cors({ origin(origin, callback) {
