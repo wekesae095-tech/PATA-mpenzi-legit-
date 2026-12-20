@@ -421,23 +421,30 @@ app.post("/api/calls",requireAuth,async(req,res)=>{
  try{
   const allowed=await client.query("SELECT EXISTS(SELECT 1 FROM member_likes a JOIN member_likes b ON b.from_member=a.to_member AND b.to_member=a.from_member WHERE a.from_member=$1 AND a.to_member=$2) AND NOT EXISTS(SELECT 1 FROM member_blocks bl WHERE (bl.blocker_id=$1 AND bl.blocked_id=$2) OR (bl.blocker_id=$2 AND bl.blocked_id=$1)) AS ok",[req.member.id,recipient]);
   if(!allowed.rows[0]?.ok)return res.status(403).json({error:"Calls are available only between mutual matches."});
-  await client.query("BEGIN");
-  const allowance=await client.query("UPDATE subscriptions SET voice_minutes=voice_minutes-CASE WHEN $2='voice' THEN 1 ELSE 0 END,video_minutes=video_minutes-CASE WHEN $2='video' THEN 1 ELSE 0 END WHERE id=(SELECT id FROM subscriptions WHERE member_id=$1 AND status='active' AND ends_at>NOW() AND CASE WHEN $2='voice' THEN voice_minutes>0 ELSE video_minutes>0 END ORDER BY ends_at DESC LIMIT 1) RETURNING id",[req.member.id,mode]);
-  if(!allowance.rowCount){await client.query("ROLLBACK");return res.status(402).json({error:"Your active paid subscription has no remaining allowance for this call type. One voice or video call uses one allowance and lasts at most 45 seconds."});}
+  const available=await client.query("SELECT id FROM subscriptions WHERE member_id=$1 AND status='active' AND ends_at>NOW() AND CASE WHEN $2='voice' THEN voice_minutes>0 ELSE video_minutes>0 END ORDER BY ends_at DESC LIMIT 1",[req.member.id,mode]);
+  if(!available.rowCount)return res.status(402).json({error:"Your active paid subscription has no remaining allowance for this call type. One accepted voice or video call uses one allowance and lasts at most 45 seconds."});
   const r=await client.query("INSERT INTO call_sessions(caller_id,recipient_id,mode) VALUES($1,$2,$3) RETURNING id,mode,status,requested_at",[req.member.id,recipient,mode]);
-  await client.query("COMMIT");
-  await audit(req.member.id,"call.requested",r.rows[0].id,{mode,maxSeconds:45,allowanceConsumed:1});
-  res.status(201).json({call:r.rows[0],maxDurationSeconds:45,message:"Call request created. One call allowance has been consumed. Real-time media still requires a connected calling provider."});
+  await audit(req.member.id,"call.requested",r.rows[0].id,{mode,maxSeconds:45,allowanceConsumed:false});
+  res.status(201).json({call:r.rows[0],maxDurationSeconds:45,message:"Call request created. Allowance is deducted only if accepted. Real-time media still requires a connected calling provider."});
  }catch(e){await client.query("ROLLBACK").catch(()=>{});console.error("call request failed",e.message);res.status(500).json({error:"Could not create call request."})}
  finally{client.release()}
 });
 
 app.post("/api/calls/:id/accept",requireAuth,async(req,res)=>{
+ const client=await pool.connect();
  try{
-  const r=await pool.query("UPDATE call_sessions SET status='accepted',started_at=NOW() WHERE id=$1 AND recipient_id=$2 AND status='requested' AND requested_at>NOW()-INTERVAL '2 minutes' RETURNING id,mode,started_at",[req.params.id,req.member.id]);
-  if(!r.rowCount)return res.status(404).json({error:"Call request is unavailable or expired."});
-  await audit(req.member.id,"call.accepted",req.params.id,{maxSeconds:45});res.json({call:r.rows[0],maxDurationSeconds:45});
- }catch(e){res.status(500).json({error:"Could not accept call."})}
+  await client.query("BEGIN");
+  const call=await client.query("SELECT id,caller_id,recipient_id,mode FROM call_sessions WHERE id=$1 AND recipient_id=$2 AND status='requested' AND requested_at>NOW()-INTERVAL '2 minutes' FOR UPDATE",[req.params.id,req.member.id]);
+  if(!call.rowCount){await client.query("ROLLBACK");return res.status(404).json({error:"Call request is unavailable or expired."});}
+  const c=call.rows[0];
+  const allowance=await client.query("UPDATE subscriptions SET voice_minutes=voice_minutes-CASE WHEN $2='voice' THEN 1 ELSE 0 END,video_minutes=video_minutes-CASE WHEN $2='video' THEN 1 ELSE 0 END WHERE id=(SELECT id FROM subscriptions WHERE member_id=$1 AND status='active' AND ends_at>NOW() AND CASE WHEN $2='voice' THEN voice_minutes>0 ELSE video_minutes>0 END ORDER BY ends_at DESC LIMIT 1) RETURNING id",[c.caller_id,c.mode]);
+  if(!allowance.rowCount){await client.query("UPDATE call_sessions SET status='expired' WHERE id=$1",[c.id]);await client.query("COMMIT");return res.status(402).json({error:"The caller no longer has a paid call allowance. This call was not connected."});}
+  const r=await client.query("UPDATE call_sessions SET status='accepted',started_at=NOW() WHERE id=$1 RETURNING id,mode,started_at",[c.id]);
+  await client.query("COMMIT");
+  await audit(req.member.id,"call.accepted",req.params.id,{maxSeconds:45,callerAllowanceConsumed:1});
+  res.json({call:r.rows[0],maxDurationSeconds:45,message:"Accepted. Call ends after 45 seconds; a real-time media provider is still required."});
+ }catch(e){await client.query("ROLLBACK").catch(()=>{});res.status(500).json({error:"Could not accept call."})}
+ finally{client.release()}
 });
 app.post("/api/calls/:id/end",requireAuth,async(req,res)=>{
  try{
