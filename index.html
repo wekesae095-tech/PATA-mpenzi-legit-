@@ -22,10 +22,10 @@
 <header class="top"><div class="brand">Pata Mpenzi <span>Legit ❤️</span></div><div class="pill">WELCOME • YOUR SPACE</div></header>
 
 <section class="welcome-gate" aria-label="Welcome to Pata Mpenzi Legit">
-<div class="gift-scene"><img src="https://images.unsplash.com/photo-1758874089659-1820ec3eca79?auto=format&fit=crop&fm=jpg&ixid=M3wxMjA3fDB8MHxwaG90by1wYWdlfHx8fGVufDB8fHx8fA%3D%3D&ixlib=rb-4.1.0&q=60&w=1800" alt="A man giving a wrapped gift to a delighted woman" loading="eager"><span class="gift-heart" aria-hidden="true">♥</span><span class="gift-caption">A heart from him to her 💗</span></div>
+<div class="gift-scene"><img src="https://images.pexels.com/photos/6578957/pexels-photo-6578957.jpeg?auto=compress&cs=tinysrgb&w=1200" alt="A Black man surprising a Black woman with a bouquet of red roses" loading="eager"><span class="gift-heart" aria-hidden="true">♥</span><span class="gift-caption">A heart from him to her 💗</span></div>
 <div class="gift-scene"><img src="https://images.unsplash.com/photo-1758522490043-f5f8f5ffcf67?auto=format&fit=crop&fm=jpg&ixid=M3wxMjA3fDB8MHxwaG90by1wYWdlfHx8fGVufDB8fHx8fA%3D%3D&ixlib=rb-4.1.0&q=60&w=1800" alt="A woman surprising a man with a red gift" loading="lazy"><span class="gift-caption">A lovely surprise from her to him 🎁</span></div>
 <div class="welcome-actions"><a class="login" href="#auth-panel" onclick="document.querySelector('#login-email').focus()">Log in</a><a class="create" href="#auth-panel" onclick="document.querySelector('#reg-email').focus()">Create account</a></div>
-<p class="photo-credit">Photos: <a href="https://unsplash.com/photos/man-gives-woman-a-gift-with-surprised-joy-KbWItdg5DWg" target="_blank" rel="noopener">Vitaly Gariev</a> · <a href="https://unsplash.com/photos/woman-gives-man-a-gift-in-the-kitchen-lqrKWLev7Zs" target="_blank" rel="noopener">Vitaly Gariev</a> / Unsplash</p></section>\n<section class="hero"><div class="heart">💗</div><h1>Love. Chat. <em>Connect.</em></h1><div class="tag">LOVE • CHAT • CONNECT • BELONG</div><p class="welcome">Your Pata Mpenzi Legit app space is open. This is the first working shell — the rooms are ready for their features to be connected.</p></section>
+<p class="photo-credit">First photo: <a href="https://www.pexels.com/photo/black-man-giving-bouquet-of-roses-to-woman-at-table-6578957/" target="_blank" rel="noopener">Andres Ayrton / Pexels (free to use)</a> · Second photo: Unsplash</p></section>\n<section class="hero"><div class="heart">💗</div><h1>Love. Chat. <em>Connect.</em></h1><div class="tag">LOVE • CHAT • CONNECT • BELONG</div><p class="welcome">Your Pata Mpenzi Legit app space is open. This is the first working shell — the rooms are ready for their features to be connected.</p></section>
 <section class="grid" aria-label="App sections">
 <button class="tile" data-room="Dating"><span>💞</span><b>Dating</b><small>Discover and matches</small></button>
 <button class="tile" data-room="Chats"><span>💬</span><b>Chats</b><small>Your conversations</small></button>
@@ -55,39 +55,78 @@
 <section class="room" id="live-demo"><h2>🔴 Live & Night Session controls</h2><p class="muted">Preview controls only; camera broadcast and paid rooms are not connected.</p><button class="action" id="start-live">Preview Go Live</button><button class="action ghost" id="join-night">Preview Night Session</button><p id="live-status" class="status">Not broadcasting.</p></section>
 <section class="room" id="wallet-demo"><h2>👛 Wallet & payment information</h2><p class="muted">No payment can be made or credited from this preview.</p><div class="feature-grid"><div class="mini-card"><b>M-Pesa Buy Goods</b><p>Till 1951587</p></div><div class="mini-card"><b>Transaction contact</b><p>0743188689</p></div></div><p class="muted">Payment confirmation and secure ledger must be connected before deposits or subscriptions activate.</p></section><section class="room" id="auth-panel"><h2>🔐 Account access</h2><p class="muted">Create a secure online account or sign in. Your account and profile are stored in the app database.</p><div class="feature-grid"><div class="mini-card"><h3>Create account</h3><label>Email<input class="field" id="reg-email" type="email" autocomplete="email" placeholder="you@example.com"></label><label>Password<input class="field" id="reg-pass" type="password" autocomplete="new-password" minlength="10" placeholder="At least 10 characters"></label><label>Confirm password<input class="field" id="reg-confirm" type="password" autocomplete="new-password" placeholder="Repeat password"></label><label><input id="reg-adult" type="checkbox"> I confirm I am 18 or older</label><button class="action" id="register-btn">Register</button></div><div class="mini-card"><h3>Sign in</h3><label>Email<input class="field" id="login-email" type="email" autocomplete="username" placeholder="you@example.com"></label><label>Password<input class="field" id="login-pass" type="password" autocomplete="current-password" placeholder="Your password"></label><button class="action" id="login-btn">Sign in</button></div></div><div class="mini-card" style="margin-top:12px"><b id="auth-state">Not signed in</b><p class="muted" id="auth-message" aria-live="polite">Preview account status appears here.</p><button class="action ghost" id="logout-btn" disabled>Log out</button></div></section><section class="room" style="margin-top:14px"><h2>Owner administration</h2><p>Private platform control centre for the app owner and authorized staff.</p><a href="./admin.html" style="display:inline-block;background:#ff3385;color:white;text-decoration:none;padding:12px 18px;border-radius:12px;font-weight:700">Open Owner Dashboard</a><div class="status" style="margin-top:8px">Dashboard interface preview · secure admin backend connection pending</div></section><div class="footer">Pata Mpenzi Legit ❤️ · No advertisements · One app · Preview build</div>
 </main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
 const likes=new Set();document.querySelectorAll("[data-like]").forEach(b=>b.addEventListener("click",()=>{const n=b.dataset.like;if(likes.has(n)){likes.delete(n);b.textContent="♡ Like"}else{likes.add(n);b.textContent="♥ Liked"}document.querySelector("#likes-result").textContent="Likes sent: "+likes.size+" (demo only)"}));
 
 document.querySelector("#save-profile").addEventListener("click",()=>{const data={displayName:document.querySelector("#p-name").value.trim(),age:document.querySelector("#p-age").value,city:document.querySelector("#p-city").value.trim(),about:document.querySelector("#p-about").value.trim()};if(data.age&&Number(data.age)<18){document.querySelector("#profile-status").textContent="This app is for adults 18+.";return}apiRequest("/api/profile",data).then(()=>{document.querySelector("#profile-status").textContent="Saved to your online account ✓"}).catch(e=>{document.querySelector("#profile-status").textContent=e.message})});
 const ci=document.querySelector("#chat-input");ci.addEventListener("input",()=>document.querySelector("#char-count").textContent=ci.value.length);document.querySelector("#send-demo").addEventListener("click",()=>{const v=ci.value.trim();if(!v)return;const m=document.createElement("div");m.className="bubble";m.textContent=v;document.querySelector("#chat-log").appendChild(m);ci.value="";document.querySelector("#char-count").textContent="0";document.querySelector("#chat-log").scrollTop=99999});
 document.querySelector("#start-live").addEventListener("click",()=>document.querySelector("#live-status").textContent="Live setup preview selected. Camera streaming service is not connected.");document.querySelector("#join-night").addEventListener("click",()=>document.querySelector("#live-status").textContent="Night Session preview selected. Paid access and room service are not connected.");
-// Online account session through the Pata Mpenzi API.
+// Primary account provider: Supabase. Legacy Render API is fallback until Supabase project keys are configured.
+const SUPABASE_URL=window.PATA_SUPABASE_URL||"";
+const SUPABASE_ANON_KEY=window.PATA_SUPABASE_ANON_KEY||"";
+const supabaseReady=!!(SUPABASE_URL&&SUPABASE_ANON_KEY&&window.supabase);
+const supa=supabaseReady?window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}}):null;
 const API_BASE="https://pata-mpenzi-api.onrender.com";
 async function apiRequest(path,body){
  const method=path==="/api/profile"?"PUT":(body?"POST":"GET");const response=await fetch(API_BASE+path,{method,credentials:"include",headers:body?{"Content-Type":"application/json"}:{},body:body?JSON.stringify(body):undefined});
- let data={};try{data=await response.json()}catch{}
- if(!response.ok)throw new Error(data.error||"Account service unavailable.");
- return data;
+ let data={};try{data=await response.json()}catch{} if(!response.ok)throw new Error(data.error||"Account service unavailable.");return data;
 }
 function authMsg(s){document.querySelector("#auth-message").textContent=s}
 function renderAuth(member){document.querySelector("#auth-state").textContent=member?"Signed in as "+member.email:"Not signed in";document.querySelector("#logout-btn").disabled=!member}
+async function loadOnlineProfile(){
+ try{
+  if(supabaseReady){
+   const {data:{user}}=await supa.auth.getUser();if(!user)throw new Error("Please sign in first.");
+   const {data,error}=await supa.from("member_profiles").select("display_name,age,city,about").eq("member_id",user.id).maybeSingle();if(error)throw error;
+   const p=data||{};document.querySelector("#p-name").value=p.display_name||"";document.querySelector("#p-age").value=p.age||"";document.querySelector("#p-city").value=p.city||"";document.querySelector("#p-about").value=p.about||"";
+  }else{
+   const {profile}=await apiRequest("/api/profile");document.querySelector("#p-name").value=profile.display_name||"";document.querySelector("#p-age").value=profile.age||"";document.querySelector("#p-city").value=profile.city||"";document.querySelector("#p-about").value=profile.about||"";
+  }
+ }catch(e){document.querySelector("#profile-status").textContent=e.message}
+}
 document.querySelector("#register-btn").addEventListener("click",async()=>{
  const email=document.querySelector("#reg-email").value.trim().toLowerCase(),password=document.querySelector("#reg-pass").value,confirm=document.querySelector("#reg-confirm").value,adult=document.querySelector("#reg-adult").checked;
- if(password!==confirm){authMsg("Passwords do not match.");return}
- if(password.length<10){authMsg("Use at least 10 characters for your password.");return}
- if(!adult){authMsg("Confirm that you are 18 or older.");return}
+ if(password!==confirm){authMsg("Passwords do not match.");return}if(password.length<10){authMsg("Use at least 10 characters for your password.");return}if(!adult){authMsg("Confirm that you are 18 or older.");return}
  const b=document.querySelector("#register-btn");b.disabled=true;b.textContent="Creating account…";
- try{const data=await apiRequest("/api/auth/register",{email,password,adult});document.querySelector("#reg-pass").value="";document.querySelector("#reg-confirm").value="";renderAuth(data.member);authMsg("Your account has been created and saved securely online.");loadOnlineProfile();}
- catch(e){authMsg(e.message)}finally{b.disabled=false;b.textContent="Register"}
+ try{
+  if(supabaseReady){
+   const {data,error}=await supa.auth.signUp({email,password,options:{data:{age_confirmed:true}}});if(error)throw error;
+   if(data.session){renderAuth(data.user);authMsg("Account created securely. You are signed in.");await loadOnlineProfile();}
+   else authMsg("Account created. Check your email to confirm it, then log in.");
+  }else{
+   const data=await apiRequest("/api/auth/register",{email,password,adult});renderAuth(data.member);authMsg("Account created on the current online service.");await loadOnlineProfile();
+  }
+  document.querySelector("#reg-pass").value="";document.querySelector("#reg-confirm").value="";
+ }catch(e){authMsg(e.message)}finally{b.disabled=false;b.textContent="Register"}
 });
 document.querySelector("#login-btn").addEventListener("click",async()=>{
  const email=document.querySelector("#login-email").value.trim().toLowerCase(),password=document.querySelector("#login-pass").value,b=document.querySelector("#login-btn");b.disabled=true;b.textContent="Signing in…";
- try{const data=await apiRequest("/api/auth/login",{email,password});document.querySelector("#login-pass").value="";renderAuth(data.member);authMsg("You are signed in to your online account.");loadOnlineProfile();}
- catch(e){authMsg(e.message)}finally{b.disabled=false;b.textContent="Sign in"}
+ try{
+  if(supabaseReady){const {data,error}=await supa.auth.signInWithPassword({email,password});if(error)throw error;renderAuth(data.user);authMsg("Signed in to your Supabase account.");await loadOnlineProfile();}
+  else{const data=await apiRequest("/api/auth/login",{email,password});renderAuth(data.member);authMsg("Signed in to your online account.");await loadOnlineProfile();}
+  document.querySelector("#login-pass").value="";
+ }catch(e){authMsg(e.message)}finally{b.disabled=false;b.textContent="Sign in"}
 });
-document.querySelector("#logout-btn").addEventListener("click",async()=>{try{await apiRequest("/api/auth/logout",{});renderAuth(null);authMsg("You have signed out.");}catch(e){authMsg(e.message)}});
-async function loadOnlineProfile(){try{const {profile}=await apiRequest("/api/profile");document.querySelector("#p-name").value=profile.display_name||"";document.querySelector("#p-age").value=profile.age||"";document.querySelector("#p-city").value=profile.city||"";document.querySelector("#p-about").value=profile.about||"";}catch(e){document.querySelector("#profile-status").textContent=e.message}}
-(async()=>{try{const data=await apiRequest("/api/auth/me");renderAuth(data.member);authMsg("Your online session is active.");loadOnlineProfile();}catch{renderAuth(null);authMsg("Sign in or create an account to use online member services.");}})();
+document.querySelector("#logout-btn").addEventListener("click",async()=>{
+ try{if(supabaseReady){const {error}=await supa.auth.signOut();if(error)throw error;}else await apiRequest("/api/auth/logout",{});renderAuth(null);authMsg("You have signed out.");}
+ catch(e){authMsg(e.message)}
+});
+document.querySelector("#save-profile").addEventListener("click",async()=>{
+ const profile={display_name:document.querySelector("#p-name").value.trim(),age:document.querySelector("#p-age").value?Number(document.querySelector("#p-age").value):null,city:document.querySelector("#p-city").value.trim(),about:document.querySelector("#p-about").value.trim()};
+ if(profile.age!==null&&profile.age<18){document.querySelector("#profile-status").textContent="This app is for adults 18+.";return}
+ try{
+  if(supabaseReady){const {data:{user}}=await supa.auth.getUser();if(!user)throw new Error("Please sign in first.");const {error}=await supa.from("member_profiles").upsert({member_id:user.id,...profile},{onConflict:"member_id"});if(error)throw error;}
+  else await apiRequest("/api/profile",{displayName:profile.display_name,age:profile.age,city:profile.city,about:profile.about});
+  document.querySelector("#profile-status").textContent="Saved to your online account ✓";
+ }catch(e){document.querySelector("#profile-status").textContent=e.message}
+});
+(async()=>{
+ try{
+  if(supabaseReady){const {data:{session},error}=await supa.auth.getSession();if(error)throw error;renderAuth(session?.user||null);authMsg(session?.user?"Your Supabase session is active.":"Create an account or sign in.");if(session?.user)await loadOnlineProfile();}
+  else{const data=await apiRequest("/api/auth/me");renderAuth(data.member);authMsg("Signed in through the current online service. Supabase migration is prepared but not configured yet.");await loadOnlineProfile();}
+ }catch{renderAuth(null);authMsg(supabaseReady?"Create an account or sign in to your Supabase account.":"Supabase setup is prepared; the existing account service remains active until its credentials are added.");}
+})();
 const copy={Dating:"The Dating room is reserved for profiles, discovery, likes and matches.",Chats:"The Chats room is reserved for matched conversations. Message limit target: 105 characters.", "Live Streaming":"The Live Streaming room is reserved for creator and viewer broadcasts.", "Night Session":"The Night Session room is reserved for the paid 23:55–03:55 experience.",Wallet:"The Wallet room is reserved for deposits, payment history and balances.",Gifts:"The Gifts room is reserved for sending and receiving virtual gifts.",Verification:"The Verification room is reserved for selfie, face-match and liveness checks.",Profile:"The Profile room is reserved for your personal details and account settings."};
 document.querySelectorAll("[data-room]").forEach(b=>b.addEventListener("click",()=>{const n=b.dataset.room;document.querySelector("#room-title").textContent=n;document.querySelector("#room-copy").textContent=copy[n];document.querySelector("#room-status").textContent="ROOM OPEN • FEATURE CONNECTION PENDING"}));
 document.querySelectorAll("[data-plan]").forEach(b=>b.addEventListener("click",()=>{const p=b.dataset.plan.split("|");document.querySelector("#plan-detail").textContent=p[0]+" — "+p[1]+". "+p[2]}));
