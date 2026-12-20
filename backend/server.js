@@ -222,7 +222,7 @@ app.post("/api/reports", requireAuth, async (req,res) => {
 app.get("/api/messages/:memberId", requireAuth, async (req,res) => {
  const other=String(req.params.memberId||"");
  try{
-  const allowed=await pool.query("SELECT EXISTS(SELECT 1 FROM member_likes a JOIN member_likes b ON b.from_member=a.to_member AND b.to_member=a.from_member WHERE a.from_member=$1 AND a.to_member=$2) AS ok",[req.member.id,other]);
+  const allowed=await pool.query("SELECT EXISTS(SELECT 1 FROM member_likes a JOIN member_likes b ON b.from_member=a.to_member AND b.to_member=a.from_member WHERE a.from_member=$1 AND a.to_member=$2) AND NOT EXISTS(SELECT 1 FROM member_blocks bl WHERE (bl.blocker_id=$1 AND bl.blocked_id=$2) OR (bl.blocker_id=$2 AND bl.blocked_id=$1)) AS ok",[req.member.id,other]);
   if(!allowed.rows[0]?.ok) return res.status(403).json({error:"Messaging is available only after a mutual match."});
   const result=await pool.query(`
    SELECT id,sender_id,recipient_id,body,created_at FROM messages
@@ -239,7 +239,7 @@ app.post("/api/messages", requireAuth, async (req,res) => {
   return res.status(400).json({error:"Choose a valid match."});
  if(!body||body.length>105) return res.status(400).json({error:"Messages must contain 1–105 characters."});
  try{
-  const allowed=await pool.query("SELECT EXISTS(SELECT 1 FROM member_likes a JOIN member_likes b ON b.from_member=a.to_member AND b.to_member=a.from_member WHERE a.from_member=$1 AND a.to_member=$2) AS ok",[req.member.id,recipient]);
+  const allowed=await pool.query("SELECT EXISTS(SELECT 1 FROM member_likes a JOIN member_likes b ON b.from_member=a.to_member AND b.to_member=a.from_member WHERE a.from_member=$1 AND a.to_member=$2) AND NOT EXISTS(SELECT 1 FROM member_blocks bl WHERE (bl.blocker_id=$1 AND bl.blocked_id=$2) OR (bl.blocker_id=$2 AND bl.blocked_id=$1)) AS ok",[req.member.id,recipient]);
   if(!allowed.rows[0]?.ok) return res.status(403).json({error:"You can message only a mutual match."});
   const result=await pool.query("INSERT INTO messages(sender_id,recipient_id,body) VALUES($1,$2,$3) RETURNING id,sender_id,recipient_id,body,created_at",[req.member.id,recipient,body]);
   res.status(201).json({message:result.rows[0]});
