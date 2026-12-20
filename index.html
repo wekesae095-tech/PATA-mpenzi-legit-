@@ -48,7 +48,8 @@ body{background:radial-gradient(ellipse at 50% -10%,#6c2847 0,#1b101b 42%,#07060
 .room{border-radius:22px}.field{border-color:#71405c;background:#0b080e}.action{background:linear-gradient(120deg,#ff3d91,#c9005a)}
 @media(max-width:560px){.app{padding:12px}.sunset-hero{height:620px;border-radius:20px}.hero-brand{top:22px}.hero-tagline{letter-spacing:2px}.sunset-copy{bottom:25px}.welcome-actions{grid-template-columns:1fr}.welcome-actions a{padding:16px}.trust-strip{border-radius:20px;justify-content:center}.gift-pair{grid-template-columns:1fr}.gift-scene img{height:190px}}
 
-.account-menu{position:relative;z-index:30}.account-menu summary{list-style:none;cursor:pointer;width:44px;height:44px;display:grid;place-items:center;border:1px solid #a94371;border-radius:50%;background:#170e19;font-size:22px}.account-menu summary::-webkit-details-marker{display:none}.account-menu-panel{position:absolute;right:0;top:52px;width:min(260px,80vw);padding:15px;border:1px solid #a94371;border-radius:16px;background:#130d17;box-shadow:0 14px 35px #000b}.account-menu-panel p{margin:7px 0}.account-menu-panel #logout-btn{width:100%;margin-top:8px}#auth-panel [hidden]{display:none!important}#auth-panel .feature-grid{grid-template-columns:minmax(0,1fr)}\n/* Three-stage member journey: secure access -> discovery -> live */
+.account-menu{position:relative;z-index:30}.account-menu summary{list-style:none;cursor:pointer;width:44px;height:44px;display:grid;place-items:center;border:1px solid #a94371;border-radius:50%;background:#170e19;font-size:22px}.account-menu summary::-webkit-details-marker{display:none}.account-menu-panel{position:absolute;right:0;top:52px;width:min(260px,80vw);padding:15px;border:1px solid #a94371;border-radius:16px;background:#130d17;box-shadow:0 14px 35px #000b}.account-menu-panel p{margin:7px 0}.account-menu-panel #logout-btn{width:100%;margin-top:8px}#auth-panel [hidden]{display:none!important}#auth-panel .feature-grid{grid-template-columns:minmax(0,1fr)}
+/* Three-stage member journey: secure access -> discovery -> live */
 body.flow-mode .welcome-gate,body.flow-mode>.app>.grid,body.flow-mode>.app>.room:not(#auth-panel):not(#interactive-dating):not(#live-demo),body.flow-mode>.app>.footer{display:none!important}
 body.flow-mode .app{max-width:900px;padding:16px}
 body.flow-mode .top{margin-bottom:16px}
@@ -191,7 +192,8 @@ async function apiRequest(path,body){
  const method=path==="/api/profile"?"PUT":(body?"POST":"GET");const response=await fetch(API_BASE+path,{method,credentials:"include",headers:body?{"Content-Type":"application/json"}:{},body:body?JSON.stringify(body):undefined});
  let data={};try{data=await response.json()}catch{} if(!response.ok)throw new Error(data.error||"Account service unavailable.");return data;
 }
-function authMsg(s){document.querySelector("#auth-message").textContent=s}\nfunction openAccessForm(mode){const reg=document.querySelector("#register-form"),login=document.querySelector("#login-form");reg.hidden=mode!=="register";login.hidden=mode!=="login";document.querySelector("#auth-panel").scrollIntoView({behavior:"smooth",block:"start"});setTimeout(()=>document.querySelector(mode==="register"?"#reg-email":"#login-email").focus(),250)}
+function authMsg(s){document.querySelector("#auth-message").textContent=s}
+function openAccessForm(mode){const reg=document.querySelector("#register-form"),login=document.querySelector("#login-form");reg.hidden=mode!=="register";login.hidden=mode!=="login";document.querySelector("#auth-panel").scrollIntoView({behavior:"smooth",block:"start"});setTimeout(()=>document.querySelector(mode==="register"?"#reg-email":"#login-email").focus(),250)}
 let currentMemberId=null;
 function renderAuth(member){currentMemberId=member?.id||null;document.querySelector("#auth-state").textContent=member?"Signed in as "+member.email:"Not signed in";document.querySelector("#logout-btn").disabled=!member;document.querySelector("#account-menu").hidden=false}
 async function loadOnlineProfile(){
@@ -305,7 +307,8 @@ document.querySelector("#register-btn").addEventListener("click",async()=>{
 document.querySelector("#login-btn").addEventListener("click",async()=>{
  const email=document.querySelector("#login-email").value.trim().toLowerCase(),password=document.querySelector("#login-pass").value,b=document.querySelector("#login-btn");b.disabled=true;b.textContent="Signing in…";
  try{
-  if(!email||!password)throw new Error("Enter your email and password.");\n  if(supabaseReady){const {data,error}=await supa.auth.signInWithPassword({email,password});if(error)throw error;renderAuth(data.user);authMsg("Signed in to your Supabase account.");await loadOnlineProfile();}
+  if(!email||!password)throw new Error("Enter your email and password.");
+  if(supabaseReady){const {data,error}=await supa.auth.signInWithPassword({email,password});if(error)throw error;renderAuth(data.user);authMsg("Signed in to your Supabase account.");await loadOnlineProfile();}
   else{const data=await apiRequest("/api/auth/login",{email,password});renderAuth(data.member);authMsg("Signed in to your online account.");await loadOnlineProfile();}
   document.querySelector("#login-pass").value="";
  }catch(e){authMsg(e.message)}finally{b.disabled=false;b.textContent="Login"}
