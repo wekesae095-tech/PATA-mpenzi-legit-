@@ -81,7 +81,7 @@ async function loadAdmin(){
   const me=await fetch(ADMIN_API+"/api/auth/me",{credentials:"include"});
   if(!me.ok){tag.textContent="SIGN-IN REQUIRED";showAdminLogin("Your account session is not active on this dashboard. Sign in here with the same permanent account; you do not need to register again.");return;}
   const overview=await fetch(ADMIN_API+"/api/admin/overview",{credentials:"include"});const data=await overview.json();
-  if(!overview.ok){tag.textContent="ACCESS RESTRICTED";showAdminLogin(data.error||"This account is not authorized for administration.");return;}
+  if(!overview.ok){tag.textContent="ACCESS RESTRICTED";if(String(data.error||"").toLowerCase().includes("two-factor authentication")){renderTwoFactorSetup();return;}showAdminLogin(data.error||"This account is not authorized for administration.");return;}
   document.querySelector("#metric-members").textContent=data.members;
   document.querySelector("#metric-subs").textContent=data.activeSubscriptions;
   document.querySelector("#metric-reports").textContent=data.openReports;
