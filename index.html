@@ -7,10 +7,46 @@
 <link rel="manifest" href="manifest.webmanifest">
 <style>
 :root{color-scheme:dark;--bg:#09070b;--panel:#17121b;--pink:#ff3385;--muted:#b8aab8}*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 50% -10%,#57213f 0,#160e18 38%,var(--bg) 75%);color:#fff;font:16px system-ui,sans-serif;min-height:100vh}.app{max-width:1100px;margin:auto;padding:22px}.top{display:flex;align-items:center;justify-content:space-between;gap:12px}.brand{font-weight:800;letter-spacing:.2px}.brand span{color:var(--pink)}.pill{border:1px solid #63334e;border-radius:30px;padding:8px 13px;color:#ffd5e6;font-size:12px}.hero{text-align:center;padding:54px 12px 36px}.heart{font-size:44px}.hero h1{font-size:clamp(30px,6vw,54px);margin:8px 0}.hero h1 em{color:var(--pink);font-style:normal}.tag{color:#d5c2d0;letter-spacing:2px;font-size:12px}.welcome{max-width:600px;margin:18px auto;color:var(--muted);line-height:1.6}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:12px}.tile{background:linear-gradient(145deg,#211723,#120e15);border:1px solid #392537;border-radius:18px;padding:20px 16px;min-height:112px;text-align:left;color:#fff;cursor:pointer}.tile b{display:block;margin-top:12px}.tile small{color:var(--muted)}.tile:focus,.tile:hover{border-color:var(--pink)}.room{margin-top:18px;background:#130f16;border:1px solid #382333;border-radius:18px;padding:22px;min-height:150px}.room h2{margin:0 0 8px}.room p{color:var(--muted);line-height:1.55}.status{color:#f5a8c9;font-size:12px}.footer{text-align:center;color:#887988;font-size:12px;padding:28px 0 12px}
+
+.welcome-gate{max-width:760px;margin:24px auto 8px;display:grid;gap:14px}
+.gift-scene{position:relative;overflow:hidden;border:1px solid #62334e;border-radius:22px;background:linear-gradient(135deg,#31172b,#17101c 62%,#421d35);box-shadow:0 12px 34px #0007}
+.gift-scene svg{display:block;width:100%;height:auto;max-height:245px}
+.gift-caption{position:absolute;left:16px;bottom:12px;padding:7px 12px;border-radius:20px;background:#09070bdc;color:#ffe1ee;font-weight:700;font-size:13px}
+.welcome-actions{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:4px auto 8px;max-width:520px}
+.welcome-actions a{display:block;text-align:center;text-decoration:none;padding:15px 12px;border-radius:14px;font-weight:800}
+.welcome-actions .login{border:1px solid #ff77ad;color:#ffd5e6;background:#241522}
+.welcome-actions .create{background:linear-gradient(135deg,#ff3385,#c51d69);color:#fff;box-shadow:0 8px 22px #ff338544}
+@media(max-width:420px){.welcome-actions{grid-template-columns:1fr}.gift-scene svg{max-height:190px}}
 </style></head>
 <body><main class="app">
 <header class="top"><div class="brand">Pata Mpenzi <span>Legit ❤️</span></div><div class="pill">WELCOME • YOUR SPACE</div></header>
-<section class="hero"><div class="heart">💗</div><h1>Love. Chat. <em>Connect.</em></h1><div class="tag">LOVE • CHAT • CONNECT • BELONG</div><p class="welcome">Your Pata Mpenzi Legit app space is open. This is the first working shell — the rooms are ready for their features to be connected.</p></section>
+
+<section class="welcome-gate" aria-label="Welcome to Pata Mpenzi Legit">
+  <div class="gift-scene">
+    <svg viewBox="0 0 720 260" role="img" aria-label="A man offering a heart-shaped gift to a woman">
+      <defs><linearGradient id="skyA" x2="1" y2="1"><stop stop-color="#8c315f"/><stop offset="1" stop-color="#28172e"/></linearGradient><linearGradient id="heartA" x2="1" y2="1"><stop stop-color="#ff8ab9"/><stop offset="1" stop-color="#ff287f"/></linearGradient></defs>
+      <rect width="720" height="260" fill="url(#skyA)"/><circle cx="580" cy="48" r="80" fill="#f7a6c9" opacity=".12"/><path d="M0 220Q160 175 300 220T720 205V260H0" fill="#130e19" opacity=".7"/>
+      <g transform="translate(160 35)"><circle cx="110" cy="55" r="35" fill="#9b5b45"/><path d="M76 55Q75 10 112 17Q145 17 145 54L133 42Q111 56 80 45Z" fill="#20151b"/><path d="M62 220Q65 110 110 105Q160 108 164 220" fill="#243b50"/><path d="M145 137L210 113" stroke="#9b5b45" stroke-width="16" stroke-linecap="round"/><path d="M210 113L247 121" stroke="#9b5b45" stroke-width="12" stroke-linecap="round"/></g>
+      <g transform="translate(390 32)"><circle cx="105" cy="58" r="34" fill="#b97859"/><path d="M70 57Q67 5 111 15Q151 20 141 67L130 38Q104 50 76 42Z" fill="#24151d"/><path d="M54 220Q55 112 105 108Q158 111 162 220" fill="#a72c64"/><path d="M64 139L18 117" stroke="#b97859" stroke-width="15" stroke-linecap="round"/></g>
+      <path d="M345 112C328 91 294 108 310 132L345 164L380 132C396 108 362 91 345 112Z" fill="url(#heartA)" stroke="#ffd4e5" stroke-width="3"/><path d="M343 119L349 145" stroke="#fff" stroke-width="3" opacity=".7"/>
+      <g fill="#ffd5e6" opacity=".85"><path d="M70 50l5 12 12 5-12 5-5 12-5-12-12-5 12-5z"/><path d="M640 105l4 10 10 4-10 4-4 10-4-10-10-4 10-4z"/></g>
+    </svg><span class="gift-caption">A heart from him to her 💗</span>
+  </div>
+  <div class="gift-scene">
+    <svg viewBox="0 0 720 260" role="img" aria-label="A woman giving a wrapped gift to a man">
+      <defs><linearGradient id="skyB" x2="1" y2="1"><stop stop-color="#512044"/><stop offset="1" stop-color="#171020"/></linearGradient></defs>
+      <rect width="720" height="260" fill="url(#skyB)"/><circle cx="130" cy="42" r="76" fill="#ffb1d0" opacity=".1"/><path d="M0 218Q170 182 330 220T720 210V260H0" fill="#100c16" opacity=".8"/>
+      <g transform="translate(145 28)"><circle cx="112" cy="58" r="35" fill="#a9674e"/><path d="M76 57Q72 3 116 14Q157 20 148 83L137 37Q111 52 81 43Z" fill="#171117"/><path d="M60 220Q62 110 112 107Q164 110 166 220" fill="#d33d83"/><path d="M160 142L222 124" stroke="#a9674e" stroke-width="15" stroke-linecap="round"/></g>
+      <g transform="translate(425 34)"><circle cx="102" cy="55" r="34" fill="#81513f"/><path d="M68 54Q68 13 106 15Q142 18 137 58L126 38Q100 51 73 43Z" fill="#21171b"/><path d="M52 220Q54 111 102 107Q151 111 155 220" fill="#34536a"/><path d="M54 142L-2 126" stroke="#81513f" stroke-width="15" stroke-linecap="round"/></g>
+      <g transform="translate(320 126)"><rect x="-26" y="-8" width="78" height="64" rx="7" fill="#ffb5d1"/><path d="M13 -8V56M-26 14H52" stroke="#c21d69" stroke-width="8"/><path d="M13 -8Q-17 -38 -20 -12Q-20 2 13 -1Q43 -38 48 -12Q48 2 13 -1" fill="none" stroke="#ffd9e8" stroke-width="7"/></g>
+      <g fill="#ffd5e6" opacity=".8"><path d="M610 45l5 12 12 5-12 5-5 12-5-12-12-5 12-5z"/><path d="M88 132l4 10 10 4-10 4-4 10-4-10-10-4 10-4z"/></g>
+    </svg><span class="gift-caption">A lovely surprise from her to him 🎁</span>
+  </div>
+  <div class="welcome-actions">
+    <a class="login" href="#auth-panel" onclick="document.querySelector('#login-email').focus()">Log in</a>
+    <a class="create" href="#auth-panel" onclick="document.querySelector('#reg-email').focus()">Create account</a>
+  </div>
+</section>\n<section class="hero"><div class="heart">💗</div><h1>Love. Chat. <em>Connect.</em></h1><div class="tag">LOVE • CHAT • CONNECT • BELONG</div><p class="welcome">Your Pata Mpenzi Legit app space is open. This is the first working shell — the rooms are ready for their features to be connected.</p></section>
 <section class="grid" aria-label="App sections">
 <button class="tile" data-room="Dating"><span>💞</span><b>Dating</b><small>Discover and matches</small></button>
 <button class="tile" data-room="Chats"><span>💬</span><b>Chats</b><small>Your conversations</small></button>
