@@ -43,6 +43,15 @@ await pool.query(`
     last_login_at TIMESTAMPTZ
   );
   CREATE INDEX IF NOT EXISTS members_created_at_idx ON members(created_at DESC);
+  CREATE TABLE IF NOT EXISTS member_profiles (
+    member_id UUID PRIMARY KEY REFERENCES members(id) ON DELETE CASCADE,
+    display_name VARCHAR(40) NOT NULL DEFAULT '',
+    age SMALLINT,
+    city VARCHAR(40) NOT NULL DEFAULT '',
+    about VARCHAR(240) NOT NULL DEFAULT '',
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CHECK (age IS NULL OR age BETWEEN 18 AND 99)
+  );
 `);
 function issueSession(res, member) {
   const token = jwt.sign({ sub: member.id, email: member.email }, JWT_SECRET, { expiresIn: "7d", issuer: "pata-mpenzi-api", audience: "pata-mpenzi-app" });
