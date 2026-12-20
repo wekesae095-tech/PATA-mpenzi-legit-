@@ -18,14 +18,14 @@ body{background:radial-gradient(ellipse at 50% -10%,#54203e 0,#1a101b 42%,#07060
 a{color:#ff9bc4}th{color:#ffd0e2}
 </style></head>
 <body><main class="wrap">
-<header class="top"><div class="brand">Pata Mpenzi <span>Legit ❤️</span> · Owner Dashboard</div><div class="row"><span class="tag">DASHBOARD PREVIEW</span><a href="./">Back to app</a></div></header>
+<header class="top"><div class="brand">Pata Mpenzi <span>Legit ❤️</span> · Owner Dashboard</div><div class="row"><span class="tag" id="admin-connection">SECURE ADMIN CHECK</span><a href="./">Back to app</a></div></header>
 <section class="hero"><h1>Control Centre</h1><div class="muted">Owner overview · members · safety · payments · platform operations</div></section>
-<div class="warning"><b>Security notice:</b> This is the dashboard interface preview. It is not yet connected to the production database or admin authentication. No real user, payment, verification or moderation action is performed here. Do not use it to manage real accounts until backend authorization, audit logging and two-factor authentication are connected.</div>
+<div class="warning" id="admin-notice"><b>Secure access:</b> Sign in to the member app with an authorized owner or staff account. Administrative data is loaded from the protected backend; unavailable controls remain disabled.</div>
 <section class="grid">
-<div class="card"><div class="metric">—</div><div class="metric-label">Registered members · awaiting database</div></div>
-<div class="card"><div class="metric">—</div><div class="metric-label">Active subscriptions · awaiting payment ledger</div></div>
-<div class="card"><div class="metric">—</div><div class="metric-label">Reports awaiting review</div></div>
-<div class="card"><div class="metric">—</div><div class="metric-label">Verification reviews</div></div>
+<div class="card"><div class="metric" id="metric-members">—</div><div class="metric-label">Registered members</div></div>
+<div class="card"><div class="metric" id="metric-subs">—</div><div class="metric-label">Active subscriptions</div></div>
+<div class="card"><div class="metric" id="metric-reports">—</div><div class="metric-label">Reports awaiting review</div></div>
+<div class="card"><div class="metric" id="metric-verifications">—</div><div class="metric-label">Verification reviews</div></div>
 </section>
 <div class="layout">
 <nav class="nav" aria-label="Dashboard sections">
@@ -46,4 +46,22 @@ a{color:#ff9bc4}th{color:#ffd0e2}
 <footer class="foot">Pata Mpenzi Legit ❤️ · Private administration workspace · Preview only</footer>
 </main><script>
 document.querySelectorAll("[data-tab]").forEach(b=>b.addEventListener("click",()=>{document.querySelectorAll("[data-tab]").forEach(x=>x.classList.toggle("active",x===b));document.querySelectorAll(".section").forEach(x=>x.classList.toggle("active",x.id===b.dataset.tab))}));
+const ADMIN_API="https://pata-mpenzi-api.onrender.com";
+async function loadAdmin(){
+ const tag=document.querySelector("#admin-connection"),notice=document.querySelector("#admin-notice");
+ try{
+  const me=await fetch(ADMIN_API+"/api/auth/me",{credentials:"include"});if(!me.ok)throw new Error("Sign in to the member app first, then open this dashboard.");
+  const overview=await fetch(ADMIN_API+"/api/admin/overview",{credentials:"include"});const data=await overview.json();
+  if(!overview.ok)throw new Error(data.error||"This account does not have administrator permissions.");
+  document.querySelector("#metric-members").textContent=data.members;
+  document.querySelector("#metric-subs").textContent=data.activeSubscriptions;
+  document.querySelector("#metric-reports").textContent=data.openReports;
+  document.querySelector("#metric-verifications").textContent=data.pendingVerifications;
+  tag.textContent="CONNECTED · "+String(data.role).toUpperCase();
+  notice.textContent="Protected backend connected. Owner/staff permissions are enforced by the server. Pending payments: "+data.pendingPayments+".";
+  const health=document.querySelector("#overview .muted");if(health)health.textContent="Authenticated administrator session · live database metrics loaded.";
+ }catch(e){tag.textContent="ACCESS RESTRICTED";notice.textContent=e.message+" Owner access requires the OWNER_EMAIL setting or an assigned staff role. No admin action has been performed."}
+}
+loadAdmin();
+
 </script></body></html>
