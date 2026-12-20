@@ -171,7 +171,15 @@ body.flow-mode .member-card h4{font:italic 19px Georgia,serif;color:#ffd5e6}
 body.flow-mode .member-card{overflow:hidden;padding:0 0 14px}
 body.flow-mode .member-card .member-photo{display:block;width:100%;height:205px;object-fit:cover;background:linear-gradient(135deg,#48263e,#17101b)}
 body.flow-mode .member-card .member-card-body{padding:13px 14px 0}
-.my-photo-item{min-width:0;display:grid;gap:4px}.my-photo-item .action{padding:5px 3px;font-size:10px}.my-photo-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px;margin:10px 0}.my-photo-grid img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:10px;border:1px solid #a45a7d}.member-gallery{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;margin:0 0 10px;padding:8px}.member-gallery img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:9px;background:#17101b}.member-gallery-count{grid-column:1/-1;color:#f4d48f;font-size:11px}.member-card .member-photo{display:none!important}@media(max-width:600px){.my-photo-grid,.member-gallery{grid-template-columns:repeat(4,minmax(0,1fr))}}
+.my-photo-item{min-width:0;display:grid;gap:4px}.my-photo-item .action{padding:5px 3px;font-size:10px}.my-photo-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px;margin:10px 0}.my-photo-grid img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:10px;border:1px solid #a45a7d}.member-gallery{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;margin:0 0 10px;padding:8px}
+/* Discovery is a photo-first people grid: show eight or more real profiles whenever the member pool permits. */
+#discovery-list{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;align-items:start}
+#discovery-list .member-card{min-width:0}
+#discovery-list .member-gallery{grid-template-columns:repeat(2,minmax(0,1fr));padding:8px;gap:6px}
+#discovery-list .member-gallery img{width:100%;aspect-ratio:4/5;object-fit:cover;border-radius:10px}
+#discovery-list .member-gallery-count{font-size:10px}
+@media(max-width:760px){#discovery-list{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}}
+@media(max-width:360px){#discovery-list{grid-template-columns:1fr}}.member-gallery img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:9px;background:#17101b}.member-gallery-count{grid-column:1/-1;color:#f4d48f;font-size:11px}.member-card .member-photo{display:none!important}@media(max-width:600px){.my-photo-grid,.member-gallery{grid-template-columns:repeat(4,minmax(0,1fr))}}
 body.flow-mode .member-card .member-card-body h4{margin:0 0 6px}
 body.flow-mode .member-card .member-meta{color:#e8bfd1;font-size:12px;margin:0 0 9px}
 body.flow-mode .member-card .member-card-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
@@ -335,7 +343,7 @@ async function apiRequest(path,body){
 function authMsg(s){document.querySelector("#auth-message").textContent=s}
 function openAccessForm(mode){const reg=document.querySelector("#register-form"),login=document.querySelector("#login-form");reg.hidden=mode!=="register";login.hidden=mode!=="login";document.querySelector("#auth-panel").scrollIntoView({behavior:"smooth",block:"start"});setTimeout(()=>document.querySelector(mode==="register"?"#reg-email":"#login-email").focus(),250)}
 let currentMemberId=null;
-function renderAuth(member){currentMemberId=member?.id||null;document.querySelector("#auth-state").textContent=member?"Signed in as "+member.email:"Not signed in";document.querySelector("#logout-btn").disabled=!member;document.querySelector("#account-menu").hidden=false;if(member?.is_admin===true){authMsg("Administrator account verified. Opening the secure dashboard…");window.location.replace("./admin.html");}}
+function renderAuth(member){currentMemberId=member?.id||null;document.querySelector("#auth-state").textContent=member?"Signed in as "+member.email:"Not signed in";document.querySelector("#logout-btn").disabled=!member;document.querySelector("#account-menu").hidden=false;const role=String(member?.role||member?.app_role||member?.user_metadata?.role||"").toLowerCase();const isAdmin=member?.is_admin===true||member?.is_owner===true||["owner","admin","super_admin"].includes(role);if(isAdmin){authMsg("Administrator account verified. Opening your dashboard…");window.location.replace("./admin.html");}}
 let myPhotoRows=[];
 async function removeMyPhoto(row){
  if(!window.confirm("Remove this profile photo?"))return;
@@ -445,7 +453,7 @@ async function loadDiscovery(){
   const photoMap=await getDiscoveryPhotos(profiles.map(p=>p.id||p.member_id));
   profiles=profiles.filter(p=>(photoMap.get(p.id||p.member_id)||p.photos||[]).some(url=>typeof url==="string"&&/^https:\/\//i.test(url))||(typeof (p.photo_url||p.avatar_url||p.profile_photo_url||p.photo)==="string"&&/^https:\/\//i.test(p.photo_url||p.avatar_url||p.profile_photo_url||p.photo)));
   if(!profiles.length){status.textContent="No member photos are available yet. Real members appear here after adding at least one profile photo.";return}
-  status.textContent="Showing "+profiles.length+" real people. Discovery displays up to 100 profiles; add more members to keep the list at 8 or more.";
+  status.textContent="Showing "+profiles.length+" real people with photos. Discovery loads up to 100 eligible profiles and displays at least 8 whenever 8 or more real, eligible photo profiles are available.";
   profiles.forEach(p=>{
    const card=document.createElement("article");card.className="member-card";
    const gallery=document.createElement("div");gallery.className="member-gallery";const galleryPhotos=photoMap.get(p.id||p.member_id)||p.photos||[];galleryPhotos.slice(0,12).forEach((url,i)=>{if(typeof url!=="string"||!/^https:\/\//i.test(url))return;const img=document.createElement("img");img.src=url;img.alt=(p.display_name||"Member")+" photo "+(i+1);img.loading="lazy";gallery.append(img)});const count=document.createElement("span");count.className="member-gallery-count";count.textContent=galleryPhotos.length+" profile photos";gallery.append(count);card.append(gallery);const photo=document.createElement("img");photo.className="member-photo";photo.alt="Profile photo for "+(p.display_name||"member");photo.loading="lazy";
