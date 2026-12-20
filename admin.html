@@ -47,6 +47,21 @@ a{color:#ff9bc4}th{color:#ffd0e2}
 </main><script>
 document.querySelectorAll("[data-tab]").forEach(b=>b.addEventListener("click",()=>{document.querySelectorAll("[data-tab]").forEach(x=>x.classList.toggle("active",x===b));document.querySelectorAll(".section").forEach(x=>x.classList.toggle("active",x.id===b.dataset.tab))}));
 const ADMIN_API="https://pata-mpenzi-api.onrender.com";
+function renderTwoFactorSetup(){
+ const notice=document.querySelector("#admin-notice");notice.replaceChildren();
+ const box=document.createElement("div");box.className="card";
+ const heading=document.createElement("b");heading.textContent="Enable administrator two-factor authentication";box.append(heading);
+ const explanation=document.createElement("p");explanation.className="muted";explanation.textContent="Use an authenticator app (Google Authenticator, Microsoft Authenticator, 1Password or similar). Generate a secret, add it manually to the app, then verify a current six-digit code.";box.append(explanation);
+ const generate=document.createElement("button");generate.className="btn primary";generate.textContent="Generate setup secret";box.append(generate);
+ const secret=document.createElement("p");secret.className="muted";secret.style.wordBreak="break-all";box.append(secret);
+ const uri=document.createElement("p");uri.className="muted";uri.style.wordBreak="break-all";box.append(uri);
+ const code=document.createElement("input");code.className="field";code.inputMode="numeric";code.maxLength=6;code.placeholder="Six-digit authenticator code";code.autocomplete="one-time-code";box.append(code);
+ const verify=document.createElement("button");verify.className="btn primary";verify.textContent="Verify and enable 2FA";verify.disabled=true;box.append(verify);
+ const result=document.createElement("p");result.className="muted";box.append(result);
+ generate.addEventListener("click",async()=>{generate.disabled=true;result.textContent="Creating secret…";try{const r=await fetch(ADMIN_API+"/api/admin/2fa/setup",{method:"POST",credentials:"include"}),d=await r.json();if(!r.ok)throw new Error(d.error||"Could not create setup secret.");secret.textContent="Secret: "+d.secret;uri.textContent="Authenticator setup URI: "+d.otpauthUri;verify.disabled=false;result.textContent="Secret generated. Add it to your authenticator app before verifying."}catch(e){result.textContent=e.message}finally{generate.disabled=false}});
+ verify.addEventListener("click",async()=>{verify.disabled=true;result.textContent="Checking code…";try{const r=await fetch(ADMIN_API+"/api/admin/2fa/verify",{method:"POST",credentials:"include",headers:{"Content-Type":"application/json"},body:JSON.stringify({code:code.value.trim()})}),d=await r.json();if(!r.ok)throw new Error(d.error||"Verification failed.");result.textContent=d.message;setTimeout(loadAdmin,700)}catch(e){result.textContent=e.message;verify.disabled=false}});
+ notice.append(box);
+}
 async function loadAdmin(){
  const tag=document.querySelector("#admin-connection"),notice=document.querySelector("#admin-notice");
  try{
@@ -60,7 +75,7 @@ async function loadAdmin(){
   tag.textContent="CONNECTED · "+String(data.role).toUpperCase();
   notice.textContent="Protected backend connected. Owner/staff permissions are enforced by the server. Pending payments: "+data.pendingPayments+".";
   const health=document.querySelector("#overview .muted");if(health)health.textContent="Authenticated administrator session · live database metrics loaded.";
- }catch(e){tag.textContent="ACCESS RESTRICTED";notice.textContent=e.message+" Owner access requires the OWNER_EMAIL setting or an assigned staff role. No admin action has been performed."}
+ }catch(e){tag.textContent="ACCESS RESTRICTED";notice.textContent=e.message+" Owner access requires the OWNER_EMAIL setting or an assigned staff role. No admin action has been performed.";if(String(e.message).toLowerCase().includes("two-factor authentication"))renderTwoFactorSetup()}
 }
 loadAdmin();
 
