@@ -52,6 +52,15 @@ await pool.query(`
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     CHECK (age IS NULL OR age BETWEEN 18 AND 99)
   );
+  CREATE TABLE IF NOT EXISTS member_likes (
+    id BIGSERIAL PRIMARY KEY,
+    from_member UUID NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+    to_member UUID NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE(from_member,to_member),
+    CHECK(from_member <> to_member)
+  );
+  CREATE INDEX IF NOT EXISTS member_likes_to_idx ON member_likes(to_member);
 `);
 function issueSession(res, member) {
   const token = jwt.sign({ sub: member.id, email: member.email }, JWT_SECRET, { expiresIn: "7d", issuer: "pata-mpenzi-api", audience: "pata-mpenzi-app" });
@@ -123,6 +132,48 @@ app.put("/api/profile", requireAuth, async (req,res) => {
     );
     res.json({profile:result.rows[0],message:"Profile saved online."});
   } catch(e) { console.error("profile save failed",e.message); res.status(500).json({error:"Could not save your profile."}); }
+});
+app.get("/api/discovery", requireAuth, async (req,res) => {
+  try {
+    const result = await pool.query(`
+      SELECT p.member_id AS id,p.display_name,p.age,p.city,p.about,
+        EXISTS(SELECT 1 FROM member_likes back WHERE back.from_member=p.member_id AND back.to_member=$1) AS liked_you
+      FROM member_profiles p
+      JOIN members m ON m.id=p.member_id
+      WHERE m.status='active' AND m.age_confirmed=TRUE AND p.member_id<>$1
+        AND p.display_name<>'' AND p.age>=18
+        AND NOT EXISTS(SELECT 1 FROM member_likes mine WHERE mine.from_member=$1 AND mine.to_member=p.member_id)
+      ORDER BY p.updated_at DESC
+      LIMIT 50
+    `,[req.member.id]);
+    res.json({profiles:result.rows});
+  } catch(e) { console.error("discovery read failed",e.message); res.status(500).json({error:"Could not load people right now."}); }
+});
+app.post("/api/likes", requireAuth, async (req,res) => {
+  const target=String(req.body?.memberId||"");
+  if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(target) || target===req.member.id)
+    return res.status(400).json({error:"Choose a valid member."});
+  try {
+    const eligible=await pool.query("SELECT 1 FROM members m JOIN member_profiles p ON p.member_id=m.id WHERE m.id=$1 AND m.status='active' AND m.age_confirmed=TRUE AND p.display_name<>'' AND p.age>=18",[target]);
+    if(!eligible.rowCount) return res.status(404).json({error:"This profile is no longer available."});
+    await pool.query("INSERT INTO member_likes(from_member,to_member) VALUES($1,$2) ON CONFLICT(from_member,to_member) DO NOTHING",[req.member.id,target]);
+    const mutual=await pool.query("SELECT EXISTS(SELECT 1 FROM member_likes WHERE from_member=$1 AND to_member=$2) AS matched",[target,req.member.id]);
+    res.json({liked:true,matched:mutual.rows[0].matched,message:mutual.rows[0].matched?"It's a match! You both liked each other.":"Like saved."});
+  } catch(e) { console.error("like failed",e.message); res.status(500).json({error:"Could not save that like."}); }
+});
+app.get("/api/matches", requireAuth, async (req,res) => {
+  try {
+    const result=await pool.query(`
+      SELECT p.member_id AS id,p.display_name,p.age,p.city,p.about
+      FROM member_likes mine
+      JOIN member_likes theirs ON theirs.from_member=mine.to_member AND theirs.to_member=mine.from_member
+      JOIN member_profiles p ON p.member_id=mine.to_member
+      WHERE mine.from_member=$1
+      ORDER BY theirs.created_at DESC
+      LIMIT 100
+    `,[req.member.id]);
+    res.json({matches:result.rows});
+  } catch(e) { console.error("matches read failed",e.message); res.status(500).json({error:"Could not load matches."}); }
 });
 app.post("/api/auth/logout", (_req,res) => { res.clearCookie("pata_session",{...cookieOptions,maxAge:undefined}); res.json({ message:"Signed out." }); });
 app.use((_req,res)=>res.status(404).json({error:"Not found"}));
