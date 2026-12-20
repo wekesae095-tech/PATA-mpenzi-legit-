@@ -314,6 +314,8 @@ app.post("/api/messages", requireAuth, async (req,res) => {
  try{
   const allowed=await pool.query("SELECT EXISTS(SELECT 1 FROM member_likes a JOIN member_likes b ON b.from_member=a.to_member AND b.to_member=a.from_member WHERE a.from_member=$1 AND a.to_member=$2) AND NOT EXISTS(SELECT 1 FROM member_blocks bl WHERE (bl.blocker_id=$1 AND bl.blocked_id=$2) OR (bl.blocker_id=$2 AND bl.blocked_id=$1)) AS ok",[req.member.id,recipient]);
   if(!allowed.rows[0]?.ok) return res.status(403).json({error:"You can message only a mutual match."});
+  const allowance=await pool.query("UPDATE subscriptions SET messages_used=messages_used+1 WHERE id=(SELECT id FROM subscriptions WHERE member_id=$1 AND status='active' AND ends_at>NOW() AND messages_used<message_limit ORDER BY ends_at DESC LIMIT 1) RETURNING id",[req.member.id]);
+  if(!allowance.rowCount)return res.status(402).json({error:"An active paid message allowance is required. Free messages are not available."});
   const result=await pool.query("INSERT INTO messages(sender_id,recipient_id,body) VALUES($1,$2,$3) RETURNING id,sender_id,recipient_id,body,created_at",[req.member.id,recipient,body]);
   res.status(201).json({message:result.rows[0]});
  }catch(e){console.error("message send failed",e.message);res.status(500).json({error:"Could not send this message."})}
@@ -424,6 +426,21 @@ app.post("/api/calls",requireAuth,async(req,res)=>{
   await audit(req.member.id,"call.requested",r.rows[0].id,{mode,maxSeconds:45});
   res.status(201).json({call:r.rows[0],maxDurationSeconds:45,message:"Call request created. A connected real-time calling provider is required to establish media."});
  }catch(e){console.error("call request failed",e.message);res.status(500).json({error:"Could not create call request."})}
+});
+
+app.post("/api/calls/:id/accept",requireAuth,async(req,res)=>{
+ try{
+  const r=await pool.query("UPDATE call_sessions SET status='accepted',started_at=NOW() WHERE id=$1 AND recipient_id=$2 AND status='requested' AND requested_at>NOW()-INTERVAL '2 minutes' RETURNING id,mode,started_at",[req.params.id,req.member.id]);
+  if(!r.rowCount)return res.status(404).json({error:"Call request is unavailable or expired."});
+  await audit(req.member.id,"call.accepted",req.params.id,{maxSeconds:45});res.json({call:r.rows[0],maxDurationSeconds:45});
+ }catch(e){res.status(500).json({error:"Could not accept call."})}
+});
+app.post("/api/calls/:id/end",requireAuth,async(req,res)=>{
+ try{
+  const r=await pool.query("UPDATE call_sessions SET status='ended',ended_at=CASE WHEN started_at IS NULL THEN NOW() ELSE LEAST(NOW(),started_at+INTERVAL '45 seconds') END WHERE id=$1 AND (caller_id=$2 OR recipient_id=$2) AND status IN ('requested','accepted') RETURNING id,status,started_at,ended_at",[req.params.id,req.member.id]);
+  if(!r.rowCount)return res.status(404).json({error:"Call session not found."});
+  await audit(req.member.id,"call.ended",req.params.id,{hardLimitSeconds:45});res.json({call:r.rows[0],maxDurationSeconds:45});
+ }catch(e){res.status(500).json({error:"Could not end call."})}
 });
 app.get("/api/gifts",requireAuth,async(_req,res)=>{
  try{const r=await pool.query("SELECT gift_key,name,price_kes,creator_share_kes,night_only FROM gift_catalog WHERE enabled=TRUE ORDER BY price_kes DESC");res.json({gifts:r.rows})}
