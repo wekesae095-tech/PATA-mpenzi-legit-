@@ -53,4 +53,5 @@ jobs:
           grep -q 'api/security/alerts' backend/server.js
           grep -q 'account-export' index.html
           grep -q 'staff-save' admin.html
-          grep -q 'with at least 8 photos' index.html
+          grep -q 'Your profile meets the photo requirement' index.html
+          grep -q 'myPhotoRows.length>=8' index.html
