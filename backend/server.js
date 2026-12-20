@@ -23,6 +23,12 @@ app.set("trust proxy", 1);
 app.use(helmet({ crossOriginResourcePolicy: { policy: "cross-origin" } }));
 app.use(cors({ origin: APP_ORIGIN, credentials: true, methods: ["GET","POST"], allowedHeaders: ["Content-Type"] }));
 app.use(express.json({ limit: "20kb" }));
+app.use((req,res,next)=>{
+  if (["POST","PUT","PATCH","DELETE"].includes(req.method)) {
+    if (req.get("origin") !== APP_ORIGIN) return res.status(403).json({error:"Request origin not allowed."});
+  }
+  next();
+});
 app.use(cookieParser());
 const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 10, standardHeaders: "draft-7", legacyHeaders: false, message: { error: "Too many attempts. Try again later." } });
 const cookieOptions = { httpOnly: true, secure: true, sameSite: "none", path: "/", maxAge: 7 * 24 * 60 * 60 * 1000 };
@@ -88,6 +94,27 @@ app.post("/api/auth/login", authLimiter, async (req,res) => {
   } catch(e) { console.error("login failed",e.message); res.status(500).json({ error:"Could not sign in right now." }); }
 });
 app.get("/api/auth/me", requireAuth, (req,res) => res.json({ member:req.member }));
+app.get("/api/profile", requireAuth, async (req,res) => {
+  try {
+    const result=await pool.query("SELECT display_name,age,city,about,updated_at FROM member_profiles WHERE member_id=$1",[req.member.id]);
+    res.json({profile:result.rows[0] || {display_name:"",age:null,city:"",about:""}});
+  } catch(e) { console.error("profile read failed",e.message); res.status(500).json({error:"Could not load your profile."}); }
+});
+app.put("/api/profile", requireAuth, async (req,res) => {
+  const displayName=String(req.body?.displayName||"").trim();
+  const city=String(req.body?.city||"").trim();
+  const about=String(req.body?.about||"").trim();
+  const age=req.body?.age==="" || req.body?.age==null ? null : Number(req.body.age);
+  if(displayName.length>40 || city.length>40 || about.length>240) return res.status(400).json({error:"Please shorten one of the profile fields."});
+  if(age!==null && (!Number.isInteger(age) || age<18 || age>99)) return res.status(400).json({error:"Profile age must be between 18 and 99."});
+  try {
+    const result=await pool.query(
+      "INSERT INTO member_profiles(member_id,display_name,age,city,about) VALUES($1,$2,$3,$4,$5) ON CONFLICT(member_id) DO UPDATE SET display_name=EXCLUDED.display_name,age=EXCLUDED.age,city=EXCLUDED.city,about=EXCLUDED.about,updated_at=NOW() RETURNING display_name,age,city,about,updated_at",
+      [req.member.id,displayName,age,city,about]
+    );
+    res.json({profile:result.rows[0],message:"Profile saved online."});
+  } catch(e) { console.error("profile save failed",e.message); res.status(500).json({error:"Could not save your profile."}); }
+});
 app.post("/api/auth/logout", (_req,res) => { res.clearCookie("pata_session",{...cookieOptions,maxAge:undefined}); res.json({ message:"Signed out." }); });
 app.use((_req,res)=>res.status(404).json({error:"Not found"}));
 app.listen(PORT,"0.0.0.0",()=>console.log("Pata Mpenzi API listening on "+PORT));
