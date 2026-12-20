@@ -202,7 +202,7 @@ body.flow-mode .action.ghost{background:#211522;border:1px solid #a45a7d;box-sha
 }
 </style></head>
 <body><main class="app">
-<header class="top"><div class="brand">Pata Mpenzi <span>Legit ❤️</span></div><details class="account-menu" id="account-menu"><summary aria-label="Account options" title="Account options">👤</summary><div class="account-menu-panel"><b id="auth-state">Not signed in</b><p class="muted">Your account options</p><button class="action ghost" id="logout-btn" disabled>Log out</button></div></details></header>
+<header class="top"><div class="brand">Pata Mpenzi <span>Legit ❤️</span></div><details class="account-menu" id="account-menu"><summary aria-label="Account options" title="Account options">👤</summary><div class="account-menu-panel"><b id="auth-state">Not signed in</b><p class="muted">One account · Member + Admin access when authorized</p><a id="admin-dashboard-link" href="./admin.html" hidden style="display:block;margin:10px 0;padding:11px;border:1px solid #e7bd62;border-radius:11px;text-align:center;text-decoration:none;color:#ffe5b0">Open Admin Dashboard</a><button class="action ghost" id="logout-btn" disabled>Log out</button></div></details></header>
 
 <section class="welcome-gate" aria-label="Welcome to Pata Mpenzi Legit">
 <div class="sunset-hero">
@@ -343,7 +343,7 @@ async function apiRequest(path,body){
 function authMsg(s){document.querySelector("#auth-message").textContent=s}
 function openAccessForm(mode){const reg=document.querySelector("#register-form"),login=document.querySelector("#login-form");reg.hidden=mode!=="register";login.hidden=mode!=="login";document.querySelector("#auth-panel").scrollIntoView({behavior:"smooth",block:"start"});setTimeout(()=>document.querySelector(mode==="register"?"#reg-email":"#login-email").focus(),250)}
 let currentMemberId=null;
-function renderAuth(member){currentMemberId=member?.id||null;document.querySelector("#auth-state").textContent=member?"Signed in as "+member.email:"Not signed in";document.querySelector("#logout-btn").disabled=!member;document.querySelector("#account-menu").hidden=false;const role=String(member?.role||member?.app_role||member?.user_metadata?.role||"").toLowerCase();const isAdmin=member?.is_admin===true||member?.is_owner===true||["owner","admin","super_admin"].includes(role);if(isAdmin){authMsg("Administrator account verified. Opening your dashboard…");window.location.replace("./admin.html");}}
+function renderAuth(member){currentMemberId=member?.id||null;document.querySelector("#auth-state").textContent=member?"Signed in as "+member.email:"Not signed in";document.querySelector("#logout-btn").disabled=!member;document.querySelector("#account-menu").hidden=false;const role=String(member?.role||member?.app_role||member?.user_metadata?.role||"").toLowerCase();const isAdmin=member?.is_admin===true||member?.is_owner===true||["owner","admin","super_admin"].includes(role);const adminLink=document.querySelector("#admin-dashboard-link");if(adminLink)adminLink.hidden=!(member&&isAdmin);if(isAdmin)authMsg("Your single account has Member access and authorized Admin access. Choose Admin Dashboard from your account menu whenever you need it.");}
 let myPhotoRows=[];
 async function removeMyPhoto(row){
  if(!window.confirm("Remove this profile photo?"))return;
