@@ -135,19 +135,41 @@ body.flow-mode .journey-next button{border:0;border-radius:24px;padding:13px 20p
 <details class="roadmap-phase"><summary><span class="roadmap-number">6</span><span class="roadmap-title">Owner & staff administration</span><span class="roadmap-state">PLANNED</span></summary><ol class="roadmap-items"><li>Owner dashboard and restricted staff access</li><li>AI admin assistant and financial reports</li><li>Audit history, two-factor security and alerts</li></ol></details>
 <details class="roadmap-phase"><summary><span class="roadmap-number">7</span><span class="roadmap-title">Infrastructure, testing & launch</span><span class="roadmap-state">FINAL GATE</span></summary><ol class="roadmap-items"><li>Connect production hosting, backend and database</li><li>International settings, speed and security checks</li><li>End-to-end tests across Android and web</li><li>Launch only after all critical tests pass</li></ol></details>
 <p class="roadmap-note">No feature is considered complete just because it appears on this plan. Each stage must be implemented, connected and tested before its status changes.</p>
-</section><h2>💞 Discover people</h2><p class="muted">Fictional sample profiles for testing. Not real members.</p><div class="feature-grid"><div class="mini-card"><div style="font-size:40px">🌺</div><b>Amani, 26</b><p class="muted">Nairobi · Music and travel</p><button class="action" data-like="Amani">♡ Like</button></div><div class="mini-card"><div style="font-size:40px">🌻</div><b>Neema, 24</b><p class="muted">Mombasa · Food and beach</p><button class="action" data-like="Neema">♡ Like</button></div><div class="mini-card"><div style="font-size:40px">🌹</div><b>Brian, 29</b><p class="muted">Kisumu · Fitness and movies</p><button class="action" data-like="Brian">♡ Like</button></div></div><p id="likes-result" class="status">Likes sent: 0 (demo only)</p></section>
+</section>
+<h2>💞 Your Discovery space</h2>
+<p class="muted">Your member profile is saved to your online account. Complete it below so your account is ready for real member discovery.</p>
+<div class="mini-card" id="member-profile-card">
+<h3>My profile</h3>
+<label>Display name<input class="field" id="p-name" maxlength="40" placeholder="Your display name"></label>
+<label>Age (18+)<input class="field" id="p-age" type="number" min="18" max="99" placeholder="Your age"></label>
+<label>City<input class="field" id="p-city" maxlength="40" placeholder="Your city"></label>
+<label>About you<textarea class="field" id="p-about" maxlength="240" rows="3" placeholder="A little about yourself"></textarea></label>
+<button class="action" id="save-profile">Save profile online</button>
+<span id="profile-status" class="status" aria-live="polite"></span>
+</div>
+<div class="mini-card" style="margin-top:12px">
+<h3>People discovery</h3>
+<p class="muted">Real member profiles will appear here after the private discovery and matching service is connected. Fictional sample profiles have been removed.</p>
+<span class="status">MEMBER DISCOVERY BACKEND NOT CONNECTED YET</span>
+</div>
+</section>
 <section class="room" id="profile-editor"><h2>👤 Build your profile</h2><p class="muted">Your profile is saved to your online account after you sign in.</p><label>Display name<input class="field" id="p-name" maxlength="40" placeholder="Your display name"></label><label>Age (18+)<input class="field" id="p-age" type="number" min="18" max="99" placeholder="Age"></label><label>City<input class="field" id="p-city" maxlength="40" placeholder="Your city"></label><label>About you<textarea class="field" id="p-about" maxlength="240" rows="3" placeholder="A little about yourself"></textarea></label><button class="action" id="save-profile">Save profile online</button> <span id="profile-status" class="status"></span></section>
-<section class="room" id="chat-demo"><h2>💬 Message demo</h2><p class="muted">Local interface test only. Messages are not delivered to another person.</p><div class="chat-log" id="chat-log"><div class="bubble">Welcome. Try composing a message below.</div></div><input class="field" id="chat-input" maxlength="105" placeholder="Write a message (105 characters max)"><div class="muted"><span id="char-count">0</span>/105 characters</div><button class="action" id="send-demo">Send test message</button></section>
-<section class="room" id="live-demo"><h2>🔴 Live & Night Session controls</h2><p class="muted">Preview controls only; camera broadcast and paid rooms are not connected.</p><button class="action" id="start-live">Preview Go Live</button><button class="action ghost" id="join-night">Preview Night Session</button><p id="live-status" class="status">Not broadcasting.</p></section>
-<section class="room" id="wallet-demo"><h2>👛 Wallet & payment information</h2><p class="muted">No payment can be made or credited from this preview.</p><div class="feature-grid"><div class="mini-card"><b>M-Pesa Buy Goods</b><p>Till 1951587</p></div><div class="mini-card"><b>Transaction contact</b><p>0743188689</p></div></div><p class="muted">Payment confirmation and secure ledger must be connected before deposits or subscriptions activate.</p></section><section class="room" id="auth-panel"><h2>🔐 Account access</h2><p class="muted">Create a secure online account or sign in. Your account and profile are stored in the app database.</p><div class="feature-grid"><div class="mini-card"><h3>Create account</h3><label>Email<input class="field" id="reg-email" type="email" autocomplete="email" placeholder="you@example.com"></label><label>Password<input class="field" id="reg-pass" type="password" autocomplete="new-password" minlength="10" placeholder="At least 10 characters"></label><label>Confirm password<input class="field" id="reg-confirm" type="password" autocomplete="new-password" placeholder="Repeat password"></label><label><input id="reg-adult" type="checkbox"> I confirm I am 18 or older</label><button class="action" id="register-btn">Register</button></div><div class="mini-card"><h3>Sign in</h3><label>Email<input class="field" id="login-email" type="email" autocomplete="username" placeholder="you@example.com"></label><label>Password<input class="field" id="login-pass" type="password" autocomplete="current-password" placeholder="Your password"></label><button class="action" id="login-btn">Sign in</button></div></div><div class="mini-card" style="margin-top:12px"><b id="auth-state">Not signed in</b><p class="muted" id="auth-message" aria-live="polite">Preview account status appears here.</p><button class="action ghost" id="logout-btn" disabled>Log out</button></div></section><section class="room" style="margin-top:14px"><h2>Owner administration</h2><p>Private platform control centre for the app owner and authorized staff.</p><a href="./admin.html" style="display:inline-block;background:#ff3385;color:white;text-decoration:none;padding:12px 18px;border-radius:12px;font-weight:700">Open Owner Dashboard</a><div class="status" style="margin-top:8px">Dashboard interface preview · secure admin backend connection pending</div></section><div class="footer">Pata Mpenzi Legit ❤️ · No advertisements · One app · Preview build</div>
+<section class="room" id="live-demo">
+<h2>🔴 Live Streaming</h2>
+<div class="live-stage"><div>
+<div class="live-dot">🔴</div><h3>Live Streaming</h3>
+<p class="muted">This is the Live Streaming entry page for creator broadcasts and viewer rooms.</p>
+<p class="muted">Camera publishing, joining rooms, moderation and paid access are not active until the streaming and payment services are connected. No fake Go Live control is shown.</p>
+<span class="status">STREAMING SERVICE NOT CONNECTED</span>
+</div></div>
+<div class="journey-next"><button type="button" id="back-to-discovery">← Back to Discovery</button></div>
+</section>
+<section class="room" id="auth-panel"><h2>🔐 Account access</h2><p class="muted">Create a secure online account or sign in. Your account and profile are stored in the app database.</p><div class="feature-grid"><div class="mini-card"><h3>Create account</h3><label>Email<input class="field" id="reg-email" type="email" autocomplete="email" placeholder="you@example.com"></label><label>Password<input class="field" id="reg-pass" type="password" autocomplete="new-password" minlength="10" placeholder="At least 10 characters"></label><label>Confirm password<input class="field" id="reg-confirm" type="password" autocomplete="new-password" placeholder="Repeat password"></label><label><input id="reg-adult" type="checkbox"> I confirm I am 18 or older</label><button class="action" id="register-btn">Register</button></div><div class="mini-card"><h3>Sign in</h3><label>Email<input class="field" id="login-email" type="email" autocomplete="username" placeholder="you@example.com"></label><label>Password<input class="field" id="login-pass" type="password" autocomplete="current-password" placeholder="Your password"></label><button class="action" id="login-btn">Sign in</button></div></div><div class="mini-card" style="margin-top:12px"><b id="auth-state">Not signed in</b><p class="muted" id="auth-message" aria-live="polite">Preview account status appears here.</p><button class="action ghost" id="logout-btn" disabled>Log out</button></div></section><section class="room" style="margin-top:14px"><h2>Owner administration</h2><p>Private platform control centre for the app owner and authorized staff.</p><a href="./admin.html" style="display:inline-block;background:#ff3385;color:white;text-decoration:none;padding:12px 18px;border-radius:12px;font-weight:700">Open Owner Dashboard</a><div class="status" style="margin-top:8px">Dashboard interface preview · secure admin backend connection pending</div></section><div class="footer">Pata Mpenzi Legit ❤️ · No advertisements · One app · Preview build</div>
 </main>
 <script src="./supabase-config.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
-const likes=new Set();document.querySelectorAll("[data-like]").forEach(b=>b.addEventListener("click",()=>{const n=b.dataset.like;if(likes.has(n)){likes.delete(n);b.textContent="♡ Like"}else{likes.add(n);b.textContent="♥ Liked"}document.querySelector("#likes-result").textContent="Likes sent: "+likes.size+" (demo only)"}));
 
-const ci=document.querySelector("#chat-input");ci.addEventListener("input",()=>document.querySelector("#char-count").textContent=ci.value.length);document.querySelector("#send-demo").addEventListener("click",()=>{const v=ci.value.trim();if(!v)return;const m=document.createElement("div");m.className="bubble";m.textContent=v;document.querySelector("#chat-log").appendChild(m);ci.value="";document.querySelector("#char-count").textContent="0";document.querySelector("#chat-log").scrollTop=99999});
-document.querySelector("#start-live").addEventListener("click",()=>document.querySelector("#live-status").textContent="Live setup preview selected. Camera streaming service is not connected.");document.querySelector("#join-night").addEventListener("click",()=>document.querySelector("#live-status").textContent="Night Session preview selected. Paid access and room service are not connected.");
 // Primary account provider: Supabase. Legacy Render API is fallback until Supabase project keys are configured.
 const SUPABASE_URL=window.PATA_SUPABASE_URL||"";
 const SUPABASE_ANON_KEY=window.PATA_SUPABASE_ANON_KEY||"";
@@ -263,11 +285,7 @@ swipeTarget.addEventListener("touchend",e=>{
  const t=e.changedTouches[0],dx=t.screenX-touchStartX,dy=t.screenY-touchStartY;
  if(Math.abs(dx)>65&&Math.abs(dx)>Math.abs(dy)){showJourneyPage(dx<0?"live":"discovery");}
 },{passive:true});
-const liveNext=document.createElement("div");
-liveNext.className="journey-next";
-liveNext.innerHTML='<button type="button">← Back to Discovery</button>';
-liveNext.querySelector("button").addEventListener("click",()=>showJourneyPage("discovery"));
-livePanel.appendChild(liveNext);
+document.querySelector("#back-to-discovery").addEventListener("click",()=>showJourneyPage("discovery"));
 
 if("serviceWorker" in navigator && location.protocol.startsWith("http")) navigator.serviceWorker.register("./sw.js").catch(()=>{});
 </script></body></html>
