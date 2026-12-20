@@ -171,6 +171,7 @@ body.flow-mode .member-card h4{font:italic 19px Georgia,serif;color:#ffd5e6}
 body.flow-mode .member-card{overflow:hidden;padding:0 0 14px}
 body.flow-mode .member-card .member-photo{display:block;width:100%;height:205px;object-fit:cover;background:linear-gradient(135deg,#48263e,#17101b)}
 body.flow-mode .member-card .member-card-body{padding:13px 14px 0}
+.my-photo-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px;margin:10px 0}.my-photo-grid img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:10px;border:1px solid #a45a7d}.member-gallery{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;margin:0 0 10px;padding:8px}.member-gallery img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:9px;background:#17101b}.member-gallery-count{grid-column:1/-1;color:#f4d48f;font-size:11px}.member-card .member-photo{display:none!important}@media(max-width:600px){.my-photo-grid,.member-gallery{grid-template-columns:repeat(4,minmax(0,1fr))}}
 body.flow-mode .member-card .member-card-body h4{margin:0 0 6px}
 body.flow-mode .member-card .member-meta{color:#e8bfd1;font-size:12px;margin:0 0 9px}
 body.flow-mode .member-card .member-card-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
@@ -284,6 +285,7 @@ body.flow-mode .action.ghost{background:#211522;border:1px solid #a45a7d;box-sha
 <label>Age (18+)<input class="field" id="p-age" type="number" min="18" max="99" placeholder="Your age"></label>
 <label>City<input class="field" id="p-city" maxlength="40" placeholder="Your city"></label>
 <label>About you<textarea class="field" id="p-about" maxlength="240" rows="3" placeholder="A little about yourself"></textarea></label>
+<label>Profile photos — minimum 8<input class="field" id="profile-photos" type="file" accept="image/jpeg,image/png,image/webp" multiple></label><p class="muted" id="photo-upload-status">Add at least 8 clear photos. Only your own photos; no private or locked pictures.</p><div id="my-photo-preview" class="my-photo-grid"></div>
 <button class="action" id="save-profile">Save profile online</button>
 <span id="profile-status" class="status" aria-live="polite"></span>
 </div>
@@ -334,6 +336,38 @@ function authMsg(s){document.querySelector("#auth-message").textContent=s}
 function openAccessForm(mode){const reg=document.querySelector("#register-form"),login=document.querySelector("#login-form");reg.hidden=mode!=="register";login.hidden=mode!=="login";document.querySelector("#auth-panel").scrollIntoView({behavior:"smooth",block:"start"});setTimeout(()=>document.querySelector(mode==="register"?"#reg-email":"#login-email").focus(),250)}
 let currentMemberId=null;
 function renderAuth(member){currentMemberId=member?.id||null;document.querySelector("#auth-state").textContent=member?"Signed in as "+member.email:"Not signed in";document.querySelector("#logout-btn").disabled=!member;document.querySelector("#account-menu").hidden=false}
+let myPhotoRows=[];
+async function loadMyPhotos(){
+ const status=document.querySelector("#photo-upload-status"),preview=document.querySelector("#my-photo-preview");
+ if(!supabaseReady||!currentMemberId){status.textContent="Photo uploads require your signed-in photo storage account.";return}
+ try{
+  const {data,error}=await supa.from("member_photos").select("id,photo_url,sort_order").eq("member_id",currentMemberId).order("sort_order");
+  if(error)throw error;myPhotoRows=data||[];preview.replaceChildren();
+  myPhotoRows.forEach(row=>{const img=document.createElement("img");img.src=row.photo_url;img.alt="Your profile photo";img.loading="lazy";preview.append(img)});
+  status.textContent=myPhotoRows.length+"/8 photos saved. "+(myPhotoRows.length>=8?"Your profile meets the photo requirement.":"Add "+(8-myPhotoRows.length)+" more photo(s) to appear in Discovery.");
+ }catch(e){status.textContent="Photo gallery: "+e.message}
+}
+document.querySelector("#profile-photos").addEventListener("change",async e=>{
+ const files=[...(e.target.files||[])];if(!files.length)return;
+ const status=document.querySelector("#photo-upload-status");
+ if(!supabaseReady||!currentMemberId){status.textContent="Sign in with the connected photo storage account to upload photos.";return}
+ if(myPhotoRows.length+files.length>12){status.textContent="You can keep up to 12 profile photos.";e.target.value="";return}
+ if(files.some(x=>!/^image\/(jpeg|png|webp)$/.test(x.type)||x.size>8*1024*1024)){status.textContent="Use JPG, PNG or WebP photos up to 8 MB each.";e.target.value="";return}
+ try{
+  for(const file of files){
+   const ext=file.type==="image/png"?"png":file.type==="image/webp"?"webp":"jpg";
+   const path=currentMemberId+"/"+crypto.randomUUID()+"."+ext;
+   const {error:upErr}=await supa.storage.from("member-photos").upload(path,file,{contentType:file.type,upsert:false});
+   if(upErr)throw upErr;
+   const {data}=supa.storage.from("member-photos").getPublicUrl(path);
+   const {error:rowErr}=await supa.from("member_photos").insert({member_id:currentMemberId,photo_url:data.publicUrl,storage_path:path,sort_order:myPhotoRows.length});
+   if(rowErr)throw rowErr;
+   myPhotoRows.push({photo_url:data.publicUrl,sort_order:myPhotoRows.length});
+  }
+  status.textContent="Photos uploaded successfully.";await loadMyPhotos();await loadDiscovery();
+ }catch(err){status.textContent="Upload stopped: "+err.message}
+ e.target.value="";
+});
 async function loadOnlineProfile(){
  try{
   if(supabaseReady){
@@ -368,6 +402,13 @@ function addSafetyActions(card,memberId){
  const block=document.createElement("button");block.type="button";block.className="action ghost";block.textContent="Block";block.addEventListener("click",()=>blockMember(memberId));
  row.append(report,block);card.append(row);
 }
+async function getDiscoveryPhotos(memberIds){
+ if(!supabaseReady||!memberIds.length)return new Map();
+ const {data,error}=await supa.from("member_photos").select("member_id,photo_url,sort_order").in("member_id",memberIds).order("sort_order");
+ if(error)throw error;
+ const map=new Map();(data||[]).forEach(row=>{if(!map.has(row.member_id))map.set(row.member_id,[]);if(map.get(row.member_id).length<12)map.get(row.member_id).push(row.photo_url)});
+ return map;
+}
 async function loadDiscovery(){
  const status=document.querySelector("#discovery-status"),list=document.querySelector("#discovery-list");
  status.textContent="Loading real member profiles…";list.replaceChildren();
@@ -393,7 +434,7 @@ async function loadDiscovery(){
   status.textContent=profiles.length+" member profile"+(profiles.length===1?"":"s")+" available.";
   profiles.forEach(p=>{
    const card=document.createElement("article");card.className="member-card";
-   const photo=document.createElement("img");photo.className="member-photo";photo.alt="Profile photo for "+(p.display_name||"member");photo.loading="lazy";
+   const gallery=document.createElement("div");gallery.className="member-gallery";const galleryPhotos=photoMap.get(p.id||p.member_id)||p.photos||[];galleryPhotos.slice(0,12).forEach((url,i)=>{if(typeof url!=="string"||!/^https:\/\//i.test(url))return;const img=document.createElement("img");img.src=url;img.alt=(p.display_name||"Member")+" photo "+(i+1);img.loading="lazy";gallery.append(img)});const count=document.createElement("span");count.className="member-gallery-count";count.textContent=galleryPhotos.length+" profile photos";gallery.append(count);card.append(gallery);const photo=document.createElement("img");photo.className="member-photo";photo.alt="Profile photo for "+(p.display_name||"member");photo.loading="lazy";
    const photoUrl=p.photo_url||p.avatar_url||p.profile_photo_url||p.photo||"";
    if(typeof photoUrl==="string"&&/^https:\/\//i.test(photoUrl)){photo.src=photoUrl;photo.onerror=()=>{photo.removeAttribute("src");photo.alt="No profile photo uploaded";photo.style.display="none"}}
    else{photo.alt="No profile photo uploaded";photo.style.display="none"}
@@ -505,7 +546,7 @@ document.querySelector("#login-btn").addEventListener("click",async()=>{
  const email=document.querySelector("#login-email").value.trim().toLowerCase(),password=document.querySelector("#login-pass").value,b=document.querySelector("#login-btn");b.disabled=true;b.textContent="Signing in…";
  try{
   if(!email||!password)throw new Error("Enter your email and password.");
-  if(supabaseReady){const {data,error}=await supa.auth.signInWithPassword({email,password});if(error)throw error;renderAuth(data.user);authMsg("Signed in to your Supabase account.");await loadOnlineProfile();}
+  if(supabaseReady){const {data,error}=await supa.auth.signInWithPassword({email,password});if(error)throw error;renderAuth(data.user);authMsg("Signed in to your Supabase account.");await loadOnlineProfile();await loadMyPhotos();}
   else{const data=await apiRequest("/api/auth/login",{email,password});renderAuth(data.member);authMsg("Signed in to your online account.");await loadOnlineProfile();}
   document.querySelector("#login-pass").value="";
    enterMemberApp();
