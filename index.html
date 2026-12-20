@@ -335,7 +335,7 @@ async function apiRequest(path,body){
 function authMsg(s){document.querySelector("#auth-message").textContent=s}
 function openAccessForm(mode){const reg=document.querySelector("#register-form"),login=document.querySelector("#login-form");reg.hidden=mode!=="register";login.hidden=mode!=="login";document.querySelector("#auth-panel").scrollIntoView({behavior:"smooth",block:"start"});setTimeout(()=>document.querySelector(mode==="register"?"#reg-email":"#login-email").focus(),250)}
 let currentMemberId=null;
-function renderAuth(member){currentMemberId=member?.id||null;document.querySelector("#auth-state").textContent=member?"Signed in as "+member.email:"Not signed in";document.querySelector("#logout-btn").disabled=!member;document.querySelector("#account-menu").hidden=false}
+function renderAuth(member){currentMemberId=member?.id||null;document.querySelector("#auth-state").textContent=member?"Signed in as "+member.email:"Not signed in";document.querySelector("#logout-btn").disabled=!member;document.querySelector("#account-menu").hidden=false;if(member?.is_admin===true){authMsg("Administrator account verified. Opening the secure dashboard…");window.location.replace("./admin.html");}}
 let myPhotoRows=[];
 async function removeMyPhoto(row){
  if(!window.confirm("Remove this profile photo?"))return;
@@ -443,9 +443,9 @@ async function loadDiscovery(){
   }
   if(!profiles.length){status.textContent="No other complete member profiles are available yet. Complete your profile and invite members to join.";return}
   const photoMap=await getDiscoveryPhotos(profiles.map(p=>p.id||p.member_id));
-  profiles=profiles.filter(p=>(photoMap.get(p.id||p.member_id)||p.photos||[]).filter(url=>typeof url==="string"&&/^https:\/\//i.test(url)).length>=8);
-  if(!profiles.length){status.textContent="People appear in Discovery only after uploading at least 8 profile photos.";return}
-  status.textContent=profiles.length+" member profile"+(profiles.length===1?"":"s")+" with at least 8 photos.";
+  profiles=profiles.filter(p=>(photoMap.get(p.id||p.member_id)||p.photos||[]).some(url=>typeof url==="string"&&/^https:\/\//i.test(url))||(typeof (p.photo_url||p.avatar_url||p.profile_photo_url||p.photo)==="string"&&/^https:\/\//i.test(p.photo_url||p.avatar_url||p.profile_photo_url||p.photo)));
+  if(!profiles.length){status.textContent="No member photos are available yet. Real members appear here after adding at least one profile photo.";return}
+  status.textContent="Showing "+profiles.length+" real people. Discovery displays up to 100 profiles; add more members to keep the list at 8 or more.";
   profiles.forEach(p=>{
    const card=document.createElement("article");card.className="member-card";
    const gallery=document.createElement("div");gallery.className="member-gallery";const galleryPhotos=photoMap.get(p.id||p.member_id)||p.photos||[];galleryPhotos.slice(0,12).forEach((url,i)=>{if(typeof url!=="string"||!/^https:\/\//i.test(url))return;const img=document.createElement("img");img.src=url;img.alt=(p.display_name||"Member")+" photo "+(i+1);img.loading="lazy";gallery.append(img)});const count=document.createElement("span");count.className="member-gallery-count";count.textContent=galleryPhotos.length+" profile photos";gallery.append(count);card.append(gallery);const photo=document.createElement("img");photo.className="member-photo";photo.alt="Profile photo for "+(p.display_name||"member");photo.loading="lazy";
