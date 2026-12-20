@@ -1,21 +1,40 @@
-# Pata Mpenzi Legit — Cloudflare + Supabase migration
-This keeps the existing GitHub repository and app. It replaces Render hosting with Cloudflare Pages and Render's account/database API with Supabase Auth + Postgres.
+# Pata Mpenzi Legit ❤️ — Cloudflare + Supabase upgrade
 
-## Prepared in this repository
-- `supabase/schema.sql`: member profile table, adult-age constraint, per-member Row Level Security.
+## Target architecture
+- **Source of truth:** this existing GitHub repository and its full commit history.
+- **Web/PWA hosting:** Cloudflare Pages, connected to the existing `main` branch.
+- **Identity and database:** Supabase Auth + PostgreSQL with Row Level Security.
+- **Member app:** existing Pata Mpenzi Legit UI, premium sunset-romance theme, Register → Login → Discovery journey and installable PWA.
+- **Release checks:** GitHub Actions validates frontend JavaScript, backend JavaScript, manifests and migration files on every push.
+
+This upgrade does not create a replacement app or discard the current project.
+
+## Implemented in the repository
+- `supabase/schema.sql`: adult profile constraint, member likes, mutual-match helper, matched-member messages (105-character database limit), blocks and private reports. Row Level Security policies restrict member access.
+- `index.html`: Supabase Auth and profile support; direct Supabase paths for Discovery, mutual matches, matched chat, likes, blocks and reports. The existing API adapter remains only as a temporary fallback while Supabase is not configured.
 - `supabase-config.js`: public project URL and anon/publishable key placeholders.
-- `index.html`: Supabase Auth and profile adapter. It uses Supabase automatically when the two values are configured; the current API remains a temporary fallback until then.
+- `_headers`: baseline browser security headers and cache rules.
+- `_redirects`: app and admin route handling.
+- `wrangler.toml`: Cloudflare Pages project configuration.
+- `.github/workflows/validate.yml`: automated validation on pushes and pull requests.
 
-## One-time account setup required
-1. Create a Supabase project at https://supabase.com/dashboard (choose a strong database password and save it privately).
-2. In SQL Editor, run all of `supabase/schema.sql`.
-3. In Project Settings > API, copy the Project URL and anon/publishable key into `supabase-config.js`. Never put a service_role/secret key in the website.
-4. Create a Cloudflare account at https://dash.cloudflare.com.
-5. Workers & Pages > Create > Pages > Connect to Git > select `wekesae095-tech/PATA-mpenzi-legit-`, branch `main`; build command `exit 0`, output directory `.`.
-6. Deploy. Cloudflare will provide a `pages.dev` address. Add that address to Supabase Authentication > URL Configuration as the Site URL and allowed redirect URL.
-7. Test account signup, email confirmation, login, profile save/read, and logout on the Cloudflare URL before switching users over.
+## Required one-time account connection
+1. Open https://supabase.com/dashboard and create or select the production project. Keep the database password private.
+2. Open SQL Editor and run the complete `supabase/schema.sql` file from this repository.
+3. Open Project Settings → API. Copy the Project URL and anon/publishable key into `supabase-config.js`. Never put a service-role or secret key in browser code or GitHub.
+4. Open https://dash.cloudflare.com and connect the existing GitHub repository `wekesae095-tech/PATA-mpenzi-legit-` on branch `main` as a Pages project. This is a static HTML app: set the output directory to `.`; no framework build is required. Use the generated `pages.dev` hostname initially.
+5. In Supabase Authentication → URL Configuration, set the Cloudflare hostname as the Site URL and add the exact sign-in/confirmation redirect URL.
+6. Set the Supabase URL and anon/publishable key in `supabase-config.js`, commit, and let Cloudflare build from GitHub.
+7. Test registration, email confirmation, login, profile save/read, discovery, likes, mutual matches, chat, block, report, logout and PWA installation on the Cloudflare URL.
 
-## Important
-- The frontend currently retains Render as a temporary fallback until Supabase URL/key are configured and Cloudflare Pages is deployed.
-- Do not delete the Render service or database until the Cloudflare/Supabase test passes and any required member data has been exported/migrated.
-- Supabase Free currently pauses projects after a week of inactivity and has 500 MB database storage; production may require Pro.
+## Existing member data and safe cutover
+- Do not delete or shut down the existing API or database before the replacement passes the tests above.
+- Existing password hashes in the old API are not automatically Supabase Auth accounts. Plan a secure member re-invitation/password-reset process rather than copying password hashes into browser-facing data.
+- Export existing member profile data from the old database, reconcile it, and import it into Supabase only after account identity mapping is agreed.
+- Keep a verified backup of old data before any migration.
+- Only after a successful cutover should the frontend's temporary legacy API fallback be removed and the old services retired.
+
+## Current honest status
+**Code preparation: committed. Live Cloudflare deployment: not yet verified. Supabase project connection: not yet configured. Member data migration: not yet performed. End-to-end production tests: not yet passed.**
+
+Cloudflare and Supabase account access, project URL and public anon/publishable key are required to finish the live connection. Never share database passwords, service-role keys or other secrets in chat or commit them to the repository.
