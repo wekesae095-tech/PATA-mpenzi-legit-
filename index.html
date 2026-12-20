@@ -22,10 +22,21 @@
 <button class="tile" data-room="Profile"><span>👤</span><b>My Profile</b><small>Your account</small></button>
 </section>
 <section class="room" aria-live="polite"><h2 id="room-title">Welcome home</h2><p id="room-copy">Choose a room above. This starter shell is intentionally simple; no payments, calls, identity checks or live broadcasts are represented as active until their real services are connected.</p><div class="status" id="room-status">APP SHELL • INITIAL BUILD</div></section>
-<div class="footer">Pata Mpenzi Legit ❤️ · No advertisements · Built as one app</div>
+<section class="room" style="margin-top:14px"><h2>Membership preview</h2><p>Choose a plan to view its allowance. Checkout is not connected yet, so this preview will not charge or activate a subscription.</p><div class="grid">
+<button class="tile plan" data-plan="Regular · 6 hours|KSh 359|15 messages · 7 voice minutes · 5m 15s video allowance"> <b>Regular · 6 hours</b><small>KSh 359</small></button>
+<button class="tile plan" data-plan="24 hours|KSh 679|25 messages · 10 voice minutes · 5 minutes video allowance"><b>24 hours</b><small>KSh 679</small></button>
+<button class="tile plan" data-plan="Weekly|KSh 1,549|35 messages · 17 voice minutes · 7 minutes video allowance"><b>Weekly</b><small>KSh 1,549</small></button>
+<button class="tile plan" data-plan="VIP Weekly|KSh 3,429|50 messages · 25 voice minutes · 10 minutes video allowance"><b>VIP Weekly</b><small>KSh 3,429</small></button>
+<button class="tile plan" data-plan="Monthly|KSh 5,369|100 messages · 70 voice minutes · 20 minutes video allowance"><b>Monthly</b><small>KSh 5,369</small></button>
+</div><p id="plan-detail" class="status">Select a plan to preview its allowance.</p></section>
+<section class="room" style="margin-top:14px"><h2>Safety & calling rules</h2><p>• One voice OR video call is limited to 45 seconds.<br>• Messages are limited to 105 characters.<br>• No free welcome messages or calls.<br>• Safety reminder: 7 hours after login, then every 24 hours.<br>• Verification badge only after trusted face-match and liveness checks.</p><div class="status">RULES DISPLAYED • SERVER ENFORCEMENT NOT CONNECTED</div></section>
+<section class="room" style="margin-top:14px"><h2>Account access</h2><p>Sign-in and registration screens will connect when the secure account backend is integrated. This live preview does not collect or store passwords.</p><button class="tile" id="access-info" style="min-height:60px;width:100%;text-align:center"><b>Account services: connection pending</b></button></section>
+<div class="footer">Pata Mpenzi Legit ❤️ · No advertisements · One app · Preview build</div>
 </main>
 <script>
 const copy={Dating:"The Dating room is reserved for profiles, discovery, likes and matches.",Chats:"The Chats room is reserved for matched conversations. Message limit target: 105 characters.", "Live Streaming":"The Live Streaming room is reserved for creator and viewer broadcasts.", "Night Session":"The Night Session room is reserved for the paid 23:55–03:55 experience.",Wallet:"The Wallet room is reserved for deposits, payment history and balances.",Gifts:"The Gifts room is reserved for sending and receiving virtual gifts.",Verification:"The Verification room is reserved for selfie, face-match and liveness checks.",Profile:"The Profile room is reserved for your personal details and account settings."};
 document.querySelectorAll("[data-room]").forEach(b=>b.addEventListener("click",()=>{const n=b.dataset.room;document.querySelector("#room-title").textContent=n;document.querySelector("#room-copy").textContent=copy[n];document.querySelector("#room-status").textContent="ROOM OPEN • FEATURE CONNECTION PENDING"}));
+document.querySelectorAll("[data-plan]").forEach(b=>b.addEventListener("click",()=>{const p=b.dataset.plan.split("|");document.querySelector("#plan-detail").textContent=p[0]+" — "+p[1]+". "+p[2]}));
+document.querySelector("#access-info").addEventListener("click",()=>{document.querySelector("#room-title").textContent="Account services";document.querySelector("#room-copy").textContent="Secure registration, login, password reset and session management are not connected in this preview.";document.querySelector("#room-status").textContent="BACKEND CONNECTION REQUIRED";window.scrollTo({top:0,behavior:"smooth"})});
 if("serviceWorker" in navigator && location.protocol.startsWith("http")) navigator.serviceWorker.register("./sw.js").catch(()=>{});
 </script></body></html>
