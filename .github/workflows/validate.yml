@@ -39,4 +39,10 @@ jobs:
           grep -q 'api/account/export' backend/server.js
           grep -q 'api/account/close' backend/server.js
           grep -q 'api/safety/reminder' backend/server.js
+          grep -q 'api/admin/2fa/setup' backend/server.js
+          grep -q 'api/admin/2fa/verify' backend/server.js
+          grep -q 'api/admin/staff/remove' backend/server.js
+          grep -q 'api/security/alerts' backend/server.js
+          grep -q 'account-export' index.html
+          grep -q 'staff-save' admin.html
           grep -q 'with at least 8 photos' index.html
