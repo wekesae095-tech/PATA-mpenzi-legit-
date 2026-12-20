@@ -47,6 +47,25 @@ body{background:radial-gradient(ellipse at 50% -10%,#6c2847 0,#1b101b 42%,#07060
 .tile{transition:transform .18s ease,border-color .18s ease}.tile:hover{transform:translateY(-2px);border-color:#ff3385}
 .room{border-radius:22px}.field{border-color:#71405c;background:#0b080e}.action{background:linear-gradient(120deg,#ff3d91,#c9005a)}
 @media(max-width:560px){.app{padding:12px}.sunset-hero{height:620px;border-radius:20px}.hero-brand{top:22px}.hero-tagline{letter-spacing:2px}.sunset-copy{bottom:25px}.welcome-actions{grid-template-columns:1fr}.welcome-actions a{padding:16px}.trust-strip{border-radius:20px;justify-content:center}.gift-pair{grid-template-columns:1fr}.gift-scene img{height:190px}}
+
+/* Three-stage member journey: secure access -> discovery -> live */
+body.flow-mode .welcome-gate,body.flow-mode>.app>.grid,body.flow-mode>.app>.room:not(#auth-panel):not(#interactive-dating):not(#live-demo),body.flow-mode>.app>.footer{display:none!important}
+body.flow-mode .app{max-width:900px;padding:16px}
+body.flow-mode .top{margin-bottom:16px}
+body.flow-mode #auth-panel{margin:12px auto;max-width:760px}
+body.flow-mode #interactive-dating,body.flow-mode #live-demo{max-width:900px;margin:12px auto}
+body.flow-mode .journey-nav{display:none;grid-template-columns:1fr 1fr;gap:10px;max-width:760px;margin:12px auto}
+body.flow-mode .journey-nav button{border:1px solid #74415e;border-radius:14px;padding:13px;background:#17101b;color:#fff;font-weight:800}
+body.flow-mode .journey-nav button.active{background:linear-gradient(120deg,#ff3d91,#c9005a);border-color:#ff8cbb}
+body.flow-mode.authenticated .journey-nav{display:grid}
+body.flow-mode.authenticated #auth-panel{display:none}
+body.flow-mode:not(.authenticated) #interactive-dating,body.flow-mode:not(.authenticated) #live-demo{display:none!important}
+body.flow-mode.page-discovery #live-demo,body.flow-mode.page-live #interactive-dating{display:none!important}
+body.flow-mode .flow-note{color:#ffd0e2;font-size:13px;margin:8px 0}
+body.flow-mode .live-stage{min-height:300px;display:grid;place-items:center;text-align:center;border:1px solid #70415c;border-radius:18px;background:radial-gradient(circle at 50% 35%,#56203e,#100b13 72%);padding:24px}
+body.flow-mode .live-stage .live-dot{font-size:48px}
+body.flow-mode .journey-next{display:flex;justify-content:flex-end;margin-top:16px}
+body.flow-mode .journey-next button{border:0;border-radius:24px;padding:13px 20px;background:#ff3385;color:#fff;font-weight:800}
 </style></head>
 <body><main class="app">
 <header class="top"><div class="brand">Pata Mpenzi <span>Legit ❤️</span></div><div class="pill">WELCOME • YOUR SPACE</div></header>
@@ -170,5 +189,57 @@ const copy={Dating:"The Dating room is reserved for profiles, discovery, likes a
 document.querySelectorAll("[data-room]").forEach(b=>b.addEventListener("click",()=>{const n=b.dataset.room;document.querySelector("#room-title").textContent=n;document.querySelector("#room-copy").textContent=copy[n];document.querySelector("#room-status").textContent="ROOM OPEN • FEATURE CONNECTION PENDING"}));
 document.querySelectorAll("[data-plan]").forEach(b=>b.addEventListener("click",()=>{const p=b.dataset.plan.split("|");document.querySelector("#plan-detail").textContent=p[0]+" — "+p[1]+". "+p[2]}));
 document.querySelector("#access-info").addEventListener("click",()=>{document.querySelector("#room-title").textContent="Account services";document.querySelector("#room-copy").textContent="Your online account is connected. Password reset and email verification are still being built.";document.querySelector("#room-status").textContent="BACKEND CONNECTION REQUIRED";window.scrollTo({top:0,behavior:"smooth"})});
+
+/* Guided flow: password-confirmed account access, then Discovery, then swipe/flip to Live */
+document.body.classList.add("flow-mode");
+const mainApp=document.querySelector("main.app");
+const authPanel=document.querySelector("#auth-panel");
+const discoveryPanel=document.querySelector("#interactive-dating");
+const livePanel=document.querySelector("#live-demo");
+const welcomePanel=document.querySelector(".welcome-gate");
+if(authPanel&&welcomePanel)mainApp.insertBefore(authPanel,welcomePanel);
+const journey=document.createElement("nav");
+journey.className="journey-nav";
+journey.setAttribute("aria-label","Main app pages");
+journey.innerHTML='<button type="button" data-page="discovery" class="active">💞 Discovery</button><button type="button" data-page="live">🔴 Live Streaming</button>';
+authPanel.insertAdjacentElement("afterend",journey);
+const liveStage=document.createElement("div");
+liveStage.className="live-stage";
+liveStage.innerHTML='<div><div class="live-dot">🔴</div><h3>Live Streaming</h3><p class="muted">Explore live creators and viewer rooms.</p><p class="muted">Broadcasting and paid access activate only after the streaming and payment services are connected.</p></div>';
+livePanel.insertBefore(liveStage,livePanel.querySelector("#start-live"));
+function showJourneyPage(page){
+ document.body.classList.toggle("page-discovery",page==="discovery");
+ document.body.classList.toggle("page-live",page==="live");
+ journey.querySelectorAll("button").forEach(b=>b.classList.toggle("active",b.dataset.page===page));
+ if(page==="discovery")discoveryPanel.scrollIntoView({behavior:"smooth",block:"start"});
+ else livePanel.scrollIntoView({behavior:"smooth",block:"start"});
+}
+journey.querySelectorAll("button").forEach(b=>b.addEventListener("click",()=>showJourneyPage(b.dataset.page)));
+function enterMemberApp(){
+ document.body.classList.add("authenticated");
+ showJourneyPage("discovery");
+}
+function leaveMemberApp(){
+ document.body.classList.remove("authenticated","page-live");
+ document.body.classList.remove("page-discovery");
+ journey.querySelectorAll("button").forEach(b=>b.classList.toggle("active",b.dataset.page==="discovery"));
+ authPanel.scrollIntoView({behavior:"smooth",block:"start"});
+}
+const oldRenderAuth=renderAuth;
+renderAuth=function(member){oldRenderAuth(member);if(member)enterMemberApp();else leaveMemberApp();};
+const swipeTarget=document.querySelector(".app");
+let touchStartX=0,touchStartY=0;
+swipeTarget.addEventListener("touchstart",e=>{const t=e.changedTouches[0];touchStartX=t.screenX;touchStartY=t.screenY},{passive:true});
+swipeTarget.addEventListener("touchend",e=>{
+ if(!document.body.classList.contains("authenticated"))return;
+ const t=e.changedTouches[0],dx=t.screenX-touchStartX,dy=t.screenY-touchStartY;
+ if(Math.abs(dx)>65&&Math.abs(dx)>Math.abs(dy)){showJourneyPage(dx<0?"live":"discovery");}
+},{passive:true});
+const liveNext=document.createElement("div");
+liveNext.className="journey-next";
+liveNext.innerHTML='<button type="button">← Back to Discovery</button>';
+liveNext.querySelector("button").addEventListener("click",()=>showJourneyPage("discovery"));
+livePanel.appendChild(liveNext);
+
 if("serviceWorker" in navigator && location.protocol.startsWith("http")) navigator.serviceWorker.register("./sw.js").catch(()=>{});
 </script></body></html>
