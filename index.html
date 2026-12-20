@@ -205,6 +205,24 @@ async function loadOnlineProfile(){
   }
  }catch(e){document.querySelector("#profile-status").textContent=e.message}
 }
+async function reportMember(memberId){
+ const reason=window.prompt("Report reason: fake_profile, harassment, scam_or_money, underage_concern, inappropriate_content, other");
+ if(!reason)return;
+ const details=window.prompt("Optional details (max 500 characters):")||"";
+ try{const result=await apiRequest("/api/reports",{memberId,reason:reason.trim().toLowerCase(),details});document.querySelector("#discovery-status").textContent=result.message}
+ catch(e){document.querySelector("#discovery-status").textContent=e.message}
+}
+async function blockMember(memberId){
+ if(!window.confirm("Block this member? Their profile and chat will be hidden from you."))return;
+ try{const result=await apiRequest("/api/blocks",{memberId});document.querySelector("#discovery-status").textContent=result.message;await loadDiscovery();await loadMatches()}
+ catch(e){document.querySelector("#discovery-status").textContent=e.message}
+}
+function addSafetyActions(card,memberId){
+ const row=document.createElement("div");row.style.cssText="display:flex;gap:8px;margin-top:8px";
+ const report=document.createElement("button");report.type="button";report.className="action ghost";report.textContent="Report";report.addEventListener("click",()=>reportMember(memberId));
+ const block=document.createElement("button");block.type="button";block.className="action ghost";block.textContent="Block";block.addEventListener("click",()=>blockMember(memberId));
+ row.append(report,block);card.append(row);
+}
 async function loadDiscovery(){
  const status=document.querySelector("#discovery-status"),list=document.querySelector("#discovery-list");
  if(supabaseReady){status.textContent="Discovery is awaiting the matching database policy for this sign-in provider.";list.replaceChildren();return}
@@ -220,6 +238,7 @@ async function loadDiscovery(){
    const about=document.createElement("p");about.textContent=p.about||"Open to making a genuine connection.";card.append(about);
    if(p.liked_you){const mutual=document.createElement("p");mutual.textContent="💗 This member has liked you";card.append(mutual)}
    const like=document.createElement("button");like.className="action";like.type="button";like.dataset.like=p.id;like.textContent="💗 Like profile";card.append(like);
+   addSafetyActions(card,p.id);
    list.append(card);
   });
  }catch(e){status.textContent=e.message}
@@ -230,7 +249,7 @@ async function loadMatches(){
  try{
   const {matches=[]}=await apiRequest("/api/matches");list.replaceChildren();
   status.textContent=matches.length?matches.length+" mutual match"+(matches.length===1?"":"es")+".":"No mutual matches yet. Keep discovering.";
-  matches.forEach(p=>{const card=document.createElement("article");card.className="member-card";const name=document.createElement("h4");name.textContent="💞 "+p.display_name;card.append(name);const detail=document.createElement("p");detail.textContent=[p.age?p.age+" years":"",p.city||""].filter(Boolean).join(" · ");card.append(detail);const about=document.createElement("p");about.textContent=p.about||"You both liked each other.";card.append(about);const chat=document.createElement("button");chat.type="button";chat.className="action";chat.dataset.chat=p.id;chat.textContent="💬 Open chat";card.append(chat);list.append(card)});
+  matches.forEach(p=>{const card=document.createElement("article");card.className="member-card";const name=document.createElement("h4");name.textContent="💞 "+p.display_name;card.append(name);const detail=document.createElement("p");detail.textContent=[p.age?p.age+" years":"",p.city||""].filter(Boolean).join(" · ");card.append(detail);const about=document.createElement("p");about.textContent=p.about||"You both liked each other.";card.append(about);const chat=document.createElement("button");chat.type="button";chat.className="action";chat.dataset.chat=p.id;chat.textContent="💬 Open chat";card.append(chat);addSafetyActions(card,p.id);list.append(card)});
  }catch(e){status.textContent=e.message}
 }
 let activeChatMember=null;
