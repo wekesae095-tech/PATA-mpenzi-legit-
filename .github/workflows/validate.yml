@@ -50,6 +50,13 @@ jobs:
           grep -q 'api/admin/2fa/setup' backend/server.js
           grep -q 'api/admin/2fa/verify' backend/server.js
           grep -q 'api/admin/staff/remove' backend/server.js
+          grep -q 'api/admin/reports/:id/review' backend/server.js
+          grep -q 'api/admin/members/:id/status' backend/server.js
+          grep -q 'safety.report.reviewed' backend/server.js
+          grep -q 'member.status.changed' backend/server.js
+          grep -q 'api/admin/members/' admin.html
+          grep -q 'api/admin/reports/' admin.html
+          grep -q 'api/admin/verification/' admin.html
           grep -q 'api/security/alerts' backend/server.js
           grep -q 'account-export' index.html
           grep -q 'staff-save' admin.html
