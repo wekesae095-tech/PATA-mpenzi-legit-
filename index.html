@@ -168,6 +168,12 @@ body.flow-mode #interactive-dating>.mini-card:not(#member-profile-card){border-c
 body.flow-mode #discovery-list,.matches-list{gap:12px}
 body.flow-mode .member-card{border-color:#71425e;background:linear-gradient(145deg,#2a1928,#120e16);box-shadow:0 9px 24px #0005}
 body.flow-mode .member-card h4{font:italic 19px Georgia,serif;color:#ffd5e6}
+body.flow-mode .member-card{overflow:hidden;padding:0 0 14px}
+body.flow-mode .member-card .member-photo{display:block;width:100%;height:205px;object-fit:cover;background:linear-gradient(135deg,#48263e,#17101b)}
+body.flow-mode .member-card .member-card-body{padding:13px 14px 0}
+body.flow-mode .member-card .member-card-body h4{margin:0 0 6px}
+body.flow-mode .member-card .member-meta{color:#e8bfd1;font-size:12px;margin:0 0 9px}
+body.flow-mode .member-card .member-card-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
 body.flow-mode .field{border-color:#80506b;background:#100b13;color:#fff}
 body.flow-mode .action{background:linear-gradient(120deg,#ff4b98,#bd155f);box-shadow:0 5px 16px #ff338522}
 body.flow-mode .action.ghost{background:#211522;border:1px solid #a45a7d;box-shadow:none}
@@ -345,7 +351,7 @@ async function loadDiscovery(){
   if(supabaseReady){
    const {data:{user}}=await supa.auth.getUser();if(!user)throw new Error("Please sign in again.");
    const [people,likes,blocksOut,blocksIn]=await Promise.all([
-    supa.from("member_profiles").select("member_id,display_name,age,city,about").gte("age",18).order("updated_at",{ascending:false}).limit(100),
+    supa.from("member_profiles").select("*").gte("age",18).order("updated_at",{ascending:false}).limit(100),
     supa.from("member_likes").select("from_member,to_member").or("from_member.eq."+user.id+",to_member.eq."+user.id),
     supa.from("member_blocks").select("blocked_id").eq("blocker_id",user.id),
     supa.from("member_blocks").select("blocker_id").eq("blocked_id",user.id)
@@ -362,13 +368,19 @@ async function loadDiscovery(){
   status.textContent=profiles.length+" member profile"+(profiles.length===1?"":"s")+" available.";
   profiles.forEach(p=>{
    const card=document.createElement("article");card.className="member-card";
-   const name=document.createElement("h4");name.textContent=p.display_name;card.append(name);
-   const details=document.createElement("p");details.textContent=[p.age?p.age+" years":"",p.city||""].filter(Boolean).join(" · ");card.append(details);
-   const about=document.createElement("p");about.textContent=p.about||"Open to making a genuine connection.";card.append(about);
-   if(p.liked_you){const mutual=document.createElement("p");mutual.textContent="💗 This member has liked you";card.append(mutual)}
-   const like=document.createElement("button");like.className="action";like.type="button";like.dataset.like=p.id;like.textContent="💗 Like profile";card.append(like);
-   addSafetyActions(card,p.id);
-   list.append(card);
+   const photo=document.createElement("img");photo.className="member-photo";photo.alt="Profile photo for "+(p.display_name||"member");photo.loading="lazy";
+   const photoUrl=p.photo_url||p.avatar_url||p.profile_photo_url||p.photo||"";
+   if(typeof photoUrl==="string"&&/^https:\/\//i.test(photoUrl)){photo.src=photoUrl;photo.onerror=()=>{photo.removeAttribute("src");photo.alt="No profile photo uploaded";photo.style.display="none"}}
+   else{photo.alt="No profile photo uploaded";photo.style.display="none"}
+   card.append(photo);
+   const body=document.createElement("div");body.className="member-card-body";
+   const name=document.createElement("h4");name.textContent=p.display_name||"Pata Mpenzi member";body.append(name);
+   const details=document.createElement("p");details.className="member-meta";details.textContent=[p.age?p.age+" years":"Age not shared",p.city||"Location not shared"].join(" · ");body.append(details);
+   const about=document.createElement("p");about.textContent=p.about||"Open to making a genuine connection.";body.append(about);
+   if(p.liked_you){const mutual=document.createElement("p");mutual.textContent="💗 This member has liked you — like back to create a match.";body.append(mutual)}
+   const actions=document.createElement("div");actions.className="member-card-actions";
+   const like=document.createElement("button");like.className="action";like.type="button";like.dataset.like=p.id;like.textContent=p.liked_you?"💞 Like back & match":"💗 Like profile";actions.append(like);
+   body.append(actions);card.append(body);addSafetyActions(card,p.id);list.append(card);
   });
  }catch(e){status.textContent=e.message}
 }
@@ -385,13 +397,13 @@ async function loadMatches(){
    if(sent.error)throw sent.error;if(received.error)throw received.error;
    const reciprocated=new Set(received.data.map(x=>x.from_member));
    const ids=sent.data.map(x=>x.to_member).filter(id=>reciprocated.has(id));
-   if(ids.length){const {data,error}=await supa.from("member_profiles").select("member_id,display_name,age,city,about").in("member_id",ids);if(error)throw error;matches=data.map(p=>({...p,id:p.member_id}));}
+   if(ids.length){const {data,error}=await supa.from("member_profiles").select("*").in("member_id",ids);if(error)throw error;matches=data.map(p=>({...p,id:p.member_id}));}
   }else{
    ({matches=[]}=await apiRequest("/api/matches"));
   }
   list.replaceChildren();
   status.textContent=matches.length?matches.length+" mutual match"+(matches.length===1?"":"es")+".":"No mutual matches yet. Keep discovering.";
-  matches.forEach(p=>{const card=document.createElement("article");card.className="member-card";const name=document.createElement("h4");name.textContent="💞 "+p.display_name;card.append(name);const detail=document.createElement("p");detail.textContent=[p.age?p.age+" years":"",p.city||""].filter(Boolean).join(" · ");card.append(detail);const about=document.createElement("p");about.textContent=p.about||"You both liked each other.";card.append(about);const chat=document.createElement("button");chat.type="button";chat.className="action";chat.dataset.chat=p.id;chat.textContent="💬 Open chat";card.append(chat);addSafetyActions(card,p.id);list.append(card)});
+  matches.forEach(p=>{const card=document.createElement("article");card.className="member-card";const photo=document.createElement("img");photo.className="member-photo";photo.alt="Profile photo for "+(p.display_name||"match");photo.loading="lazy";const photoUrl=p.photo_url||p.avatar_url||p.profile_photo_url||p.photo||"";if(typeof photoUrl==="string"&&/^https:\/\//i.test(photoUrl)){photo.src=photoUrl;photo.onerror=()=>{photo.style.display="none"}}else{photo.style.display="none"}card.append(photo);const body=document.createElement("div");body.className="member-card-body";const name=document.createElement("h4");name.textContent="💞 "+(p.display_name||"Your match");body.append(name);const detail=document.createElement("p");detail.className="member-meta";detail.textContent=[p.age?p.age+" years":"Age not shared",p.city||"Location not shared"].join(" · ");body.append(detail);const about=document.createElement("p");about.textContent=p.about||"You both liked each other.";body.append(about);const chat=document.createElement("button");chat.type="button";chat.className="action";chat.dataset.chat=p.id;chat.textContent="💬 Open chat";body.append(chat);card.append(body);addSafetyActions(card,p.id);list.append(card)});
  }catch(e){status.textContent=e.message}
 }
 let activeChatMember=null;
