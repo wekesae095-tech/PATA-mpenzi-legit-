@@ -1,0 +1,30 @@
+services:
+  - type: web
+    name: pata-mpenzi-api
+    runtime: node
+    plan: free
+    region: singapore
+    repo: https://github.com/wekesae095-tech/PATA-mpenzi-legit-
+    branch: main
+    rootDir: backend
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /healthz
+    autoDeployTrigger: commit
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: pata-mpenzi-database
+          property: connectionString
+      - key: JWT_SECRET
+        generateValue: true
+      - key: APP_ORIGIN
+        value: https://pata-mpenzi-legit.onrender.com
+      - key: NODE_ENV
+        value: production
+
+databases:
+  - name: pata-mpenzi-database
+    databaseName: pata_mpenzi_database
+    plan: free
+    region: singapore
