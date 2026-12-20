@@ -699,12 +699,37 @@ function showJourneyPage(page){
  else{renderHubPage(page);memberHub.scrollIntoView({behavior:"smooth",block:"start"});}
 }
 journey.querySelectorAll("button").forEach(b=>b.addEventListener("click",()=>showJourneyPage(b.dataset.page)));
+let safetyReminderTimer=null;
+async function checkSafetyReminder(){
+ if(!document.body.classList.contains("authenticated")||supabaseReady)return;
+ try{
+  const result=await apiRequest("/api/safety/reminder");
+  let banner=document.querySelector("#safety-reminder-banner");
+  if(!result.due){if(banner)banner.hidden=true;return}
+  if(!banner){
+   banner=document.createElement("section");banner.id="safety-reminder-banner";banner.className="mini-card";
+   banner.style.cssText="margin:12px auto;border:1px solid #e7bd62;background:linear-gradient(120deg,#3b2916,#211522);color:#ffe8bd";
+   banner.innerHTML='<b>🛡️ Your safety check-in</b><p>Take a moment to review your privacy, boundaries and safe-chat choices. Never share passwords, payment PINs or money with strangers.</p><button type="button" class="action" id="safety-reminder-ack">I have reviewed this</button>';
+   const app=document.querySelector(".app");app.insertBefore(banner,app.firstChild);
+   banner.querySelector("#safety-reminder-ack").addEventListener("click",async()=>{
+    const button=banner.querySelector("button");button.disabled=true;
+    try{await apiRequest("/api/safety/acknowledge",{});banner.hidden=true}
+    catch(e){button.disabled=false;banner.querySelector("p").textContent=e.message}
+   });
+  }
+  banner.hidden=false;
+ }catch(e){/* Reminder remains unavailable until the authenticated API is reachable. */}
+}
 function enterMemberApp(){
  document.body.classList.add("authenticated");
  showJourneyPage("discovery");
- loadDiscovery();loadMatches();
+ loadDiscovery();loadMatches();checkSafetyReminder();
+ if(safetyReminderTimer)clearInterval(safetyReminderTimer);
+ safetyReminderTimer=setInterval(checkSafetyReminder,5*60*1000);
 }
 function leaveMemberApp(){
+ if(safetyReminderTimer){clearInterval(safetyReminderTimer);safetyReminderTimer=null}
+ const safetyBanner=document.querySelector("#safety-reminder-banner");if(safetyBanner)safetyBanner.remove();
  document.body.classList.remove("authenticated","page-live","page-hub");
  document.body.classList.remove("page-discovery");
  journey.querySelectorAll("button").forEach(b=>b.classList.toggle("active",b.dataset.page==="discovery"));
