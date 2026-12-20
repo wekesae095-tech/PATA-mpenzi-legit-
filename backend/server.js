@@ -582,9 +582,14 @@ const LIVE_PASS_RULES={
 app.post("/api/live/passes/intent",requireAuth,async(req,res)=>{
  const key=String(req.body?.packageKey||""),region=String(req.body?.region||"africa").toLowerCase(),rule=LIVE_PASS_RULES[key];
  if(!rule||!["africa","international"].includes(region))return res.status(400).json({error:"Choose a valid Live or Night Session pass and region."});
- if(rule.room==="night"&&(key.endsWith("_full")||key.startsWith("night_"))){
-   const local=new Date(new Date().toLocaleString("en-US",{timeZone:"Africa/Nairobi"}));
-   if(local.getHours()<23&&local.getHours()>=4)return res.status(400).json({error:"Night Session purchases are available only for the 23:55–03:55 session window."});
+ let durationSeconds=rule.seconds;
+ if(rule.room==="night"){
+   const parts=new Intl.DateTimeFormat("en-GB",{timeZone:"Africa/Nairobi",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(new Date());
+   const clock=Object.fromEntries(parts.map(p=>[p.type,p.value]));
+   const minutes=Number(clock.hour)*60+Number(clock.minute);
+   if(!(minutes>=23*60+55||minutes<=3*60+55))return res.status(400).json({error:"Night Session purchases are available only during 23:55–03:55 East Africa Time."});
+   const secondsUntilClose=minutes>=23*60+55?((24*60+3*60+55)-minutes)*60:((3*60+55)-minutes)*60;
+   durationSeconds=Math.min(rule.seconds,secondsUntilClose);
  }
  const price=rule.price+(region==="international"?150:0),client=await pool.connect();
  try{
@@ -593,10 +598,10 @@ app.post("/api/live/passes/intent",requireAuth,async(req,res)=>{
   const recent=await client.query("SELECT id FROM wallet_transactions WHERE member_id=$1 AND kind='live_pass' AND created_at>NOW()-INTERVAL '20 minutes' ORDER BY created_at DESC LIMIT 1",[req.member.id]);
   if(recent.rowCount){await client.query("ROLLBACK");return res.status(429).json({error:"Please wait 20 minutes between Live/Night pass purchase attempts."});}
   const tx=await client.query("INSERT INTO wallet_transactions(member_id,kind,amount_kes,status,description,metadata) VALUES($1,'live_pass',$2,'pending',$3,$4) RETURNING id,amount_kes,status,created_at",[req.member.id,price,"Live pass: "+key,JSON.stringify({packageKey:key,region})]);
-  await client.query("INSERT INTO live_pass_orders(member_id,room_type,pass_role,package_key,duration_seconds,amount_kes,transaction_id) VALUES($1,$2,$3,$4,$5,$6,$7)",[req.member.id,rule.room,rule.role,key,rule.seconds,price,tx.rows[0].id]);
+  await client.query("INSERT INTO live_pass_orders(member_id,room_type,pass_role,package_key,duration_seconds,amount_kes,transaction_id) VALUES($1,$2,$3,$4,$5,$6,$7)",[req.member.id,rule.room,rule.role,key,durationSeconds,price,tx.rows[0].id]);
   await audit(req.member.id,"live.pass.intent.created",String(tx.rows[0].id),{packageKey:key,region,amountKes:price});
   await client.query("COMMIT");
-  res.status(201).json({transaction:tx.rows[0],package:{packageKey:key,roomType:rule.room,role:rule.role,durationSeconds:rule.seconds,priceKes:price},message:"Pass payment intent created. Access remains locked until verified provider confirmation."});
+  res.status(201).json({transaction:tx.rows[0],package:{packageKey:key,roomType:rule.room,role:rule.role,durationSeconds,priceKes:price},message:"Pass payment intent created. Access remains locked until verified provider confirmation."});
  }catch(e){await client.query("ROLLBACK").catch(()=>{});console.error("live pass intent failed",e.message);res.status(500).json({error:"Could not create Live/Night pass payment intent."})}
  finally{client.release()}
 });
@@ -693,6 +698,7 @@ app.post("/api/gifts/send",requireAuth,async(req,res)=>{
   const event=await client.query("INSERT INTO gift_events(request_key,sender_id,creator_id,live_session_id,gift_key,price_kes,creator_share_kes) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id,creator_id,gift_key,price_kes,creator_share_kes,created_at",[requestKey,req.member.id,creatorId,sessionId,gift.gift_key,gift.price_kes,gift.creator_share_kes]);
   await client.query("INSERT INTO creator_balances(member_id,available_kes) VALUES($1,$2) ON CONFLICT(member_id) DO UPDATE SET available_kes=creator_balances.available_kes+EXCLUDED.available_kes,updated_at=NOW()",[creatorId,gift.creator_share_kes]);
   await client.query("INSERT INTO creator_ledger(member_id,gift_event_id,amount_kes) VALUES($1,$2,$3)",[creatorId,event.rows[0].id,gift.creator_share_kes]);
+  await client.query("INSERT INTO security_notifications(member_id,event_type,details) VALUES($1,'gift.received',$2)",[creatorId,JSON.stringify({giftKey,amountKes:gift.creator_share_kes,fromMemberId:req.member.id})]);
   await client.query("INSERT INTO wallet_transactions(member_id,kind,amount_kes,status,provider,provider_reference,description,metadata,confirmed_at) VALUES($1,'gift',$2,'confirmed','internal',$3,$4,$5,NOW())",[req.member.id,gift.price_kes,"gift:"+requestKey,"Gift sent: "+gift.name,JSON.stringify({creatorId,liveSessionId:sessionId,giftKey})]);
   await client.query("INSERT INTO audit_events(actor_id,action,target_id,details) VALUES($1,'gift.sent',$2,$3)",[req.member.id,event.rows[0].id,JSON.stringify({creatorId,giftKey,priceKes:gift.price_kes,creatorShareKes:gift.creator_share_kes})]);
   await client.query("COMMIT");res.status(201).json({gift:event.rows[0],walletBalanceKes:Number(debit.rows[0].balance_kes),message:"Gift sent and creator earnings credited."});
@@ -796,7 +802,7 @@ app.post("/api/payments/provider-confirmation",async(req,res)=>{
   if(tx.rows[0].status==="confirmed"){
    const sameReference=String(tx.rows[0].provider_reference||"")===reference;
    const sameAmount=paidAmount===Number(tx.rows[0].amount_kes);
-   if(!sameReference||!sameAmount||tx.rows[0].kind!=="subscription"){await client.query("ROLLBACK");return res.status(409).json({error:"This transaction was already confirmed with different payment details."});}
+   if(!sameReference||!sameAmount||!["subscription","live_pass"].includes(tx.rows[0].kind)){await client.query("ROLLBACK");return res.status(409).json({error:"This transaction was already confirmed with different payment details."});}
    await client.query("COMMIT");return res.json({confirmed:true,duplicate:true});
   }
   if(tx.rows[0].status!=="pending"||!["subscription","live_pass"].includes(tx.rows[0].kind)){await client.query("ROLLBACK");return res.status(409).json({error:"Only a pending subscription or Live/Night pass can be activated."})}
