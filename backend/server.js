@@ -8,6 +8,7 @@ import jwt from "jsonwebtoken";
 import pg from "pg";
 import crypto from "node:crypto";
 import { base32Encode, verifyTotp } from "./security.js";
+import { AccessToken } from "livekit-server-sdk";
 
 const app = express();
 const { Pool } = pg;
@@ -627,6 +628,66 @@ app.post("/api/live/passes/intent",requireAuth,async(req,res)=>{
 app.get("/api/live/passes",requireAuth,async(req,res)=>{
  try{const r=await pool.query("SELECT room_type,pass_role,starts_at,ends_at FROM member_live_passes WHERE member_id=$1 AND ends_at>NOW() ORDER BY ends_at",[req.member.id]);res.json({passes:r.rows})}
  catch(e){res.status(500).json({error:"Could not load Live/Night passes."})}
+});
+// LiveKit-backed broadcast room lifecycle. No media token is issued unless the provider is configured.
+app.get("/api/live/rooms",requireAuth,async(_req,res)=>{
+ try{
+  const r=await pool.query("SELECT s.id,s.room_type,s.status,s.created_at,COALESCE(NULLIF(p.display_name,''),m.email) AS creator_name FROM live_sessions s JOIN members m ON m.id=s.creator_id LEFT JOIN member_profiles p ON p.member_id=s.creator_id WHERE s.status='live' AND (s.room_type='live' OR (NOW() AT TIME ZONE 'Africa/Nairobi')::time >= TIME '23:55' OR (NOW() AT TIME ZONE 'Africa/Nairobi')::time < TIME '03:55') ORDER BY s.created_at DESC LIMIT 50");
+  res.json({rooms:r.rows,mediaConfigured:!!(process.env.LIVEKIT_URL&&process.env.LIVEKIT_API_KEY&&process.env.LIVEKIT_API_SECRET)});
+ }catch(e){console.error("live rooms list failed",e.message);res.status(500).json({error:"Could not load live rooms."})}
+});
+app.post("/api/live/rooms",requireAuth,async(req,res)=>{
+ const roomType=String(req.body?.roomType||"live");
+ if(!["live","night"].includes(roomType))return res.status(400).json({error:"Choose Live Streaming or Night Session."});
+ if(!process.env.LIVEKIT_URL||!process.env.LIVEKIT_API_KEY||!process.env.LIVEKIT_API_SECRET)return res.status(503).json({error:"Live broadcast media is not configured yet. Creator rooms cannot start until the LiveKit provider credentials are securely added."});
+ if(roomType==="night"){
+  const parts=new Intl.DateTimeFormat("en-GB",{timeZone:"Africa/Nairobi",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(new Date());
+  const c=Object.fromEntries(parts.map(p=>[p.type,p.value])),m=Number(c.hour)*60+Number(c.minute);
+  if(!(m>=1435||m<235))return res.status(403).json({error:"Night Session is available only from 23:55 to 03:55 East Africa Time."});
+ }
+ const client=await pool.connect();
+ try{
+  await client.query("BEGIN");
+  const verified=await client.query("SELECT 1 FROM verification_requests WHERE member_id=$1 AND status='approved' AND face_match_passed=TRUE AND liveness_passed=TRUE ORDER BY reviewed_at DESC NULLS LAST LIMIT 1",[req.member.id]);
+  if(!verified.rowCount){await client.query("ROLLBACK");return res.status(403).json({error:"Creator camera verification, face match, liveness and human approval are required before broadcasting."})}
+  const pass=await client.query("SELECT id FROM member_live_passes WHERE member_id=$1 AND room_type=$2 AND pass_role='creator' AND ends_at>NOW() ORDER BY ends_at DESC LIMIT 1 FOR UPDATE",[req.member.id,roomType]);
+  if(!pass.rowCount){await client.query("ROLLBACK");return res.status(403).json({error:"An active creator pass for this room is required before broadcasting."})}
+  const existing=await client.query("SELECT id FROM live_sessions WHERE creator_id=$1 AND status='live' FOR UPDATE",[req.member.id]);
+  if(existing.rowCount){await client.query("ROLLBACK");return res.status(409).json({error:"You already have a live room. End it before starting another."})}
+  const created=await client.query("INSERT INTO live_sessions(creator_id,room_type,status,starts_at) VALUES($1,$2,'live',NOW()) RETURNING id,room_type,status,starts_at",[req.member.id,roomType]);
+  await audit(req.member.id,"live.room.started",created.rows[0].id,{roomType});
+  await client.query("COMMIT");res.status(201).json({room:created.rows[0],message:"Live room created. Connect your camera in the broadcast panel."});
+ }catch(e){await client.query("ROLLBACK").catch(()=>{});console.error("live room create failed",e.message);res.status(500).json({error:"Could not start the live room."})}
+ finally{client.release()}
+});
+app.post("/api/live/rooms/:id/token",requireAuth,async(req,res)=>{
+ const roomId=String(req.params.id||"");
+ if(!/^[0-9a-f-]{36}$/i.test(roomId))return res.status(400).json({error:"Invalid live room."});
+ const {LIVEKIT_URL,LIVEKIT_API_KEY,LIVEKIT_API_SECRET}=process.env;
+ if(!LIVEKIT_URL||!LIVEKIT_API_KEY||!LIVEKIT_API_SECRET)return res.status(503).json({error:"Live broadcast media provider is not configured."});
+ try{
+  const room=await pool.query("SELECT id,creator_id,room_type,status FROM live_sessions WHERE id=$1 AND status='live'",[roomId]);
+  if(!room.rowCount)return res.status(404).json({error:"This live room has ended or does not exist."});
+  const r=room.rows[0],creator=r.creator_id===req.member.id;
+  if(!creator){
+   const pass=await pool.query("SELECT 1 FROM member_live_passes WHERE member_id=$1 AND room_type=$2 AND pass_role='viewer' AND ends_at>NOW() LIMIT 1",[req.member.id,r.room_type]);
+   if(!pass.rowCount)return res.status(403).json({error:"An active viewer pass is required to join this room."});
+  }else{
+   const pass=await pool.query("SELECT 1 FROM member_live_passes WHERE member_id=$1 AND room_type=$2 AND pass_role='creator' AND ends_at>NOW() LIMIT 1",[req.member.id,r.room_type]);
+   if(!pass.rowCount)return res.status(403).json({error:"Your creator pass has expired."});
+  }
+  const token=new AccessToken(LIVEKIT_API_KEY,LIVEKIT_API_SECRET,{identity:req.member.id,ttl:"15m"});
+  token.addGrant({roomJoin:true,room:"pata-"+r.id,canPublish:creator,canSubscribe:true});
+  res.json({url:LIVEKIT_URL,token:await token.toJwt(),role:creator?"creator":"viewer",roomId:r.id});
+ }catch(e){console.error("live room token failed",e.message);res.status(500).json({error:"Could not authorize this live room."})}
+});
+app.post("/api/live/rooms/:id/end",requireAuth,async(req,res)=>{
+ try{
+  const ended=await pool.query("UPDATE live_sessions SET status='ended',ends_at=NOW() WHERE id=$1 AND creator_id=$2 AND status='live' RETURNING id",[req.params.id,req.member.id]);
+  if(!ended.rowCount)return res.status(404).json({error:"Your active live room was not found."});
+  await audit(req.member.id,"live.room.ended",ended.rows[0].id,{});
+  res.json({ended:true,roomId:ended.rows[0].id});
+ }catch(e){console.error("live room end failed",e.message);res.status(500).json({error:"Could not end the live room."})}
 });
 app.get("/api/verification",requireAuth,async(req,res)=>{
  try{const r=await pool.query("SELECT id,status,face_match_passed,liveness_passed,created_at,reviewed_at FROM verification_requests WHERE member_id=$1 ORDER BY created_at DESC LIMIT 1",[req.member.id]);res.json({verification:r.rows[0]||null,verified:!!(r.rows[0]?.status==="approved"&&r.rows[0]?.face_match_passed&&r.rows[0]?.liveness_passed)})}
