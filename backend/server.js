@@ -223,9 +223,7 @@ async function requireAuth(req, res, next) {
     const token = req.cookies.pata_session;
     if (!token) return res.status(401).json({ error: "Please sign in." });
     const claims = jwt.verify(token, JWT_SECRET, { issuer: "pata-mpenzi-api", audience: "pata-mpenzi-app" });
-    const result = await pool.query("SELECT id,email,status,created_at,token_version FROM members WHERE id=$1", [claims.sub]);
-    if (!result.rowCount || result.rows[0].status !== "active" || Number(result.rows[0].token_version) !== Number(claims.ver || 0)) return res.status(401).json({ error: "Account unavailable or session revoked. Please sign in again." });
-    req.member = result.rows[0]; next();
+    const result = await pool.query("SELECT m.id,m.email,m.status,m.created_at,m.token_version,(SELECT role FROM admin_roles WHERE member_id=m.id LIMIT 1) AS admin_role,((SELECT COUNT(*) FROM admin_roles WHERE member_id=m.id)>0 OR lower(m.email)=lower($2)) AS is_admin FROM members m WHERE m.id=$1", [claims.sub, process.env.OWNER_EMAIL || ""]);\n    if (!result.rowCount || result.rows[0].status !== "active" || Number(result.rows[0].token_version) !== Number(claims.ver || 0)) return res.status(401).json({ error: "Account unavailable or session revoked. Please sign in again." });\n    req.member = result.rows[0]; next();
   } catch { return res.status(401).json({ error: "Your session expired. Please sign in again." }); }
 }
 app.get("/healthz", async (_req,res) => {
@@ -264,7 +262,7 @@ app.post("/api/auth/login", authLimiter, async (req,res) => {
     await pool.query("UPDATE members SET last_login_at=NOW() WHERE id=$1",[member.id]);
     await pool.query("INSERT INTO security_notifications(member_id,event_type,details) VALUES($1,$2,$3)",[member.id,"account.login",JSON.stringify({administrator:isAdmin,method:"password"+(isAdmin&&member.admin_totp_enabled?"+totp":"")})]);
     issueSession(res,member);
-    res.json({ member:{id:member.id,email:member.email,created_at:member.created_at}, message:"Signed in." });
+    res.json({ member:{id:member.id,email:member.email,created_at:member.created_at,is_admin:isAdmin,admin_role:isAdmin?(roleCheck.rows[0]?.role||"owner"):null}, message:"Signed in." });
   } catch(e) { console.error("login failed",e.message); res.status(500).json({ error:"Could not sign in right now." }); }
 });
 app.get("/api/auth/me", requireAuth, (req,res) => res.json({ member:req.member }));
