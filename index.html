@@ -568,10 +568,12 @@ document.querySelector("#login-btn").addEventListener("click",async()=>{
  const email=document.querySelector("#login-email").value.trim().toLowerCase(),password=document.querySelector("#login-pass").value,totpCode=document.querySelector("#login-totp").value.trim(),b=document.querySelector("#login-btn");b.disabled=true;b.textContent="Signing in…";
  try{
   if(!email||!password)throw new Error("Enter your email and password.");
-  if(supabaseReady){const {data,error}=await supa.auth.signInWithPassword({email,password});if(error)throw error;renderAuth(data.user);authMsg("Signed in to your Supabase account.");await loadOnlineProfile();await loadMyPhotos();}
-  else{const data=await apiRequest("/api/auth/login",{email,password,totpCode});renderAuth(data.member);authMsg("Signed in to your online account.");await loadOnlineProfile();}
+  let ownerLogin=false;
+  if(supabaseReady){const {data,error}=await supa.auth.signInWithPassword({email,password});if(error)throw error;renderAuth(data.user);authMsg("Signed in to your permanent online account.");await loadOnlineProfile();await loadMyPhotos();}
+  else{const data=await apiRequest("/api/auth/login",{email,password,totpCode});renderAuth(data.member);ownerLogin=data.member?.is_admin===true;authMsg("Signed in to your permanent online account.");await loadOnlineProfile();}
   document.querySelector("#login-pass").value="";document.querySelector("#login-totp").value="";
-   enterMemberApp();
+  if(ownerLogin){window.location.replace("./admin.html");return;}
+  enterMemberApp();
  }catch(e){authMsg(e.message)}finally{b.disabled=false;b.textContent="Login"}
 });
 document.querySelector("#logout-btn").addEventListener("click",async()=>{
