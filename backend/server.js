@@ -21,11 +21,23 @@ if (!DATABASE_URL || !JWT_SECRET || JWT_SECRET.length < 32) {
 const pool = new Pool({ connectionString: DATABASE_URL, ssl: process.env.NODE_ENV === "production" ? { rejectUnauthorized: false } : false, max: 10 });
 app.set("trust proxy", 1);
 app.use(helmet({ crossOriginResourcePolicy: { policy: "cross-origin" } }));
-app.use(cors({ origin: APP_ORIGIN, credentials: true, methods: ["GET","POST","PUT","OPTIONS"], allowedHeaders: ["Content-Type"], optionsSuccessStatus: 204 }));
+const allowedOrigins = new Set([APP_ORIGIN, ...(process.env.APP_ORIGINS || "").split(",").map(value => value.trim()).filter(Boolean)]);
+function isAllowedOrigin(origin) {
+  if (!origin) return false;
+  if (allowedOrigins.has(origin)) return true;
+  try {
+    const url = new URL(origin);
+    return url.protocol === "https:" && /^[a-z0-9-]+\\.vercel\\.app$/i.test(url.hostname);
+  } catch { return false; }
+}
+app.use(cors({ origin(origin, callback) {
+  if (!origin || isAllowedOrigin(origin)) return callback(null, true);
+  return callback(new Error("Origin not allowed."));
+}, credentials: true, methods: ["GET","POST","PUT","OPTIONS"], allowedHeaders: ["Content-Type"], optionsSuccessStatus: 204 }));
 app.use(express.json({ limit: "20kb" }));
 app.use((req,res,next)=>{
   if (["POST","PUT","PATCH","DELETE"].includes(req.method)) {
-    if (req.get("origin") !== APP_ORIGIN) return res.status(403).json({error:"Request origin not allowed."});
+    if (!isAllowedOrigin(req.get("origin"))) return res.status(403).json({error:"Request origin not allowed."});
   }
   next();
 });
