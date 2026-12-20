@@ -561,9 +561,14 @@ app.post("/api/payments/provider-confirmation",async(req,res)=>{
   await client.query("BEGIN");
   const tx=await client.query("SELECT * FROM wallet_transactions WHERE id=$1 FOR UPDATE",[transactionId]);
   if(!tx.rowCount) {await client.query("ROLLBACK");return res.status(404).json({error:"Payment intent not found."})}
-  if(tx.rows[0].status==="confirmed"){await client.query("COMMIT");return res.json({confirmed:true,duplicate:true})}
-  if(tx.rows[0].status!=="pending"||tx.rows[0].kind!=="subscription"){await client.query("ROLLBACK");return res.status(409).json({error:"Only a pending subscription payment can activate a subscription."})}
   const paidAmount=Number(req.body?.amountKes);
+  if(tx.rows[0].status==="confirmed"){
+   const sameReference=String(tx.rows[0].provider_reference||"")===reference;
+   const sameAmount=paidAmount===Number(tx.rows[0].amount_kes);
+   if(!sameReference||!sameAmount||tx.rows[0].kind!=="subscription"){await client.query("ROLLBACK");return res.status(409).json({error:"This transaction was already confirmed with different payment details."});}
+   await client.query("COMMIT");return res.json({confirmed:true,duplicate:true});
+  }
+  if(tx.rows[0].status!=="pending"||tx.rows[0].kind!=="subscription"){await client.query("ROLLBACK");return res.status(409).json({error:"Only a pending subscription payment can activate a subscription."})}
   if(paidAmount!==Number(tx.rows[0].amount_kes)){await client.query("ROLLBACK");return res.status(409).json({error:"Confirmed amount does not match the payment intent."})}
   const pendingSub=await client.query("SELECT id,plan_key FROM subscriptions WHERE payment_transaction_id=$1 AND status='pending' FOR UPDATE",[transactionId]);
   if(!pendingSub.rowCount){await client.query("ROLLBACK");return res.status(409).json({error:"No pending subscription is attached to this payment."})}
