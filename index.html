@@ -296,12 +296,17 @@ document.querySelector("#register-btn").addEventListener("click",async()=>{
  try{
   if(supabaseReady){
    const {data,error}=await supa.auth.signUp({email,password,options:{data:{age_confirmed:true}}});if(error)throw error;
-   if(data.session){renderAuth(data.user);authMsg("Account created securely. You are signed in.");await loadOnlineProfile();}
-   else authMsg("Account created. Check your email to confirm it, then log in.");
+   if(data.session){await supa.auth.signOut();}
+   authMsg("Registration complete. Now log in with your new account.");
   }else{
-   const data=await apiRequest("/api/auth/register",{email,password,adult});renderAuth(data.member);authMsg("Account created successfully.");await loadOnlineProfile();
+   await apiRequest("/api/auth/register",{email,password,adult});
+   await apiRequest("/api/auth/logout",{});
+   authMsg("Registration complete. Now log in with your new account.");
   }
+  renderAuth(null);
+  document.querySelector("#login-email").value=email;
   document.querySelector("#reg-pass").value="";document.querySelector("#reg-confirm").value="";
+  openAccessForm("login");
  }catch(e){authMsg(e.message)}finally{b.disabled=false;b.textContent="Register"}
 });
 document.querySelector("#login-btn").addEventListener("click",async()=>{
