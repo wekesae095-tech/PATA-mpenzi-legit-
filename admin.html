@@ -18,7 +18,7 @@ body{background:radial-gradient(ellipse at 50% -10%,#54203e 0,#1a101b 42%,#07060
 a{color:#ff9bc4}th{color:#ffd0e2}
 </style></head>
 <body><main class="wrap">
-<header class="top"><div class="brand">Pata Mpenzi <span>Legit ❤️</span> · Owner Dashboard</div><div class="row"><span class="tag" id="admin-connection">SECURE ADMIN CHECK</span><a href="./">Back to app</a></div></header>
+<header class="top"><div class="brand">Pata Mpenzi <span>Legit ❤️</span> · Owner Dashboard</div><div class="row"><span class="tag" id="admin-connection">SECURE ADMIN CHECK</span><a href="./" id="member-app-link">Open Member App</a><button class="btn" id="admin-logout" type="button">Sign out</button></div></header>
 <section class="hero"><div class="row" style="justify-content:space-between"><div><h1>Control Centre</h1><div class="muted">Owner overview · members · safety · payments · platform operations</div></div><button class="btn primary" id="refresh-admin" type="button">Refresh dashboard</button></div></section>
 <div class="warning" id="admin-notice"><b>Secure access:</b> Sign in to the member app with an authorized owner or staff account. Administrative data is loaded from the protected backend; unavailable controls remain disabled.</div>
 <section class="grid">
@@ -78,6 +78,10 @@ function showAdminLogin(message){
 async function loadAdmin(){
  const tag=document.querySelector("#admin-connection"),notice=document.querySelector("#admin-notice");
  try{
+  const health=await fetch(ADMIN_API+"/healthz",{credentials:"omit"});
+  const healthData=await health.json();
+  if(!health.ok||healthData.ok!==true)throw new Error("Backend/database health check failed.");
+  tag.textContent="BACKEND + DATABASE ONLINE";
   const me=await fetch(ADMIN_API+"/api/auth/me",{credentials:"include"});
   if(!me.ok){tag.textContent="SIGN-IN REQUIRED";showAdminLogin("Your account session is not active on this dashboard. Sign in here with the same permanent account; you do not need to register again.");return;}
   const overview=await fetch(ADMIN_API+"/api/admin/overview",{credentials:"include"});const data=await overview.json();
@@ -94,6 +98,7 @@ async function loadAdmin(){
 }
 loadAdmin();
 document.querySelector("#refresh-admin").addEventListener("click",async()=>{const button=document.querySelector("#refresh-admin");button.disabled=true;button.textContent="Refreshing…";try{await loadAdmin();}finally{button.disabled=false;button.textContent="Refresh dashboard";}});
+document.querySelector("#admin-logout").addEventListener("click",async()=>{const button=document.querySelector("#admin-logout");button.disabled=true;button.textContent="Signing out…";try{const response=await fetch(ADMIN_API+"/api/auth/logout",{method:"POST",credentials:"include",headers:{"Content-Type":"application/json"},body:"{}"});if(!response.ok)throw new Error("Sign-out failed. Please retry.");window.location.replace("./");}catch(e){button.disabled=false;button.textContent="Sign out";document.querySelector("#admin-notice").textContent=e.message;}});
 
 
 const adminSections={
