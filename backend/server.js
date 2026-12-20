@@ -70,6 +70,24 @@ await pool.query(`
     CHECK(sender_id <> recipient_id)
   );
   CREATE INDEX IF NOT EXISTS messages_pair_idx ON messages(sender_id,recipient_id,created_at DESC);
+  CREATE TABLE IF NOT EXISTS member_blocks (
+    blocker_id UUID NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+    blocked_id UUID NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY(blocker_id,blocked_id),
+    CHECK(blocker_id <> blocked_id)
+  );
+  CREATE TABLE IF NOT EXISTS member_reports (
+    id BIGSERIAL PRIMARY KEY,
+    reporter_id UUID NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+    reported_id UUID NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+    reason VARCHAR(40) NOT NULL,
+    details VARCHAR(500) NOT NULL DEFAULT '',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    status TEXT NOT NULL DEFAULT 'open' CHECK(status IN ('open','reviewing','resolved','dismissed')),
+    CHECK(reporter_id <> reported_id)
+  );
+  CREATE INDEX IF NOT EXISTS member_reports_status_idx ON member_reports(status,created_at DESC);
 `);
 function issueSession(res, member) {
   const token = jwt.sign({ sub: member.id, email: member.email }, JWT_SECRET, { expiresIn: "7d", issuer: "pata-mpenzi-api", audience: "pata-mpenzi-app" });
@@ -152,6 +170,7 @@ app.get("/api/discovery", requireAuth, async (req,res) => {
       WHERE m.status='active' AND m.age_confirmed=TRUE AND p.member_id<>$1
         AND p.display_name<>'' AND p.age>=18
         AND NOT EXISTS(SELECT 1 FROM member_likes mine WHERE mine.from_member=$1 AND mine.to_member=p.member_id)
+        AND NOT EXISTS(SELECT 1 FROM member_blocks bl WHERE (bl.blocker_id=$1 AND bl.blocked_id=p.member_id) OR (bl.blocker_id=p.member_id AND bl.blocked_id=$1))
       ORDER BY p.updated_at DESC
       LIMIT 50
     `,[req.member.id]);
@@ -163,7 +182,7 @@ app.post("/api/likes", requireAuth, async (req,res) => {
   if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(target) || target===req.member.id)
     return res.status(400).json({error:"Choose a valid member."});
   try {
-    const eligible=await pool.query("SELECT 1 FROM members m JOIN member_profiles p ON p.member_id=m.id WHERE m.id=$1 AND m.status='active' AND m.age_confirmed=TRUE AND p.display_name<>'' AND p.age>=18",[target]);
+    const eligible=await pool.query("SELECT 1 FROM members m JOIN member_profiles p ON p.member_id=m.id WHERE m.id=$1 AND m.status='active' AND m.age_confirmed=TRUE AND p.display_name<>'' AND p.age>=18 AND NOT EXISTS(SELECT 1 FROM member_blocks bl WHERE (bl.blocker_id=$2 AND bl.blocked_id=m.id) OR (bl.blocker_id=m.id AND bl.blocked_id=$2))",[target,req.member.id]);
     if(!eligible.rowCount) return res.status(404).json({error:"This profile is no longer available."});
     await pool.query("INSERT INTO member_likes(from_member,to_member) VALUES($1,$2) ON CONFLICT(from_member,to_member) DO NOTHING",[req.member.id,target]);
     const mutual=await pool.query("SELECT EXISTS(SELECT 1 FROM member_likes WHERE from_member=$1 AND to_member=$2) AS matched",[target,req.member.id]);
@@ -173,6 +192,33 @@ app.post("/api/likes", requireAuth, async (req,res) => {
 function isMutualMatchSql(){
  return "EXISTS(SELECT 1 FROM member_likes a JOIN member_likes b ON b.from_member=a.to_member AND b.to_member=a.from_member WHERE a.from_member=$1 AND a.to_member=$2)";
 }
+app.post("/api/blocks", requireAuth, async (req,res) => {
+ const target=String(req.body?.memberId||"");
+ if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(target)||target===req.member.id)return res.status(400).json({error:"Choose a valid member."});
+ try{
+  await pool.query("INSERT INTO member_blocks(blocker_id,blocked_id) VALUES($1,$2) ON CONFLICT DO NOTHING",[req.member.id,target]);
+  res.json({blocked:true,message:"Member blocked. Their profile and chat are hidden from you."});
+ }catch(e){console.error("block failed",e.message);res.status(500).json({error:"Could not block this member."})}
+});
+app.post("/api/blocks/remove", requireAuth, async (req,res) => {
+ const target=String(req.body?.memberId||"");
+ try{await pool.query("DELETE FROM member_blocks WHERE blocker_id=$1 AND blocked_id=$2",[req.member.id,target]);res.json({blocked:false,message:"Member unblocked."})}
+ catch(e){console.error("unblock failed",e.message);res.status(500).json({error:"Could not unblock this member."})}
+});
+app.post("/api/reports", requireAuth, async (req,res) => {
+ const target=String(req.body?.memberId||"");
+ const reason=String(req.body?.reason||"").trim();
+ const details=String(req.body?.details||"").trim();
+ const allowedReasons=["fake_profile","harassment","scam_or_money","underage_concern","inappropriate_content","other"];
+ if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(target)||target===req.member.id)return res.status(400).json({error:"Choose a valid member."});
+ if(!allowedReasons.includes(reason)||details.length>500)return res.status(400).json({error:"Choose a report reason and keep details under 500 characters."});
+ try{
+  const exists=await pool.query("SELECT 1 FROM members WHERE id=$1 AND status='active'",[target]);
+  if(!exists.rowCount)return res.status(404).json({error:"This member is no longer available."});
+  await pool.query("INSERT INTO member_reports(reporter_id,reported_id,reason,details) VALUES($1,$2,$3,$4)",[req.member.id,target,reason,details]);
+  res.status(201).json({reported:true,message:"Report submitted for safety review."});
+ }catch(e){console.error("report failed",e.message);res.status(500).json({error:"Could not submit this report."})}
+});
 app.get("/api/messages/:memberId", requireAuth, async (req,res) => {
  const other=String(req.params.memberId||"");
  try{
@@ -207,6 +253,7 @@ app.get("/api/matches", requireAuth, async (req,res) => {
       JOIN member_likes theirs ON theirs.from_member=mine.to_member AND theirs.to_member=mine.from_member
       JOIN member_profiles p ON p.member_id=mine.to_member
       WHERE mine.from_member=$1
+        AND NOT EXISTS(SELECT 1 FROM member_blocks bl WHERE (bl.blocker_id=$1 AND bl.blocked_id=mine.to_member) OR (bl.blocker_id=mine.to_member AND bl.blocked_id=$1))
       ORDER BY theirs.created_at DESC
       LIMIT 100
     `,[req.member.id]);
