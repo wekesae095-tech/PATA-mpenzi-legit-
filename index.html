@@ -495,9 +495,19 @@ async function loadMatches(){
   matches.forEach(p=>{const card=document.createElement("article");card.className="member-card";const photo=document.createElement("img");photo.className="member-photo";photo.alt="Profile photo for "+(p.display_name||"match");photo.loading="lazy";const photoUrl=p.photo_url||p.avatar_url||p.profile_photo_url||p.photo||"";if(typeof photoUrl==="string"&&/^https:\/\//i.test(photoUrl)){photo.src=photoUrl;photo.onerror=()=>{photo.style.display="none"}}else{photo.style.display="none"}card.append(photo);const body=document.createElement("div");body.className="member-card-body";const name=document.createElement("h4");name.textContent="💞 "+(p.display_name||"Your match");body.append(name);const detail=document.createElement("p");detail.className="member-meta";detail.textContent=[p.age?p.age+" years":"Age not shared",p.city||"Location not shared"].join(" · ");body.append(detail);const about=document.createElement("p");about.textContent=p.about||"You both liked each other.";body.append(about);const chat=document.createElement("button");chat.type="button";chat.className="action";chat.dataset.chat=p.id;chat.textContent="💬 Open chat";body.append(chat);card.append(body);addSafetyActions(card,p.id);list.append(card)});
  }catch(e){status.textContent=e.message}
 }
-let activeChatMember=null;
+let activeChatMember=null,activeChatChannel=null;
+function stopChatRealtime(){if(activeChatChannel&&supa){supa.removeChannel(activeChatChannel);activeChatChannel=null}}
 async function openChat(memberId,name){
+ stopChatRealtime();
  activeChatMember=memberId;document.querySelector("#chat-heading").textContent="Chat with "+name;
+ if(supabaseReady&&supa){
+  activeChatChannel=supa.channel("private-chat-"+[currentMemberId,memberId].sort().join("-"))
+   .on("postgres_changes",{event:"INSERT",schema:"public",table:"messages"},payload=>{
+    const m=payload.new||{};
+    if(activeChatMember&&(m.sender_id===activeChatMember||m.sender_id===currentMemberId)&&
+       (m.recipient_id===activeChatMember||m.recipient_id===currentMemberId))loadChatMessages();
+   }).subscribe();
+ }
  document.querySelector("#chat-panel").hidden=false;document.querySelector("#chat-status").textContent="Loading conversation…";
  await loadChatMessages();document.querySelector("#chat-panel").scrollIntoView({behavior:"smooth",block:"nearest"});
 }
@@ -520,7 +530,7 @@ async function loadChatMessages(){
 }
 document.querySelector("#refresh-discovery").addEventListener("click",()=>{loadDiscovery();loadMatches()});
 document.querySelector("#matches-list").addEventListener("click",e=>{const b=e.target.closest("button[data-chat]");if(!b)return;const card=b.closest(".member-card");openChat(b.dataset.chat,card.querySelector("h4").textContent.replace(/^💞 /,""))});
-document.querySelector("#close-chat").addEventListener("click",()=>{activeChatMember=null;document.querySelector("#chat-panel").hidden=true});
+document.querySelector("#close-chat").addEventListener("click",()=>{stopChatRealtime();activeChatMember=null;document.querySelector("#chat-panel").hidden=true});
 document.querySelector("#chat-input").addEventListener("input",e=>{document.querySelector("#chat-count").textContent=e.target.value.length+"/105"});
 document.querySelector("#send-message").addEventListener("click",async()=>{
  const input=document.querySelector("#chat-input"),body=input.value.trim(),button=document.querySelector("#send-message");
