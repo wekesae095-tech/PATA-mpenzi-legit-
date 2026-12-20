@@ -211,13 +211,18 @@ async function reportMember(memberId){
  const reason=window.prompt("Report reason: fake_profile, harassment, scam_or_money, underage_concern, inappropriate_content, other");
  if(!reason)return;
  const details=window.prompt("Optional details (max 500 characters):")||"";
- try{const result=await apiRequest("/api/reports",{memberId,reason:reason.trim().toLowerCase(),details});document.querySelector("#discovery-status").textContent=result.message}
- catch(e){document.querySelector("#discovery-status").textContent=e.message}
+ try{
+  if(supabaseReady){const {error}=await supa.from("member_reports").insert({reporter_id:currentMemberId,reported_id:memberId,reason:reason.trim().toLowerCase(),details});if(error)throw error;document.querySelector("#discovery-status").textContent="Report submitted securely for review.";}
+  else{const result=await apiRequest("/api/reports",{memberId,reason:reason.trim().toLowerCase(),details});document.querySelector("#discovery-status").textContent=result.message;}
+ }catch(e){document.querySelector("#discovery-status").textContent=e.message}
 }
 async function blockMember(memberId){
  if(!window.confirm("Block this member? Their profile and chat will be hidden from you."))return;
- try{const result=await apiRequest("/api/blocks",{memberId});document.querySelector("#discovery-status").textContent=result.message;await loadDiscovery();await loadMatches()}
- catch(e){document.querySelector("#discovery-status").textContent=e.message}
+ try{
+  if(supabaseReady){const {error}=await supa.from("member_blocks").insert({blocker_id:currentMemberId,blocked_id:memberId});if(error)throw error;document.querySelector("#discovery-status").textContent="Member blocked. Their profile and chat are hidden.";}
+  else{const result=await apiRequest("/api/blocks",{memberId});document.querySelector("#discovery-status").textContent=result.message;}
+  await loadDiscovery();await loadMatches()
+ }catch(e){document.querySelector("#discovery-status").textContent=e.message}
 }
 function addSafetyActions(card,memberId){
  const row=document.createElement("div");row.style.cssText="display:flex;gap:8px;margin-top:8px";
@@ -227,10 +232,25 @@ function addSafetyActions(card,memberId){
 }
 async function loadDiscovery(){
  const status=document.querySelector("#discovery-status"),list=document.querySelector("#discovery-list");
- if(supabaseReady){status.textContent="Discovery is awaiting the matching database policy for this sign-in provider.";list.replaceChildren();return}
  status.textContent="Loading real member profiles…";list.replaceChildren();
  try{
-  const {profiles=[]}=await apiRequest("/api/discovery");
+  let profiles=[];
+  if(supabaseReady){
+   const {data:{user}}=await supa.auth.getUser();if(!user)throw new Error("Please sign in again.");
+   const [people,likes,blocksOut,blocksIn]=await Promise.all([
+    supa.from("member_profiles").select("member_id,display_name,age,city,about").gte("age",18).order("updated_at",{ascending:false}).limit(100),
+    supa.from("member_likes").select("from_member,to_member").or("from_member.eq."+user.id+",to_member.eq."+user.id),
+    supa.from("member_blocks").select("blocked_id").eq("blocker_id",user.id),
+    supa.from("member_blocks").select("blocker_id").eq("blocked_id",user.id)
+   ]);
+   for(const q of [people,likes,blocksOut,blocksIn])if(q.error)throw q.error;
+   const liked=new Set(likes.data.filter(x=>x.from_member===user.id).map(x=>x.to_member));
+   const likedYou=new Set(likes.data.filter(x=>x.to_member===user.id).map(x=>x.from_member));
+   const hidden=new Set([...blocksOut.data.map(x=>x.blocked_id),...blocksIn.data.map(x=>x.blocker_id)]);
+   profiles=people.data.filter(p=>p.member_id!==user.id&&!liked.has(p.member_id)&&!hidden.has(p.member_id)).map(p=>({...p,id:p.member_id,liked_you:likedYou.has(p.member_id)}));
+  }else{
+   ({profiles=[]}=await apiRequest("/api/discovery"));
+  }
   if(!profiles.length){status.textContent="No other complete member profiles are available yet. Complete your profile and invite members to join.";return}
   status.textContent=profiles.length+" member profile"+(profiles.length===1?"":"s")+" available.";
   profiles.forEach(p=>{
@@ -247,9 +267,22 @@ async function loadDiscovery(){
 }
 async function loadMatches(){
  const status=document.querySelector("#matches-status"),list=document.querySelector("#matches-list");
- if(supabaseReady){status.textContent="Matches will appear when the matching service is connected to this sign-in provider.";list.replaceChildren();return}
  try{
-  const {matches=[]}=await apiRequest("/api/matches");list.replaceChildren();
+  let matches=[];
+  if(supabaseReady){
+   const {data:{user}}=await supa.auth.getUser();if(!user)throw new Error("Please sign in again.");
+   const [sent,received]=await Promise.all([
+    supa.from("member_likes").select("to_member").eq("from_member",user.id),
+    supa.from("member_likes").select("from_member").eq("to_member",user.id)
+   ]);
+   if(sent.error)throw sent.error;if(received.error)throw received.error;
+   const reciprocated=new Set(received.data.map(x=>x.from_member));
+   const ids=sent.data.map(x=>x.to_member).filter(id=>reciprocated.has(id));
+   if(ids.length){const {data,error}=await supa.from("member_profiles").select("member_id,display_name,age,city,about").in("member_id",ids);if(error)throw error;matches=data.map(p=>({...p,id:p.member_id}));}
+  }else{
+   ({matches=[]}=await apiRequest("/api/matches"));
+  }
+  list.replaceChildren();
   status.textContent=matches.length?matches.length+" mutual match"+(matches.length===1?"":"es")+".":"No mutual matches yet. Keep discovering.";
   matches.forEach(p=>{const card=document.createElement("article");card.className="member-card";const name=document.createElement("h4");name.textContent="💞 "+p.display_name;card.append(name);const detail=document.createElement("p");detail.textContent=[p.age?p.age+" years":"",p.city||""].filter(Boolean).join(" · ");card.append(detail);const about=document.createElement("p");about.textContent=p.about||"You both liked each other.";card.append(about);const chat=document.createElement("button");chat.type="button";chat.className="action";chat.dataset.chat=p.id;chat.textContent="💬 Open chat";card.append(chat);addSafetyActions(card,p.id);list.append(card)});
  }catch(e){status.textContent=e.message}
@@ -264,7 +297,13 @@ async function loadChatMessages(){
  if(!activeChatMember)return;
  const box=document.querySelector("#chat-messages");box.replaceChildren();
  try{
-  const {messages=[]}=await apiRequest("/api/messages/"+encodeURIComponent(activeChatMember));
+  let messages=[];
+  if(supabaseReady){
+   const {data,error}=await supa.from("messages").select("id,sender_id,recipient_id,body,created_at").or("and(sender_id.eq."+currentMemberId+",recipient_id.eq."+activeChatMember+"),and(sender_id.eq."+activeChatMember+",recipient_id.eq."+currentMemberId+")").order("created_at",{ascending:true});
+   if(error)throw error;messages=data;
+  }else{
+   ({messages=[]}=await apiRequest("/api/messages/"+encodeURIComponent(activeChatMember)));
+  }
   if(!messages.length){const empty=document.createElement("p");empty.className="muted";empty.textContent="Say hello and start your conversation.";box.append(empty)}
   messages.forEach(m=>{const bubble=document.createElement("div");bubble.style.cssText="padding:9px 12px;border-radius:12px;background:"+(m.sender_id===currentMemberId?"#63304b":"#302536")+";justify-self:"+(m.sender_id===currentMemberId?"end":"start");bubble.style.maxWidth="88%";bubble.textContent=m.body;box.append(bubble)});
   document.querySelector("#chat-status").textContent="Messages are private to this matched conversation.";
@@ -279,14 +318,23 @@ document.querySelector("#send-message").addEventListener("click",async()=>{
  const input=document.querySelector("#chat-input"),body=input.value.trim(),button=document.querySelector("#send-message");
  if(!activeChatMember||!body)return;if(body.length>105){document.querySelector("#chat-status").textContent="Messages are limited to 105 characters.";return}
  button.disabled=true;
- try{await apiRequest("/api/messages",{recipientId:activeChatMember,body});input.value="";document.querySelector("#chat-count").textContent="0/105";await loadChatMessages()}
+ try{
+  if(supabaseReady){const {error}=await supa.from("messages").insert({sender_id:currentMemberId,recipient_id:activeChatMember,body});if(error)throw error;}
+  else await apiRequest("/api/messages",{recipientId:activeChatMember,body});
+  input.value="";document.querySelector("#chat-count").textContent="0/105";await loadChatMessages()
+ }
  catch(e){document.querySelector("#chat-status").textContent=e.message}
  finally{button.disabled=false}
 });
 document.querySelector("#discovery-list").addEventListener("click",async e=>{
  const button=e.target.closest("button[data-like]");if(!button)return;
  button.disabled=true;button.textContent="Saving…";
- try{const result=await apiRequest("/api/likes",{memberId:button.dataset.like});document.querySelector("#discovery-status").textContent=result.message;await loadDiscovery();await loadMatches()}
+ try{
+  let message="Like saved.";
+  if(supabaseReady){const {error}=await supa.from("member_likes").insert({from_member:currentMemberId,to_member:button.dataset.like});if(error)throw error;const {data}=await supa.from("member_likes").select("id").eq("from_member",button.dataset.like).eq("to_member",currentMemberId).maybeSingle();if(data)message="It's a match! You both liked each other.";}
+  else{const result=await apiRequest("/api/likes",{memberId:button.dataset.like});message=result.message;}
+  document.querySelector("#discovery-status").textContent=message;await loadDiscovery();await loadMatches()
+ }
  catch(err){button.disabled=false;button.textContent="💗 Like profile";document.querySelector("#discovery-status").textContent=err.message}
 });
 document.querySelector("#register-btn").addEventListener("click",async()=>{
