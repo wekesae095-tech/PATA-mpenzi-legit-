@@ -39,7 +39,7 @@ a{color:#ff9bc4}th{color:#ffd0e2}
 <section class="panel section" id="payments"><h2>Payments & wallet</h2><p class="muted">Reconcile M-Pesa, bank, card and IntaSend provider callbacks; inspect transaction references, wallet ledger entries, reversals and failed payments. Never manually activate a subscription from an unconfirmed payment.</p><div class="pill">Payment ledger not connected</div><p class="muted">Configured business reference: Buy Goods Till 1951587 · Transaction contact 0743188689.</p></section>
 <section class="panel section" id="subscriptions"><h2>Subscriptions & entitlements</h2><p class="muted">Inspect provider-confirmed subscriptions, expiry timers, usage allowances, duplicate protection and 20-minute purchase cooldown. Activation must be server-side after verified provider confirmation.</p><div class="pill">Subscription service not connected</div></section>
 <section class="panel section" id="live"><h2>Live Streaming & Night Session</h2><p class="muted">Monitor active rooms, paid access, creator sessions, viewer access, gifts, contact-sharing violations and safety incidents. Night Session schedule: 23:55–03:55. Explicit sexual content is prohibited.</p><div class="pill">Live-room service not connected</div></section>
-<section class="panel section" id="staff"><h2>Staff & permissions</h2><p class="muted">Owner has full administrative authority. Staff access must be limited by assigned roles; staff must not be able to change owner credentials, grant themselves privileges, alter payout destinations or erase audit records.</p><div class="tablewrap"><table><tr><th>Role</th><th>Access design</th><th>Status</th></tr><tr><td>Owner</td><td>Full control, security and staff management</td><td>Not configured</td></tr><tr><td>Safety staff</td><td>Reports and evidence review only</td><td>Not configured</td></tr><tr><td>Support staff</td><td>Limited member support</td><td>Not configured</td></tr><tr><td>Finance staff</td><td>Read-only payment reconciliation</td><td>Not configured</td></tr></table></div></section>
+<section class="panel section" id="staff"><h2>Staff & permissions</h2><p class="muted">Only the owner can assign or revoke staff roles. Staff cannot grant themselves access or alter owner permissions.</p><div class="card"><h3>Add or update staff</h3><div class="row"><input class="field" id="staff-email" type="email" placeholder="Existing member email"><select class="field" id="staff-role"><option value="safety">Safety — reports and verification</option><option value="support">Support — member support</option><option value="finance">Finance — payments and subscriptions</option></select><button class="btn primary" id="staff-save">Save staff role</button></div><p class="muted" id="staff-result" aria-live="polite"></p></div><div id="staff-records" class="tablewrap"></div></section>
 <section class="panel section" id="audit"><h2>Audit trail</h2><p class="muted">Server-side append-only record of sign-ins, staff access, account sanctions, verification decisions, payment adjustments, permission changes and evidence access. Retain records even when a member deletes content.</p><div class="pill">Audit log not connected</div></section>
 <section class="panel section" id="security"><h2>Security settings</h2><ul class="muted"><li>Owner and staff two-factor authentication.</li><li>Login alerts and suspicious-session alerts.</li><li>View and revoke active sessions.</li><li>Role-based permissions and least privilege.</li><li>Immutable audit history and protected backups.</li><li>Re-authentication for high-risk actions.</li></ul><div class="pill">Security controls not connected</div></section>
 </div></div>
@@ -71,7 +71,8 @@ const adminSections={
  verification:{endpoint:"/api/admin/verifications",key:"verifications",role:"Owner or Safety"},
  payments:{endpoint:"/api/admin/payments",key:"payments",role:"Owner or Finance"},
  subscriptions:{endpoint:"/api/admin/subscriptions",key:"subscriptions",role:"Owner or Finance"},
- audit:{endpoint:"/api/admin/audit",key:"events",role:"Owner only"}
+ audit:{endpoint:"/api/admin/audit",key:"events",role:"Owner only"},
+ staff:{endpoint:"/api/admin/staff",key:"staff",role:"Owner only"}
 };
 function safeCell(value){const td=document.createElement("td");td.textContent=value==null?"—":String(value);return td}
 function renderRows(section,rows){
@@ -83,11 +84,21 @@ function renderRows(section,rows){
   verification:["id","email","status","face_match_passed","liveness_passed","reviewer_note","created_at"],
   payments:["id","email","kind","amount_kes","status","provider","provider_reference","created_at"],
   subscriptions:["id","email","plan_key","status","message_limit","messages_used","voice_minutes","video_minutes","ends_at"],
-  audit:["id","actor_id","action","target_id","details","created_at"]
+  audit:["id","actor_id","action","target_id","details","created_at"],
+  staff:["member_id","email","role","created_at"]
  }[section];
  cols.forEach(c=>{const th=document.createElement("th");th.textContent=c.replaceAll("_"," ");head.append(th)});
  table.append(head);
- rows.forEach(row=>{const tr=document.createElement("tr");cols.forEach(c=>tr.append(safeCell(typeof row[c]==="object"&&row[c]!==null?JSON.stringify(row[c]):row[c])));table.append(tr)});
+ rows.forEach(row=>{
+  const tr=document.createElement("tr");
+  cols.forEach(col=>tr.append(safeCell(typeof row[col]==="object"&&row[col]!==null?JSON.stringify(row[col]):row[col])));
+  if(section==="staff"){
+   const td=document.createElement("td"),button=document.createElement("button");button.className="btn";button.textContent="Revoke";
+   button.addEventListener("click",async()=>{if(!confirm("Revoke this staff role?"))return;button.disabled=true;try{const response=await fetch(ADMIN_API+"/api/admin/staff/remove",{method:"POST",credentials:"include",headers:{"Content-Type":"application/json"},body:JSON.stringify({memberId:row.member_id})});const data=await response.json();if(!response.ok)throw new Error(data.error||"Could not revoke role.");loadAdminSection("staff")}catch(e){alert(e.message)}finally{button.disabled=false}});
+   td.append(button);tr.append(td);
+  }
+  table.append(tr);
+ });
  wrap.append(table);
  const old=panel.querySelector(".dynamic-data");if(old)old.remove();
  wrap.className+=" dynamic-data";panel.append(wrap);
@@ -107,5 +118,12 @@ async function loadAdminSection(section){
 document.querySelectorAll("[data-tab]").forEach(button=>{
  button.addEventListener("click",()=>{const tab=button.dataset.tab;if(adminSections[tab])loadAdminSection(tab)});
 });
+document.querySelector("#staff-save").addEventListener("click",async()=>{
+ const email=document.querySelector("#staff-email").value.trim(),role=document.querySelector("#staff-role").value,out=document.querySelector("#staff-result"),button=document.querySelector("#staff-save");
+ button.disabled=true;out.textContent="Saving staff role…";
+ try{const response=await fetch(ADMIN_API+"/api/admin/staff",{method:"POST",credentials:"include",headers:{"Content-Type":"application/json"},body:JSON.stringify({email,role})});const data=await response.json();if(!response.ok)throw new Error(data.error||"Could not save staff role.");out.textContent=data.message;document.querySelector("#staff-email").value="";loadAdminSection("staff")}
+ catch(e){out.textContent=e.message}finally{button.disabled=false}
+});
+
 
 </script></body></html>
