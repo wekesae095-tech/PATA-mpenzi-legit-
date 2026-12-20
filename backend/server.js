@@ -44,7 +44,7 @@ app.use((req,res,next)=>{
 });
 app.use(cookieParser());
 const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 10, standardHeaders: "draft-7", legacyHeaders: false, message: { error: "Too many attempts. Try again later." } });
-const cookieOptions = { httpOnly: true, secure: true, sameSite: "none", path: "/", maxAge: 7 * 24 * 60 * 60 * 1000 };
+const cookieOptions = { httpOnly: true, secure: true, sameSite: "none", path: "/", maxAge: 365 * 24 * 60 * 60 * 1000 };
 await pool.query(`
   CREATE TABLE IF NOT EXISTS members (
     id UUID PRIMARY KEY,
@@ -106,6 +106,8 @@ await pool.query(`
 await pool.query("ALTER TABLE members ADD COLUMN IF NOT EXISTS token_version INTEGER NOT NULL DEFAULT 0");
 await pool.query("ALTER TABLE members ADD COLUMN IF NOT EXISTS admin_totp_secret_enc TEXT");
 await pool.query("ALTER TABLE members ADD COLUMN IF NOT EXISTS admin_totp_enabled BOOLEAN NOT NULL DEFAULT FALSE");
+await pool.query(`CREATE TABLE IF NOT EXISTS auth_sessions (id UUID PRIMARY KEY, member_id UUID NOT NULL REFERENCES members(id) ON DELETE CASCADE, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), revoked_at TIMESTAMPTZ)`);
+await pool.query("CREATE INDEX IF NOT EXISTS auth_sessions_member_idx ON auth_sessions(member_id,created_at DESC)");
 
 await pool.query(`
   CREATE TABLE IF NOT EXISTS audit_events (
@@ -214,8 +216,10 @@ function decryptTotpSecret(value){
  const [iv,tag,body]=String(value||"").split("."),decipher=crypto.createDecipheriv("aes-256-gcm",totpEncryptionKey(),Buffer.from(iv,"base64"));
  decipher.setAuthTag(Buffer.from(tag,"base64"));return Buffer.concat([decipher.update(Buffer.from(body,"base64")),decipher.final()]).toString("utf8");
 }
-function issueSession(res, member) {
-  const token = jwt.sign({ sub: member.id, email: member.email, ver: Number(member.token_version || 0) }, JWT_SECRET, { expiresIn: "7d", issuer: "pata-mpenzi-api", audience: "pata-mpenzi-app" });
+async function issueSession(res, member) {
+  const sessionId = crypto.randomUUID();
+  await pool.query("INSERT INTO auth_sessions(id,member_id) VALUES($1,$2)", [sessionId, member.id]);
+  const token = jwt.sign({ sub: member.id, email: member.email, ver: Number(member.token_version || 0), jti: sessionId }, JWT_SECRET, { expiresIn: "365d", issuer: "pata-mpenzi-api", audience: "pata-mpenzi-app" });
   res.cookie("pata_session", token, cookieOptions);
 }
 async function requireAuth(req, res, next) {
@@ -223,9 +227,9 @@ async function requireAuth(req, res, next) {
     const token = req.cookies.pata_session;
     if (!token) return res.status(401).json({ error: "Please sign in." });
     const claims = jwt.verify(token, JWT_SECRET, { issuer: "pata-mpenzi-api", audience: "pata-mpenzi-app" });
-    const result = await pool.query("SELECT m.id,m.email,m.status,m.created_at,m.token_version,(SELECT role FROM admin_roles WHERE member_id=m.id LIMIT 1) AS admin_role,((SELECT COUNT(*) FROM admin_roles WHERE member_id=m.id)>0 OR lower(m.email)=lower($2)) AS is_admin FROM members m WHERE m.id=$1", [claims.sub, process.env.OWNER_EMAIL || ""]);
+    const result = await pool.query("SELECT m.id,m.email,m.status,m.created_at,m.token_version,(SELECT role FROM admin_roles WHERE member_id=m.id LIMIT 1) AS admin_role,((SELECT COUNT(*) FROM admin_roles WHERE member_id=m.id)>0 OR lower(m.email)=lower($2)) AS is_admin FROM members m JOIN auth_sessions s ON s.member_id=m.id AND s.id=$3 AND s.revoked_at IS NULL WHERE m.id=$1", [claims.sub, process.env.OWNER_EMAIL || "", claims.jti || ""]);
     if (!result.rowCount || result.rows[0].status !== "active" || Number(result.rows[0].token_version) !== Number(claims.ver || 0)) return res.status(401).json({ error: "Account unavailable or session revoked. Please sign in again." });
-    req.member = result.rows[0]; next();
+    req.member = result.rows[0]; req.authSessionId = claims.jti; next();
   } catch { return res.status(401).json({ error: "Your session expired. Please sign in again." }); }
 }
 app.get("/healthz", async (_req,res) => {
@@ -243,7 +247,7 @@ app.post("/api/auth/register", authLimiter, async (req,res) => {
     const hash = await bcrypt.hash(password, 12);
     const id = crypto.randomUUID();
     const result = await pool.query("INSERT INTO members(id,email,password_hash,age_confirmed) VALUES($1,$2,$3,true) RETURNING id,email,created_at,token_version", [id,email,hash]);
-    issueSession(res,result.rows[0]);
+    await issueSession(res,result.rows[0]);
     res.status(201).json({ member:result.rows[0], message:"Account created." });
   } catch (e) {
     if (e.code === "23505") return res.status(409).json({ error:"An account with this email already exists. Please sign in." });
@@ -263,7 +267,7 @@ app.post("/api/auth/login", authLimiter, async (req,res) => {
     if(isAdmin&&member.admin_totp_enabled){let secret;try{secret=decryptTotpSecret(member.admin_totp_secret_enc)}catch{return res.status(503).json({error:"Administrator 2FA secret could not be opened. Contact the owner."})}if(!verifyTotp(secret,req.body?.totpCode))return res.status(401).json({error:"Enter the current six-digit administrator authenticator code."})}
     await pool.query("UPDATE members SET last_login_at=NOW() WHERE id=$1",[member.id]);
     await pool.query("INSERT INTO security_notifications(member_id,event_type,details) VALUES($1,$2,$3)",[member.id,"account.login",JSON.stringify({administrator:isAdmin,method:"password"+(isAdmin&&member.admin_totp_enabled?"+totp":"")})]);
-    issueSession(res,member);
+    await issueSession(res,member);
     res.json({ member:{id:member.id,email:member.email,created_at:member.created_at,is_admin:isAdmin,admin_role:isAdmin?(roleCheck.rows[0]?.role||"owner"):null}, message:"Signed in." });
   } catch(e) { console.error("login failed",e.message); res.status(500).json({ error:"Could not sign in right now." }); }
 });
@@ -280,7 +284,7 @@ app.post("/api/auth/change-password", requireAuth, authLimiter, async (req,res) 
     const updated=await pool.query("UPDATE members SET password_hash=$1,token_version=token_version+1 WHERE id=$2 RETURNING id,email,created_at,token_version",[hash,req.member.id]);
     await audit(req.member.id,"account.password.changed",req.member.id,{otherSessionsRevoked:true});
     await pool.query("INSERT INTO security_notifications(member_id,event_type,details) VALUES($1,'account.password.changed',$2)",[req.member.id,JSON.stringify({otherSessionsRevoked:true})]);
-    issueSession(res,updated.rows[0]);
+    await issueSession(res,updated.rows[0]);
     res.json({changed:true,otherSessionsRevoked:true,message:"Password changed. Other signed-in sessions have been revoked."});
   }catch(e){console.error("password change failed",e.message);res.status(500).json({error:"Could not change password right now."});}
 });
@@ -474,7 +478,17 @@ app.get("/api/matches", requireAuth, async (req,res) => {
     res.json({matches:result.rows});
   } catch(e) { console.error("matches read failed",e.message); res.status(500).json({error:"Could not load matches."}); }
 });
-app.post("/api/auth/logout", (_req,res) => { res.clearCookie("pata_session",{...cookieOptions,maxAge:undefined}); res.json({ message:"Signed out." }); });
+app.post("/api/auth/logout", async (req,res) => {
+  try {
+    const token = req.cookies?.pata_session;
+    if (token) {
+      const claims = jwt.verify(token, JWT_SECRET, { issuer: "pata-mpenzi-api", audience: "pata-mpenzi-app" });
+      if (claims.jti) await pool.query("UPDATE auth_sessions SET revoked_at=NOW() WHERE id=$1 AND member_id=$2 AND revoked_at IS NULL", [claims.jti, claims.sub]);
+    }
+  } catch { /* Clear the local cookie even if its token is already invalid. */ }
+  res.clearCookie("pata_session",{...cookieOptions,maxAge:undefined});
+  res.json({ message:"Signed out. This device session has been revoked." });
+});
 
 async function audit(actorId, action, targetId=null, details={}) {
   await pool.query("INSERT INTO audit_events(actor_id,action,target_id,details) VALUES($1,$2,$3,$4)",[actorId,action,targetId,JSON.stringify(details)]);
