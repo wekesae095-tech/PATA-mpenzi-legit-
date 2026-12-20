@@ -19,13 +19,14 @@ a{color:#ff9bc4}th{color:#ffd0e2}
 </style></head>
 <body><main class="wrap">
 <header class="top"><div class="brand">Pata Mpenzi <span>Legit ❤️</span> · Owner Dashboard</div><div class="row"><span class="tag" id="admin-connection">SECURE ADMIN CHECK</span><a href="./">Back to app</a></div></header>
-<section class="hero"><h1>Control Centre</h1><div class="muted">Owner overview · members · safety · payments · platform operations</div></section>
+<section class="hero"><div class="row" style="justify-content:space-between"><div><h1>Control Centre</h1><div class="muted">Owner overview · members · safety · payments · platform operations</div></div><button class="btn primary" id="refresh-admin" type="button">Refresh dashboard</button></div></section>
 <div class="warning" id="admin-notice"><b>Secure access:</b> Sign in to the member app with an authorized owner or staff account. Administrative data is loaded from the protected backend; unavailable controls remain disabled.</div>
 <section class="grid">
 <div class="card"><div class="metric" id="metric-members">—</div><div class="metric-label">Registered members</div></div>
 <div class="card"><div class="metric" id="metric-subs">—</div><div class="metric-label">Active subscriptions</div></div>
 <div class="card"><div class="metric" id="metric-reports">—</div><div class="metric-label">Reports awaiting review</div></div>
 <div class="card"><div class="metric" id="metric-verifications">—</div><div class="metric-label">Verification reviews</div></div>
+<div class="card"><div class="metric" id="metric-payments">—</div><div class="metric-label">Pending payments</div></div>
 </section>
 <div class="layout">
 <nav class="nav" aria-label="Dashboard sections">
@@ -72,12 +73,14 @@ async function loadAdmin(){
   document.querySelector("#metric-subs").textContent=data.activeSubscriptions;
   document.querySelector("#metric-reports").textContent=data.openReports;
   document.querySelector("#metric-verifications").textContent=data.pendingVerifications;
+  document.querySelector("#metric-payments").textContent=data.pendingPayments;
   tag.textContent="CONNECTED · "+String(data.role).toUpperCase();
   notice.textContent="Protected backend connected. Owner/staff permissions are enforced by the server. Pending payments: "+data.pendingPayments+".";
   const health=document.querySelector("#overview .muted");if(health)health.textContent="Authenticated administrator session · live database metrics loaded.";
  }catch(e){tag.textContent="ACCESS RESTRICTED";notice.textContent=e.message+" Owner access requires the OWNER_EMAIL setting or an assigned staff role. No admin action has been performed.";if(String(e.message).toLowerCase().includes("two-factor authentication"))renderTwoFactorSetup()}
 }
 loadAdmin();
+document.querySelector("#refresh-admin").addEventListener("click",async()=>{const button=document.querySelector("#refresh-admin");button.disabled=true;button.textContent="Refreshing…";try{await loadAdmin();}finally{button.disabled=false;button.textContent="Refresh dashboard";}});
 
 
 const adminSections={
