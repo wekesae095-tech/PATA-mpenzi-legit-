@@ -48,7 +48,7 @@ body{background:radial-gradient(ellipse at 50% -10%,#6c2847 0,#1b101b 42%,#07060
 .room{border-radius:22px}.field{border-color:#71405c;background:#0b080e}.action{background:linear-gradient(120deg,#ff3d91,#c9005a)}
 @media(max-width:560px){.app{padding:12px}.sunset-hero{height:620px;border-radius:20px}.hero-brand{top:22px}.hero-tagline{letter-spacing:2px}.sunset-copy{bottom:25px}.welcome-actions{grid-template-columns:1fr}.welcome-actions a{padding:16px}.trust-strip{border-radius:20px;justify-content:center}.gift-pair{grid-template-columns:1fr}.gift-scene img{height:190px}}
 
-/* Three-stage member journey: secure access -> discovery -> live */
+.account-menu{position:relative;z-index:30}.account-menu summary{list-style:none;cursor:pointer;width:44px;height:44px;display:grid;place-items:center;border:1px solid #a94371;border-radius:50%;background:#170e19;font-size:22px}.account-menu summary::-webkit-details-marker{display:none}.account-menu-panel{position:absolute;right:0;top:52px;width:min(260px,80vw);padding:15px;border:1px solid #a94371;border-radius:16px;background:#130d17;box-shadow:0 14px 35px #000b}.account-menu-panel p{margin:7px 0}.account-menu-panel #logout-btn{width:100%;margin-top:8px}#auth-panel [hidden]{display:none!important}#auth-panel .feature-grid{grid-template-columns:minmax(0,1fr)}\n/* Three-stage member journey: secure access -> discovery -> live */
 body.flow-mode .welcome-gate,body.flow-mode>.app>.grid,body.flow-mode>.app>.room:not(#auth-panel):not(#interactive-dating):not(#live-demo),body.flow-mode>.app>.footer{display:none!important}
 body.flow-mode .app{max-width:900px;padding:16px}
 body.flow-mode .top{margin-bottom:16px}
@@ -86,7 +86,7 @@ body.flow-mode .journey-next button{border:0;border-radius:24px;padding:13px 20p
 .member-card{background:#211725;border:1px solid #563149;border-radius:14px;padding:14px;min-width:0}.member-card h4{margin:0 0 7px;color:#ffd5e6;font-size:18px}.member-card p{margin:5px 0;color:#d8cbd7;overflow-wrap:anywhere}.member-card .action{margin-top:10px;width:100%}.member-card .muted{font-size:13px}
 </style></head>
 <body><main class="app">
-<header class="top"><div class="brand">Pata Mpenzi <span>Legit ❤️</span></div><div class="pill">WELCOME • YOUR SPACE</div></header>
+<header class="top"><div class="brand">Pata Mpenzi <span>Legit ❤️</span></div><details class="account-menu" id="account-menu"><summary aria-label="Account options" title="Account options">👤</summary><div class="account-menu-panel"><b id="auth-state">Not signed in</b><p class="muted">Your account options</p><button class="action ghost" id="logout-btn" disabled>Log out</button></div></details></header>
 
 <section class="welcome-gate" aria-label="Welcome to Pata Mpenzi Legit">
 <div class="sunset-hero">
@@ -95,7 +95,7 @@ body.flow-mode .journey-next button{border:0;border-radius:24px;padding:13px 20p
   <div class="hero-brand"><div class="hero-mark">♡</div><div class="hero-name">Pata Mpenzi <span>Legit</span> <b>♥</b></div><div class="hero-tagline">LOVE • CHAT • CONNECT • BELONG</div></div>
   <div class="sunset-copy"><h1>Find Your <em>Perfect Match</em></h1><p>Real People • Genuine Connections • Lasting Love</p></div>
 </div>
-<div class="welcome-actions"><a class="login" href="#auth-panel" onclick="document.querySelector('#login-email').focus()">♙ &nbsp; Log In</a><a class="create" href="#auth-panel" onclick="document.querySelector('#reg-email').focus()">♙+ &nbsp; Create Account</a></div>
+<div class="welcome-actions"><a class="create" href="#auth-panel" onclick="openAccessForm('register');return false">♙+ &nbsp; Register</a><a class="login" href="#auth-panel" onclick="openAccessForm('login');return false">♙ &nbsp; Login</a></div>
 <div class="trust-strip"><span>♢ Safe & Secure</span><span>✦ Verified Profiles</span><span>⊘ No Ads</span><span>♛ Premium Experience</span></div>
 <div class="welcome-foot">♥ &nbsp; Together is Better &nbsp; ♥</div>
 <p class="photo-credit">Welcome photo: <a href="https://www.pexels.com/photo/romantic-couple-in-pastoral-setting-at-sunset-36978649/" target="_blank" rel="noopener">Alexander Mass / Pexels — free to use</a></p>
@@ -175,7 +175,7 @@ body.flow-mode .journey-next button{border:0;border-radius:24px;padding:13px 20p
 </div></div>
 <div class="journey-next"><button type="button" id="back-to-discovery">← Back to Discovery</button></div>
 </section>
-<section class="room" id="auth-panel"><h2>🔐 Account access</h2><p class="muted">Create a secure online account or sign in. Your account and profile are stored in the app database.</p><div class="feature-grid"><div class="mini-card"><h3>Create account</h3><label>Email<input class="field" id="reg-email" type="email" autocomplete="email" placeholder="you@example.com"></label><label>Password<input class="field" id="reg-pass" type="password" autocomplete="new-password" minlength="10" placeholder="At least 10 characters"></label><label>Confirm password<input class="field" id="reg-confirm" type="password" autocomplete="new-password" placeholder="Repeat password"></label><label><input id="reg-adult" type="checkbox"> I confirm I am 18 or older</label><button class="action" id="register-btn">Register</button></div><div class="mini-card"><h3>Sign in</h3><label>Email<input class="field" id="login-email" type="email" autocomplete="username" placeholder="you@example.com"></label><label>Password<input class="field" id="login-pass" type="password" autocomplete="current-password" placeholder="Your password"></label><button class="action" id="login-btn">Sign in</button></div></div><div class="mini-card" style="margin-top:12px"><b id="auth-state">Not signed in</b><p class="muted" id="auth-message" aria-live="polite">Preview account status appears here.</p><button class="action ghost" id="logout-btn" disabled>Log out</button></div></section><section class="room" style="margin-top:14px"><h2>Owner administration</h2><p>Private platform control centre for the app owner and authorized staff.</p><a href="./admin.html" style="display:inline-block;background:#ff3385;color:white;text-decoration:none;padding:12px 18px;border-radius:12px;font-weight:700">Open Owner Dashboard</a><div class="status" style="margin-top:8px">Dashboard interface preview · secure admin backend connection pending</div></section><div class="footer">Pata Mpenzi Legit ❤️ · No advertisements · One app · Preview build</div>
+<section class="room" id="auth-panel"><h2>🔐 Account access</h2><p class="muted">Choose Register to create your account, or Login if you already have one.</p><div class="feature-grid"><div class="mini-card" id="register-form" hidden><h3>Register</h3><label>Email<input class="field" id="reg-email" type="email" autocomplete="email" placeholder="you@example.com"></label><label>Password<input class="field" id="reg-pass" type="password" autocomplete="new-password" minlength="10" placeholder="At least 10 characters"></label><label>Confirm password<input class="field" id="reg-confirm" type="password" autocomplete="new-password" placeholder="Repeat password"></label><label><input id="reg-adult" type="checkbox"> I confirm I am 18 or older</label><button class="action" id="register-btn">Create account</button><button class="action ghost" type="button" onclick="openAccessForm('login')">Already registered? Login</button></div><div class="mini-card" id="login-form" hidden><h3>Login</h3><label>Email<input class="field" id="login-email" type="email" autocomplete="username" placeholder="you@example.com"></label><label>Password<input class="field" id="login-pass" type="password" autocomplete="current-password" placeholder="Your password"></label><button class="action" id="login-btn">Login</button><button class="action ghost" type="button" onclick="openAccessForm('register')">New here? Register</button></div></div><div class="mini-card" style="margin-top:12px"><p class="muted" id="auth-message" aria-live="polite">Your account status will appear here.</p></div></section><section class="room" style="margin-top:14px"><h2>Owner administration</h2><p>Private platform control centre for the app owner and authorized staff.</p><a href="./admin.html" style="display:inline-block;background:#ff3385;color:white;text-decoration:none;padding:12px 18px;border-radius:12px;font-weight:700">Open Owner Dashboard</a><div class="status" style="margin-top:8px">Dashboard interface preview · secure admin backend connection pending</div></section><div class="footer">Pata Mpenzi Legit ❤️ · No advertisements · One app · Preview build</div>
 </main>
 <script src="./supabase-config.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -191,9 +191,9 @@ async function apiRequest(path,body){
  const method=path==="/api/profile"?"PUT":(body?"POST":"GET");const response=await fetch(API_BASE+path,{method,credentials:"include",headers:body?{"Content-Type":"application/json"}:{},body:body?JSON.stringify(body):undefined});
  let data={};try{data=await response.json()}catch{} if(!response.ok)throw new Error(data.error||"Account service unavailable.");return data;
 }
-function authMsg(s){document.querySelector("#auth-message").textContent=s}
+function authMsg(s){document.querySelector("#auth-message").textContent=s}\nfunction openAccessForm(mode){const reg=document.querySelector("#register-form"),login=document.querySelector("#login-form");reg.hidden=mode!=="register";login.hidden=mode!=="login";document.querySelector("#auth-panel").scrollIntoView({behavior:"smooth",block:"start"});setTimeout(()=>document.querySelector(mode==="register"?"#reg-email":"#login-email").focus(),250)}
 let currentMemberId=null;
-function renderAuth(member){currentMemberId=member?.id||null;document.querySelector("#auth-state").textContent=member?"Signed in as "+member.email:"Not signed in";document.querySelector("#logout-btn").disabled=!member}
+function renderAuth(member){currentMemberId=member?.id||null;document.querySelector("#auth-state").textContent=member?"Signed in as "+member.email:"Not signed in";document.querySelector("#logout-btn").disabled=!member;document.querySelector("#account-menu").hidden=false}
 async function loadOnlineProfile(){
  try{
   if(supabaseReady){
@@ -297,7 +297,7 @@ document.querySelector("#register-btn").addEventListener("click",async()=>{
    if(data.session){renderAuth(data.user);authMsg("Account created securely. You are signed in.");await loadOnlineProfile();}
    else authMsg("Account created. Check your email to confirm it, then log in.");
   }else{
-   const data=await apiRequest("/api/auth/register",{email,password,adult});renderAuth(data.member);authMsg("Account created on the current online service.");await loadOnlineProfile();
+   const data=await apiRequest("/api/auth/register",{email,password,adult});renderAuth(data.member);authMsg("Account created successfully.");await loadOnlineProfile();
   }
   document.querySelector("#reg-pass").value="";document.querySelector("#reg-confirm").value="";
  }catch(e){authMsg(e.message)}finally{b.disabled=false;b.textContent="Register"}
@@ -305,10 +305,10 @@ document.querySelector("#register-btn").addEventListener("click",async()=>{
 document.querySelector("#login-btn").addEventListener("click",async()=>{
  const email=document.querySelector("#login-email").value.trim().toLowerCase(),password=document.querySelector("#login-pass").value,b=document.querySelector("#login-btn");b.disabled=true;b.textContent="Signing in…";
  try{
-  if(supabaseReady){const {data,error}=await supa.auth.signInWithPassword({email,password});if(error)throw error;renderAuth(data.user);authMsg("Signed in to your Supabase account.");await loadOnlineProfile();}
+  if(!email||!password)throw new Error("Enter your email and password.");\n  if(supabaseReady){const {data,error}=await supa.auth.signInWithPassword({email,password});if(error)throw error;renderAuth(data.user);authMsg("Signed in to your Supabase account.");await loadOnlineProfile();}
   else{const data=await apiRequest("/api/auth/login",{email,password});renderAuth(data.member);authMsg("Signed in to your online account.");await loadOnlineProfile();}
   document.querySelector("#login-pass").value="";
- }catch(e){authMsg(e.message)}finally{b.disabled=false;b.textContent="Sign in"}
+ }catch(e){authMsg(e.message)}finally{b.disabled=false;b.textContent="Login"}
 });
 document.querySelector("#logout-btn").addEventListener("click",async()=>{
  try{if(supabaseReady){const {error}=await supa.auth.signOut();if(error)throw error;}else await apiRequest("/api/auth/logout",{});renderAuth(null);authMsg("You have signed out.");}
