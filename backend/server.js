@@ -21,7 +21,7 @@ if (!DATABASE_URL || !JWT_SECRET || JWT_SECRET.length < 32) {
 const pool = new Pool({ connectionString: DATABASE_URL, ssl: process.env.NODE_ENV === "production" ? { rejectUnauthorized: false } : false, max: 10 });
 app.set("trust proxy", 1);
 app.use(helmet({ crossOriginResourcePolicy: { policy: "cross-origin" } }));
-app.use(cors({ origin: APP_ORIGIN, credentials: true, methods: ["GET","POST"], allowedHeaders: ["Content-Type"] }));
+app.use(cors({ origin: APP_ORIGIN, credentials: true, methods: ["GET","POST","PUT","OPTIONS"], allowedHeaders: ["Content-Type"], optionsSuccessStatus: 204 }));
 app.use(express.json({ limit: "20kb" }));
 app.use((req,res,next)=>{
   if (["POST","PUT","PATCH","DELETE"].includes(req.method)) {
