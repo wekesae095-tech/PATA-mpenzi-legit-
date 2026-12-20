@@ -156,6 +156,13 @@ body.flow-mode .journey-next button{border:0;border-radius:24px;padding:13px 20p
 <h3 style="margin-top:20px">💗 Your matches</h3>
 <div id="matches-status" class="status" aria-live="polite">Loading matches…</div>
 <div id="matches-list" class="feature-grid" style="margin-top:10px"></div>
+<div id="chat-panel" class="member-card" hidden style="margin-top:14px">
+ <div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><h3 id="chat-heading">Conversation</h3><button class="action ghost" type="button" id="close-chat">Close</button></div>
+ <div id="chat-messages" aria-live="polite" style="display:grid;gap:8px;max-height:320px;overflow:auto;margin:12px 0"></div>
+ <label>Message (maximum 105 characters)<textarea id="chat-input" class="field" maxlength="105" rows="2" placeholder="Write a kind message…"></textarea></label>
+ <div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><span id="chat-count" class="muted">0/105</span><button class="action" id="send-message" type="button">Send message</button></div>
+ <div id="chat-status" class="status" aria-live="polite"></div>
+</div>
 </div>
 </section>
 <section class="room" id="live-demo">
@@ -185,7 +192,8 @@ async function apiRequest(path,body){
  let data={};try{data=await response.json()}catch{} if(!response.ok)throw new Error(data.error||"Account service unavailable.");return data;
 }
 function authMsg(s){document.querySelector("#auth-message").textContent=s}
-function renderAuth(member){document.querySelector("#auth-state").textContent=member?"Signed in as "+member.email:"Not signed in";document.querySelector("#logout-btn").disabled=!member}
+let currentMemberId=null;
+function renderAuth(member){currentMemberId=member?.id||null;document.querySelector("#auth-state").textContent=member?"Signed in as "+member.email:"Not signed in";document.querySelector("#logout-btn").disabled=!member}
 async function loadOnlineProfile(){
  try{
   if(supabaseReady){
@@ -222,10 +230,38 @@ async function loadMatches(){
  try{
   const {matches=[]}=await apiRequest("/api/matches");list.replaceChildren();
   status.textContent=matches.length?matches.length+" mutual match"+(matches.length===1?"":"es")+".":"No mutual matches yet. Keep discovering.";
-  matches.forEach(p=>{const card=document.createElement("article");card.className="member-card";const name=document.createElement("h4");name.textContent="💞 "+p.display_name;card.append(name);const detail=document.createElement("p");detail.textContent=[p.age?p.age+" years":"",p.city||""].filter(Boolean).join(" · ");card.append(detail);const about=document.createElement("p");about.textContent=p.about||"You both liked each other.";card.append(about);list.append(card)});
+  matches.forEach(p=>{const card=document.createElement("article");card.className="member-card";const name=document.createElement("h4");name.textContent="💞 "+p.display_name;card.append(name);const detail=document.createElement("p");detail.textContent=[p.age?p.age+" years":"",p.city||""].filter(Boolean).join(" · ");card.append(detail);const about=document.createElement("p");about.textContent=p.about||"You both liked each other.";card.append(about);const chat=document.createElement("button");chat.type="button";chat.className="action";chat.dataset.chat=p.id;chat.textContent="💬 Open chat";card.append(chat);list.append(card)});
  }catch(e){status.textContent=e.message}
 }
+let activeChatMember=null;
+async function openChat(memberId,name){
+ activeChatMember=memberId;document.querySelector("#chat-heading").textContent="Chat with "+name;
+ document.querySelector("#chat-panel").hidden=false;document.querySelector("#chat-status").textContent="Loading conversation…";
+ await loadChatMessages();document.querySelector("#chat-panel").scrollIntoView({behavior:"smooth",block:"nearest"});
+}
+async function loadChatMessages(){
+ if(!activeChatMember)return;
+ const box=document.querySelector("#chat-messages");box.replaceChildren();
+ try{
+  const {messages=[]}=await apiRequest("/api/messages/"+encodeURIComponent(activeChatMember));
+  if(!messages.length){const empty=document.createElement("p");empty.className="muted";empty.textContent="Say hello and start your conversation.";box.append(empty)}
+  messages.forEach(m=>{const bubble=document.createElement("div");bubble.style.cssText="padding:9px 12px;border-radius:12px;background:"+(m.sender_id===currentMemberId?"#63304b":"#302536")+";justify-self:"+(m.sender_id===currentMemberId?"end":"start");bubble.style.maxWidth="88%";bubble.textContent=m.body;box.append(bubble)});
+  document.querySelector("#chat-status").textContent="Messages are private to this matched conversation.";
+  box.scrollTop=box.scrollHeight;
+ }catch(e){document.querySelector("#chat-status").textContent=e.message}
+}
 document.querySelector("#refresh-discovery").addEventListener("click",()=>{loadDiscovery();loadMatches()});
+document.querySelector("#matches-list").addEventListener("click",e=>{const b=e.target.closest("button[data-chat]");if(!b)return;const card=b.closest(".member-card");openChat(b.dataset.chat,card.querySelector("h4").textContent.replace(/^💞 /,""))});
+document.querySelector("#close-chat").addEventListener("click",()=>{activeChatMember=null;document.querySelector("#chat-panel").hidden=true});
+document.querySelector("#chat-input").addEventListener("input",e=>{document.querySelector("#chat-count").textContent=e.target.value.length+"/105"});
+document.querySelector("#send-message").addEventListener("click",async()=>{
+ const input=document.querySelector("#chat-input"),body=input.value.trim(),button=document.querySelector("#send-message");
+ if(!activeChatMember||!body)return;if(body.length>105){document.querySelector("#chat-status").textContent="Messages are limited to 105 characters.";return}
+ button.disabled=true;
+ try{await apiRequest("/api/messages",{recipientId:activeChatMember,body});input.value="";document.querySelector("#chat-count").textContent="0/105";await loadChatMessages()}
+ catch(e){document.querySelector("#chat-status").textContent=e.message}
+ finally{button.disabled=false}
+});
 document.querySelector("#discovery-list").addEventListener("click",async e=>{
  const button=e.target.closest("button[data-like]");if(!button)return;
  button.disabled=true;button.textContent="Saving…";
