@@ -64,4 +64,48 @@ async function loadAdmin(){
 }
 loadAdmin();
 
+
+const adminSections={
+ members:{endpoint:"/api/admin/members",key:"members",role:"Owner or Support"},
+ reports:{endpoint:"/api/admin/reports",key:"reports",role:"Owner or Safety"},
+ verification:{endpoint:"/api/admin/verifications",key:"verifications",role:"Owner or Safety"},
+ payments:{endpoint:"/api/admin/payments",key:"payments",role:"Owner or Finance"},
+ subscriptions:{endpoint:"/api/admin/subscriptions",key:"subscriptions",role:"Owner or Finance"},
+ audit:{endpoint:"/api/admin/audit",key:"events",role:"Owner only"}
+};
+function safeCell(value){const td=document.createElement("td");td.textContent=value==null?"—":String(value);return td}
+function renderRows(section,rows){
+ const panel=document.getElementById(section),wrap=document.createElement("div");wrap.className="tablewrap";
+ const table=document.createElement("table"),head=document.createElement("tr");
+ const cols={
+  members:["email","display_name","status","age","city","created_at"],
+  reports:["id","reporter_id","reported_id","reason","status","details","created_at"],
+  verification:["id","email","status","face_match_passed","liveness_passed","reviewer_note","created_at"],
+  payments:["id","email","kind","amount_kes","status","provider","provider_reference","created_at"],
+  subscriptions:["id","email","plan_key","status","message_limit","messages_used","voice_minutes","video_minutes","ends_at"],
+  audit:["id","actor_id","action","target_id","details","created_at"]
+ }[section];
+ cols.forEach(c=>{const th=document.createElement("th");th.textContent=c.replaceAll("_"," ");head.append(th)});
+ table.append(head);
+ rows.forEach(row=>{const tr=document.createElement("tr");cols.forEach(c=>tr.append(safeCell(typeof row[c]==="object"&&row[c]!==null?JSON.stringify(row[c]):row[c])));table.append(tr)});
+ wrap.append(table);
+ const old=panel.querySelector(".dynamic-data");if(old)old.remove();
+ wrap.className+=" dynamic-data";panel.append(wrap);
+}
+async function loadAdminSection(section){
+ const cfg=adminSections[section];if(!cfg)return;
+ const panel=document.getElementById(section);let note=panel.querySelector(".dynamic-note");
+ if(!note){note=document.createElement("p");note.className="muted dynamic-note";panel.append(note)}
+ note.textContent="Loading protected records…";
+ try{
+  const response=await fetch(ADMIN_API+cfg.endpoint,{credentials:"include"});
+  const data=await response.json();if(!response.ok)throw new Error(data.error||"Access denied.");
+  renderRows(section,data[cfg.key]||[]);
+  note.textContent=(data[cfg.key]||[]).length+" records loaded · "+cfg.role+" access.";
+ }catch(e){note.textContent=e.message+" · Records remain protected; sign in with the correct staff role."}
+}
+document.querySelectorAll("[data-tab]").forEach(button=>{
+ button.addEventListener("click",()=>{const tab=button.dataset.tab;if(adminSections[tab])loadAdminSection(tab)});
+});
+
 </script></body></html>
