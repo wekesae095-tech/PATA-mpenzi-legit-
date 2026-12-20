@@ -418,6 +418,7 @@ document.querySelector("#login-btn").addEventListener("click",async()=>{
   if(supabaseReady){const {data,error}=await supa.auth.signInWithPassword({email,password});if(error)throw error;renderAuth(data.user);authMsg("Signed in to your Supabase account.");await loadOnlineProfile();}
   else{const data=await apiRequest("/api/auth/login",{email,password});renderAuth(data.member);authMsg("Signed in to your online account.");await loadOnlineProfile();}
   document.querySelector("#login-pass").value="";
+   enterMemberApp();
  }catch(e){authMsg(e.message)}finally{b.disabled=false;b.textContent="Login"}
 });
 document.querySelector("#logout-btn").addEventListener("click",async()=>{
