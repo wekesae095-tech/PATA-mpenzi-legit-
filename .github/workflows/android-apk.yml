@@ -2,6 +2,18 @@ name: Build Pata Mpenzi Legit Android APK
 
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "index.html"
+      - "admin.html"
+      - "manifest.webmanifest"
+      - "sw.js"
+      - "icons/**"
+      - "package.json"
+      - "package-lock.json"
+      - "capacitor.config.json"
+      - ".github/workflows/android-apk.yml"
 
 permissions:
   contents: read
@@ -13,12 +25,6 @@ jobs:
     steps:
       - name: Checkout project
         uses: actions/checkout@v4
-
-      - name: Extract app source archive
-        run: |
-          unzip -q pata-independent-source.zip -d app-source
-          test -f app-source/pata-independent-0.3/capacitor.config.json
-          test -f app-source/pata-independent-0.3/package.json
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -34,10 +40,17 @@ jobs:
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
 
-      - name: Install app dependencies and generate Android project
-        working-directory: app-source/pata-independent-0.3
+      - name: Install Capacitor dependencies
+        run: npm install
+
+      - name: Prepare mobile web assets
         run: |
-          npm install
+          mkdir -p www/icons
+          cp index.html admin.html manifest.webmanifest sw.js supabase-config.js www/
+          cp icons/pata-icon.svg www/icons/
+
+      - name: Generate Android project
+        run: |
           npx cap add android
           npx cap sync android
 
@@ -45,7 +58,7 @@ jobs:
         uses: gradle/actions/setup-gradle@v6
 
       - name: Build debug APK
-        working-directory: app-source/pata-independent-0.3/android
+        working-directory: android
         run: |
           chmod +x ./gradlew
           ./gradlew --no-daemon assembleDebug
@@ -54,6 +67,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: pata-mpenzi-legit-debug-apk
-          path: app-source/pata-independent-0.3/android/app/build/outputs/apk/debug/*.apk
+          path: android/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 14
