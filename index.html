@@ -453,7 +453,8 @@ async function loadDiscovery(){
   const photoMap=await getDiscoveryPhotos(profiles.map(p=>p.id||p.member_id));
   profiles=profiles.filter(p=>(photoMap.get(p.id||p.member_id)||p.photos||[]).some(url=>typeof url==="string"&&/^https:\/\//i.test(url))||(typeof (p.photo_url||p.avatar_url||p.profile_photo_url||p.photo)==="string"&&/^https:\/\//i.test(p.photo_url||p.avatar_url||p.profile_photo_url||p.photo)));
   if(!profiles.length){status.textContent="No member photos are available yet. Real members appear here after adding at least one profile photo.";return}
-  status.textContent="Showing "+profiles.length+" real people with photos. Discovery loads up to 100 eligible profiles and displays at least 8 whenever 8 or more real, eligible photo profiles are available.";
+  profiles=profiles.slice(0,5);
+  status.textContent="Showing "+profiles.length+" of 5 people in Discovery. Only real eligible member profiles with photos are displayed.";
   profiles.forEach(p=>{
    const card=document.createElement("article");card.className="member-card";
    const gallery=document.createElement("div");gallery.className="member-gallery";const galleryPhotos=photoMap.get(p.id||p.member_id)||p.photos||[];galleryPhotos.slice(0,12).forEach((url,i)=>{if(typeof url!=="string"||!/^https:\/\//i.test(url))return;const img=document.createElement("img");img.src=url;img.alt=(p.display_name||"Member")+" photo "+(i+1);img.loading="lazy";gallery.append(img)});const count=document.createElement("span");count.className="member-gallery-count";count.textContent=galleryPhotos.length+" profile photos";gallery.append(count);card.append(gallery);const photo=document.createElement("img");photo.className="member-photo";photo.alt="Profile photo for "+(p.display_name||"member");photo.loading="lazy";
