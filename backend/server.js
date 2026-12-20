@@ -417,15 +417,19 @@ app.post("/api/safety/acknowledge",requireAuth,async(req,res)=>{
 app.post("/api/calls",requireAuth,async(req,res)=>{
  const recipient=String(req.body?.recipientId||"");const mode=String(req.body?.mode||"");
  if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(recipient)||recipient===req.member.id||!["voice","video"].includes(mode))return res.status(400).json({error:"Choose a valid match and either voice or video."});
+ const client=await pool.connect();
  try{
-  const allowed=await pool.query("SELECT EXISTS(SELECT 1 FROM member_likes a JOIN member_likes b ON b.from_member=a.to_member AND b.to_member=a.from_member WHERE a.from_member=$1 AND a.to_member=$2) AND NOT EXISTS(SELECT 1 FROM member_blocks bl WHERE (bl.blocker_id=$1 AND bl.blocked_id=$2) OR (bl.blocker_id=$2 AND bl.blocked_id=$1)) AS ok",[req.member.id,recipient]);
+  const allowed=await client.query("SELECT EXISTS(SELECT 1 FROM member_likes a JOIN member_likes b ON b.from_member=a.to_member AND b.to_member=a.from_member WHERE a.from_member=$1 AND a.to_member=$2) AND NOT EXISTS(SELECT 1 FROM member_blocks bl WHERE (bl.blocker_id=$1 AND bl.blocked_id=$2) OR (bl.blocker_id=$2 AND bl.blocked_id=$1)) AS ok",[req.member.id,recipient]);
   if(!allowed.rows[0]?.ok)return res.status(403).json({error:"Calls are available only between mutual matches."});
-  const active=await pool.query("SELECT id FROM subscriptions WHERE member_id=$1 AND status='active' AND ends_at>NOW() LIMIT 1",[req.member.id]);
-  if(!active.rowCount)return res.status(402).json({error:"An active paid subscription is required. No free calls are available."});
-  const r=await pool.query("INSERT INTO call_sessions(caller_id,recipient_id,mode) VALUES($1,$2,$3) RETURNING id,mode,status,requested_at",[req.member.id,recipient,mode]);
-  await audit(req.member.id,"call.requested",r.rows[0].id,{mode,maxSeconds:45});
-  res.status(201).json({call:r.rows[0],maxDurationSeconds:45,message:"Call request created. A connected real-time calling provider is required to establish media."});
- }catch(e){console.error("call request failed",e.message);res.status(500).json({error:"Could not create call request."})}
+  await client.query("BEGIN");
+  const allowance=await client.query("UPDATE subscriptions SET voice_minutes=voice_minutes-CASE WHEN $2='voice' THEN 1 ELSE 0 END,video_minutes=video_minutes-CASE WHEN $2='video' THEN 1 ELSE 0 END WHERE id=(SELECT id FROM subscriptions WHERE member_id=$1 AND status='active' AND ends_at>NOW() AND CASE WHEN $2='voice' THEN voice_minutes>0 ELSE video_minutes>0 END ORDER BY ends_at DESC LIMIT 1) RETURNING id",[req.member.id,mode]);
+  if(!allowance.rowCount){await client.query("ROLLBACK");return res.status(402).json({error:"Your active paid subscription has no remaining allowance for this call type. One voice or video call uses one allowance and lasts at most 45 seconds."});}
+  const r=await client.query("INSERT INTO call_sessions(caller_id,recipient_id,mode) VALUES($1,$2,$3) RETURNING id,mode,status,requested_at",[req.member.id,recipient,mode]);
+  await client.query("COMMIT");
+  await audit(req.member.id,"call.requested",r.rows[0].id,{mode,maxSeconds:45,allowanceConsumed:1});
+  res.status(201).json({call:r.rows[0],maxDurationSeconds:45,message:"Call request created. One call allowance has been consumed. Real-time media still requires a connected calling provider."});
+ }catch(e){await client.query("ROLLBACK").catch(()=>{});console.error("call request failed",e.message);res.status(500).json({error:"Could not create call request."})}
+ finally{client.release()}
 });
 
 app.post("/api/calls/:id/accept",requireAuth,async(req,res)=>{
@@ -484,10 +488,14 @@ app.post("/api/payments/provider-confirmation",async(req,res)=>{
   const tx=await client.query("SELECT * FROM wallet_transactions WHERE id=$1 FOR UPDATE",[transactionId]);
   if(!tx.rowCount) {await client.query("ROLLBACK");return res.status(404).json({error:"Payment intent not found."})}
   if(tx.rows[0].status==="confirmed"){await client.query("COMMIT");return res.json({confirmed:true,duplicate:true})}
+  if(tx.rows[0].status!=="pending"||tx.rows[0].kind!=="subscription"){await client.query("ROLLBACK");return res.status(409).json({error:"Only a pending subscription payment can activate a subscription."})}
   const paidAmount=Number(req.body?.amountKes);
   if(paidAmount!==Number(tx.rows[0].amount_kes)){await client.query("ROLLBACK");return res.status(409).json({error:"Confirmed amount does not match the payment intent."})}
-  await client.query("UPDATE wallet_transactions SET status='confirmed',provider=$1,provider_reference=$2,confirmed_at=NOW() WHERE id=$3",[String(req.body.provider||"provider"),reference,transactionId]);
-  await client.query("UPDATE subscriptions SET status='active',starts_at=NOW(),ends_at=NOW()+((CASE plan_key WHEN 'africa_6h' THEN 6 WHEN 'africa_24h' THEN 24 WHEN 'africa_weekly' THEN 168 WHEN 'africa_vip_weekly' THEN 168 WHEN 'africa_monthly' THEN 720 WHEN 'international_6h' THEN 6 WHEN 'international_24h' THEN 24 WHEN 'international_weekly' THEN 168 WHEN 'international_vip_weekly' THEN 168 WHEN 'international_monthly' THEN 720 ELSE 0 END)*INTERVAL '1 hour') WHERE payment_transaction_id=$1",[transactionId]);
+  const pendingSub=await client.query("SELECT id,plan_key FROM subscriptions WHERE payment_transaction_id=$1 AND status='pending' FOR UPDATE",[transactionId]);
+  if(!pendingSub.rowCount){await client.query("ROLLBACK");return res.status(409).json({error:"No pending subscription is attached to this payment."})}
+  await client.query("UPDATE wallet_transactions SET status='confirmed',provider=$1,provider_reference=$2,confirmed_at=NOW() WHERE id=$3",[String(req.body.provider||"provider").slice(0,80),reference,transactionId]);
+  const activated=await client.query("UPDATE subscriptions SET status='active',starts_at=NOW(),ends_at=NOW()+(CASE plan_key WHEN 'africa_6h' THEN 6 WHEN 'africa_24h' THEN 24 WHEN 'africa_weekly' THEN 168 WHEN 'africa_vip_weekly' THEN 168 WHEN 'africa_monthly' THEN 720 WHEN 'international_6h' THEN 6 WHEN 'international_24h' THEN 24 WHEN 'international_weekly' THEN 168 WHEN 'international_vip_weekly' THEN 168 WHEN 'international_monthly' THEN 720 ELSE 0 END)*INTERVAL '1 hour' WHERE payment_transaction_id=$1 AND status='pending' RETURNING id",[transactionId]);
+  if(!activated.rowCount){await client.query("ROLLBACK");return res.status(409).json({error:"Subscription activation could not be completed."})}
   await client.query("INSERT INTO audit_events(actor_id,action,target_id,details) VALUES(NULL,'payment.confirmed',$1,$2)",[String(transactionId),JSON.stringify({providerReference:reference,amountKes:paidAmount})]);
   await client.query("COMMIT");res.json({confirmed:true});
  }catch(e){await client.query("ROLLBACK");console.error("payment confirmation failed",e.message);res.status(500).json({error:"Could not confirm payment."})}
