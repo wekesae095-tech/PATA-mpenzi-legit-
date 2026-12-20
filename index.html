@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#09070b"><meta name="description" content="Pata Mpenzi Legit — Love, Chat, Connect, Belong"><meta name="app-build" content="pata-premium-theme-upgrade-2026-12-20">
+<meta name="theme-color" content="#09070b"><meta name="description" content="Pata Mpenzi Legit — Love, Chat, Connect, Belong"><meta name="app-build" content="pata-member-hub-services-2026-12-20">
 <title>Pata Mpenzi Legit ❤️</title>
 <link rel="manifest" href="./manifest.webmanifest"><link rel="icon" href="./icons/pata-icon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="./icons/pata-icon.svg">
 <style>
@@ -61,7 +61,7 @@ body.flow-mode .journey-nav button.active{background:linear-gradient(120deg,#ff3
 body.flow-mode.authenticated .journey-nav{display:grid}
 body.flow-mode.authenticated #auth-panel{display:none}
 body.flow-mode:not(.authenticated) #interactive-dating,body.flow-mode:not(.authenticated) #live-demo{display:none!important}
-body.flow-mode.page-discovery #live-demo,body.flow-mode.page-live #interactive-dating{display:none!important}
+body.flow-mode.page-discovery #live-demo,body.flow-mode.page-live #interactive-dating{display:none!important}body.flow-mode.page-hub #interactive-dating,body.flow-mode.page-hub #live-demo{display:none!important}body.flow-mode.page-hub #member-hub{display:block!important}
 body.flow-mode .flow-note{color:#ffd0e2;font-size:13px;margin:8px 0}
 body.flow-mode .live-stage{min-height:300px;display:grid;place-items:center;text-align:center;border:1px solid #70415c;border-radius:18px;background:radial-gradient(circle at 50% 35%,#56203e,#100b13 72%);padding:24px}
 body.flow-mode .live-stage .live-dot{font-size:48px}
@@ -455,8 +455,34 @@ if(authPanel&&welcomePanel)mainApp.insertBefore(authPanel,welcomePanel);
 const journey=document.createElement("nav");
 journey.className="journey-nav";
 journey.setAttribute("aria-label","Main app pages");
-journey.innerHTML='<button type="button" data-page="discovery" class="active">💞 Discovery</button><button type="button" data-page="live">🔴 Live Streaming</button>';
+journey.innerHTML='<button type="button" data-page="discovery" class="active">💞 Dating</button><button type="button" data-page="chats">💬 Chats</button><button type="button" data-page="live">🔴 Live</button><button type="button" data-page="night">🌙 Night</button><button type="button" data-page="wallet">👛 Wallet</button><button type="button" data-page="gifts">🎁 Gifts</button><button type="button" data-page="verification">🛡️ Verify</button><button type="button" data-page="profile">👤 Profile</button>';
 authPanel.insertAdjacentElement("afterend",journey);
+const memberHub=document.createElement("section");
+memberHub.id="member-hub";memberHub.className="room";memberHub.style.display="none";
+memberHub.innerHTML='<h2 id="hub-title">Member services</h2><p id="hub-status" class="status"></p><div id="hub-content"></div>';
+livePanel.insertAdjacentElement("afterend",memberHub);
+async function renderHubPage(page){
+ const titles={chats:"Chats",night:"Night Session · 23:55–03:55",wallet:"Wallet & subscriptions",gifts:"Virtual gifts",verification:"Camera verification",profile:"My profile"};
+ memberHub.querySelector("#hub-title").textContent=titles[page]||"Member services";
+ const content=memberHub.querySelector("#hub-content"),status=memberHub.querySelector("#hub-status");
+ content.replaceChildren();status.textContent="Loading…";
+ if(page==="chats"){content.textContent="Open Dating to view mutual matches and private conversations. Messages are limited to 105 characters.";status.textContent="No free messages; paid entitlement required.";return;}
+ if(page==="night"){content.textContent="Paid Night Session runs 23:55–03:55. Explicit sexual content is prohibited. Live room provider is not connected.";status.textContent="Entry remains locked until streaming and payment providers are connected.";return;}
+ if(page==="profile"){content.textContent="Your profile editor is in Dating. Open Dating and scroll to My Profile.";status.textContent="Online profile service connected.";return;}
+ if(page==="wallet"){
+  content.innerHTML='<h3>Wallet</h3><p id="wallet-balance">Loading balance…</p><p class="muted">M-Pesa Buy Goods Till 1951587 · Transaction contact 0743188689</p><label>Subscription plan<select id="wallet-plan" class="field"><option value="africa_6h">6 hours · KSh 359</option><option value="africa_24h">24 hours · KSh 679</option><option value="africa_weekly">Weekly · KSh 1,549</option><option value="africa_vip_weekly">VIP Weekly · KSh 3,429</option><option value="africa_monthly">Monthly · KSh 5,369</option><option value="international_6h">International 6 hours · KSh 539</option><option value="international_24h">International 24 hours · KSh 739</option><option value="international_weekly">International Weekly · KSh 1,989</option><option value="international_vip_weekly">International VIP Weekly · KSh 4,049</option><option value="international_monthly">International Monthly · KSh 7,327</option></select></label><button class="action" id="wallet-buy">Start payment</button><p id="wallet-result" class="muted"></p><div id="wallet-history" class="muted"></div>';
+  try{const w=await apiRequest("/api/wallet");content.querySelector("#wallet-balance").textContent="Balance: KSh "+Number(w.balanceKes||0).toLocaleString();content.querySelector("#wallet-history").textContent=w.transactions.length?w.transactions.map(t=>t.kind+" · KSh "+t.amount_kes+" · "+t.status).join(" | "):"No transactions yet.";}catch(e){content.querySelector("#wallet-balance").textContent=e.message;}
+  content.querySelector("#wallet-buy").onclick=async()=>{const b=content.querySelector("#wallet-buy"),out=content.querySelector("#wallet-result");b.disabled=true;try{const r=await apiRequest("/api/subscriptions/intent",{planKey:content.querySelector("#wallet-plan").value});out.textContent=r.message+" Payment reference: "+r.transaction.id;}catch(e){out.textContent=e.message;}finally{b.disabled=false;}};
+  status.textContent="Payment confirmation is required before subscription access activates.";return;
+ }
+ if(page==="gifts"){
+  try{const r=await apiRequest("/api/gifts");r.gifts.forEach(g=>{const card=document.createElement("div");card.className="member-card";const h=document.createElement("h4");h.textContent=g.name;const p=document.createElement("p");p.textContent="KSh "+g.price_kes+" · Creator share KSh "+g.creator_share_kes+(g.night_only?" · Night-only":"");card.append(h,p);content.append(card);});status.textContent="Catalogue loaded. Gift purchases remain locked until wallet settlement is connected.";}catch(e){status.textContent=e.message;}return;
+ }
+ if(page==="verification"){
+  try{const r=await apiRequest("/api/verification");status.textContent=r.verified?"Verified ✓":"Status: "+(r.verification?.status||"Not submitted")+". No badge until face-match, liveness and human review pass.";}catch(e){status.textContent=e.message;}
+  content.textContent="Selfie capture and trusted biometric/liveness provider are not connected yet. No false verification is shown.";return;
+ }
+}
 const liveStage=document.createElement("div");
 liveStage.className="live-stage";
 liveStage.innerHTML='<div><div class="live-dot">🔴</div><h3>Live Streaming</h3><p class="muted">Explore live creators and viewer rooms.</p><p class="muted">Broadcasting and paid access activate only after the streaming and payment services are connected.</p></div>';
@@ -464,9 +490,11 @@ livePanel.insertBefore(liveStage,livePanel.querySelector("#start-live"));
 function showJourneyPage(page){
  document.body.classList.toggle("page-discovery",page==="discovery");
  document.body.classList.toggle("page-live",page==="live");
+ document.body.classList.toggle("page-hub",!["discovery","live"].includes(page));
  journey.querySelectorAll("button").forEach(b=>b.classList.toggle("active",b.dataset.page===page));
  if(page==="discovery")discoveryPanel.scrollIntoView({behavior:"smooth",block:"start"});
- else livePanel.scrollIntoView({behavior:"smooth",block:"start"});
+ else if(page==="live")livePanel.scrollIntoView({behavior:"smooth",block:"start"});
+ else{renderHubPage(page);memberHub.scrollIntoView({behavior:"smooth",block:"start"});}
 }
 journey.querySelectorAll("button").forEach(b=>b.addEventListener("click",()=>showJourneyPage(b.dataset.page)));
 function enterMemberApp(){
@@ -475,7 +503,7 @@ function enterMemberApp(){
  loadDiscovery();loadMatches();
 }
 function leaveMemberApp(){
- document.body.classList.remove("authenticated","page-live");
+ document.body.classList.remove("authenticated","page-live","page-hub");
  document.body.classList.remove("page-discovery");
  journey.querySelectorAll("button").forEach(b=>b.classList.toggle("active",b.dataset.page==="discovery"));
  authPanel.scrollIntoView({behavior:"smooth",block:"start"});
