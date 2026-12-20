@@ -587,7 +587,7 @@ app.post("/api/live/passes/intent",requireAuth,async(req,res)=>{
    const parts=new Intl.DateTimeFormat("en-GB",{timeZone:"Africa/Nairobi",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(new Date());
    const clock=Object.fromEntries(parts.map(p=>[p.type,p.value]));
    const minutes=Number(clock.hour)*60+Number(clock.minute);
-   if(!(minutes>=23*60+55||minutes<=3*60+55))return res.status(400).json({error:"Night Session purchases are available only during 23:55–03:55 East Africa Time."});
+   if(!(minutes>=23*60+55||minutes<3*60+55))return res.status(400).json({error:"Night Session purchases are available only before the 03:55 East Africa Time session close."});
    const secondsUntilClose=minutes>=23*60+55?((24*60+3*60+55)-minutes)*60:((3*60+55)-minutes)*60;
    durationSeconds=Math.min(rule.seconds,secondsUntilClose);
  }
