@@ -794,6 +794,43 @@ app.get("/api/admin/members",requireAuth,requireAdmin,requireAdminRoles("support
   res.json({members:r.rows});
  }catch(e){res.status(500).json({error:"Could not load member records."})}
 });
+app.post("/api/admin/reports/:id/review",requireAuth,requireAdmin,requireAdminRoles("safety"),async(req,res)=>{
+ const status=String(req.body?.status||"");
+ if(!["reviewing","resolved","dismissed"].includes(status))return res.status(400).json({error:"Choose reviewing, resolved or dismissed."});
+ const note=String(req.body?.note||"").slice(0,500);
+ const client=await pool.connect();
+ try{
+  await client.query("BEGIN");
+  const updated=await client.query("UPDATE member_reports SET status=$1 WHERE id=$2 RETURNING id,reporter_id,reported_id,reason,status",[status,req.params.id]);
+  if(!updated.rowCount){await client.query("ROLLBACK");return res.status(404).json({error:"Report not found."});}
+  await client.query("INSERT INTO audit_events(actor_id,action,target_id,details) VALUES($1,'safety.report.reviewed',$2,$3)",[req.member.id,String(req.params.id),JSON.stringify({status,note,reportedMemberId:updated.rows[0].reported_id})]);
+  await client.query("COMMIT");
+  res.json({report:updated.rows[0],message:"Report status saved and action recorded."});
+ }catch(e){await client.query("ROLLBACK").catch(()=>{});res.status(500).json({error:"Could not update report."});}
+ finally{client.release();}
+});
+app.post("/api/admin/members/:id/status",requireAuth,requireAdmin,requireAdminRoles(),async(req,res)=>{
+ const status=String(req.body?.status||"");
+ if(!["active","suspended"].includes(status))return res.status(400).json({error:"Choose active or suspended."});
+ if(req.params.id===req.member.id)return res.status(400).json({error:"You cannot suspend your own administrator account."});
+ const client=await pool.connect();
+ try{
+  await client.query("BEGIN");
+  const target=await client.query("SELECT id,email,status FROM members WHERE id=$1 FOR UPDATE",[req.params.id]);
+  if(!target.rowCount){await client.query("ROLLBACK");return res.status(404).json({error:"Member not found."});}
+  const configuredOwner=(process.env.OWNER_EMAIL||"").trim().toLowerCase();
+  if(target.rows[0].email.toLowerCase()===configuredOwner){await client.query("ROLLBACK");return res.status(403).json({error:"The owner account cannot be suspended."});}
+  const staff=await client.query("SELECT role FROM admin_roles WHERE member_id=$1",[req.params.id]);
+  if(staff.rowCount){await client.query("ROLLBACK");return res.status(403).json({error:"Revoke staff permissions before changing this account status."});}
+  await client.query("UPDATE members SET status=$1,token_version=token_version+1 WHERE id=$2",[status,req.params.id]);
+  await client.query("UPDATE auth_sessions SET revoked_at=NOW() WHERE member_id=$1 AND revoked_at IS NULL",[req.params.id]);
+  await client.query("INSERT INTO audit_events(actor_id,action,target_id,details) VALUES($1,'member.status.changed',$2,$3)",[req.member.id,req.params.id,JSON.stringify({from:target.rows[0].status,to:status})]);
+  await client.query("INSERT INTO security_notifications(member_id,event_type,details) VALUES($1,'account.status.changed',$2)",[req.params.id,JSON.stringify({status})]);
+  await client.query("COMMIT");
+  res.json({member:{id:req.params.id,status},message:"Member status updated; existing sessions revoked."});
+ }catch(e){await client.query("ROLLBACK").catch(()=>{});res.status(500).json({error:"Could not update member status."});}
+ finally{client.release();}
+});
 app.get("/api/admin/audit",requireAuth,requireAdmin,requireAdminRoles(),async(req,res)=>{
  const r=await pool.query("SELECT id,actor_id,action,target_id,details,created_at FROM audit_events ORDER BY created_at DESC LIMIT 200");res.json({events:r.rows});
 });
