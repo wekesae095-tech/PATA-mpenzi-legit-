@@ -139,6 +139,52 @@ body.authenticated .account-menu{display:block}
  .gift-scene img{height:220px}
 }
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;transition:none!important;animation:none!important}}
+
+/* Discovery home: premium rose-gold member experience */
+body.flow-mode .app{max-width:1240px}
+body.flow-mode.authenticated .top{position:relative;margin:0 auto 12px;max-width:1180px;border-bottom:1px solid #e7bd6244}
+body.flow-mode .journey-nav{position:sticky;top:7px;z-index:25;display:none;grid-template-columns:repeat(8,minmax(0,1fr));gap:8px;width:100%;max-width:1180px;margin:10px auto 18px;padding:9px;border:1px solid #a9437166;border-radius:20px;background:rgba(15,8,16,.94);backdrop-filter:blur(16px);box-shadow:0 12px 32px #0008}
+body.flow-mode.authenticated .journey-nav{display:grid}
+body.flow-mode .journey-nav button{min-width:0;min-height:66px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;padding:9px 5px;border:1px solid transparent;border-radius:14px;background:transparent;color:#d9c4d4;font-size:12px;white-space:nowrap}
+body.flow-mode .journey-nav button span{font-size:20px;line-height:1}
+body.flow-mode .journey-nav button b{font-size:11px;font-weight:700}
+body.flow-mode .journey-nav button.active{background:linear-gradient(145deg,#642746,#321526);border-color:#e7bd62;color:#fff1d1;box-shadow:inset 0 1px #ffffff18,0 5px 18px #0005}
+body.flow-mode .journey-nav button:focus-visible{outline:2px solid #ff8fbd;outline-offset:2px}
+body.flow-mode #interactive-dating{padding:clamp(13px,2.4vw,28px);border:1px solid #8f4a6b;border-radius:26px;background:linear-gradient(155deg,rgba(42,20,37,.96),rgba(12,9,15,.97) 58%);box-shadow:0 20px 60px #0008}
+.discovery-welcome{position:relative;overflow:hidden;margin:0 0 20px;padding:clamp(23px,4vw,42px);border:1px solid #d8ae63;border-radius:22px;background:radial-gradient(circle at 90% 15%,#85375b88,transparent 35%),linear-gradient(120deg,#3c1a34,#1a101d 68%,#32182c);box-shadow:inset 0 1px #ffffff18,0 14px 36px #0006}
+.discovery-welcome:after{content:"";position:absolute;width:190px;height:190px;right:-52px;bottom:-100px;border:1px solid #e7bd6255;border-radius:50%;box-shadow:0 0 0 18px #e7bd6208,0 0 0 38px #e7bd6206}
+.discovery-orbit{position:absolute;right:clamp(22px,5vw,58px);top:20px;color:#ff8fbd;font-size:58px;text-shadow:0 0 25px #ff338577}
+.discovery-kicker{color:#f4d48f;font-size:10px;font-weight:800;letter-spacing:2.6px}
+.discovery-welcome h1{position:relative;z-index:1;max-width:700px;margin:12px 0 8px;font:italic clamp(29px,5vw,48px)/1.08 Georgia,serif;color:#fff}
+.discovery-welcome h1 em{color:#ff9bc4;font-style:normal}
+.discovery-welcome p{position:relative;z-index:1;max-width:630px;margin:0;color:#e5d1df;font-size:14px;line-height:1.65}
+.discovery-trust{position:relative;z-index:1;display:flex;flex-wrap:wrap;gap:8px;margin-top:18px}
+.discovery-trust span{padding:7px 11px;border:1px solid #e7bd624d;border-radius:30px;background:#100a1280;color:#ffe9c4;font-size:11px}
+body.flow-mode #interactive-dating>.roadmap-wrap{display:none}
+body.flow-mode #interactive-dating>h2{margin:4px 0 5px;font:italic 27px Georgia,serif;color:#fff}
+body.flow-mode #interactive-dating>.muted{margin:0 0 16px;line-height:1.55}
+body.flow-mode #member-profile-card{order:3;border-color:#79506c;background:linear-gradient(145deg,#241725,#110d15);box-shadow:0 10px 30px #0005}
+body.flow-mode #interactive-dating>.mini-card:not(#member-profile-card){border-color:#79506c;background:linear-gradient(145deg,#211522,#100b13);box-shadow:0 10px 30px #0005}
+body.flow-mode #discovery-list,.matches-list{gap:12px}
+body.flow-mode .member-card{border-color:#71425e;background:linear-gradient(145deg,#2a1928,#120e16);box-shadow:0 9px 24px #0005}
+body.flow-mode .member-card h4{font:italic 19px Georgia,serif;color:#ffd5e6}
+body.flow-mode .field{border-color:#80506b;background:#100b13;color:#fff}
+body.flow-mode .action{background:linear-gradient(120deg,#ff4b98,#bd155f);box-shadow:0 5px 16px #ff338522}
+body.flow-mode .action.ghost{background:#211522;border:1px solid #a45a7d;box-shadow:none}
+@media(max-width:760px){
+ body.flow-mode .app{padding:10px}
+ body.flow-mode .journey-nav{display:none;grid-template-columns:repeat(8,minmax(76px,1fr));gap:5px;margin:8px 0 13px;padding:7px;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:thin}
+ body.flow-mode.authenticated .journey-nav{display:grid}
+ body.flow-mode .journey-nav button{min-height:60px;padding:7px 4px}
+ body.flow-mode .journey-nav button b{font-size:10px}
+ body.flow-mode #interactive-dating{padding:11px;border-radius:19px}
+ .discovery-welcome{padding:25px 18px 20px;border-radius:18px}
+ .discovery-orbit{right:16px;top:14px;font-size:43px;opacity:.8}
+ .discovery-kicker{font-size:9px;letter-spacing:1.7px;max-width:75%}
+ .discovery-welcome h1{max-width:88%;font-size:31px}
+ .discovery-welcome p{font-size:13px;max-width:92%}
+ .discovery-trust{gap:6px}.discovery-trust span{font-size:10px;padding:6px 8px}
+}
 </style></head>
 <body><main class="app">
 <header class="top"><div class="brand">Pata Mpenzi <span>Legit ❤️</span></div><details class="account-menu" id="account-menu"><summary aria-label="Account options" title="Account options">👤</summary><div class="account-menu-panel"><b id="auth-state">Not signed in</b><p class="muted">Your account options</p><button class="action ghost" id="logout-btn" disabled>Log out</button></div></details></header>
@@ -180,6 +226,13 @@ body.authenticated .account-menu{display:block}
 .feature-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin-top:14px}.field{width:100%;padding:12px;border-radius:12px;border:1px solid #553247;background:#0d0a10;color:white;margin:6px 0 12px}.action{background:#ff3385;color:white;border:0;border-radius:12px;padding:12px 16px;font-weight:700;cursor:pointer;margin:5px 5px 5px 0}.ghost{background:#2a1c29;border:1px solid #63334e;color:#fff}.mini-card{background:#211723;border:1px solid #493044;border-radius:15px;padding:15px}.chat-log{height:150px;overflow:auto;background:#0d0a10;border-radius:12px;padding:12px;margin:10px 0}.bubble{background:#392137;border-radius:12px;padding:8px 11px;margin:7px 0;max-width:90%;overflow-wrap:anywhere}.muted{color:#b8aab8;font-size:13px}
 </style>
 <section class="room" id="interactive-dating">
+<section class="discovery-welcome" aria-label="Discovery welcome">
+  <div class="discovery-orbit">♡</div>
+  <div class="discovery-kicker">YOUR NEXT CHAPTER STARTS HERE</div>
+  <h1>Discover <em>meaningful</em> connections</h1>
+  <p>Meet genuine people, share a little about yourself and let a real connection grow.</p>
+  <div class="discovery-trust"><span>✦ Real member profiles</span><span>♡ Kind connections</span><span>♢ Safety first</span></div>
+</section>
 <section class="roadmap-wrap" id="development-roadmap" aria-label="Pata Mpenzi development roadmap">
 <div class="roadmap-head"><h2>Our journey, in the right order ❤️</h2><span class="pill">MASTER APP PLAN</span></div>
 <p class="roadmap-sub">Pata Mpenzi Legit is organised into seven clear stages. Open each stage to see what belongs there. Features are marked honestly until their real services are connected and tested.</p>
@@ -456,7 +509,7 @@ if(authPanel&&welcomePanel)mainApp.insertBefore(authPanel,welcomePanel);
 const journey=document.createElement("nav");
 journey.className="journey-nav";
 journey.setAttribute("aria-label","Main app pages");
-journey.innerHTML='<button type="button" data-page="discovery" class="active">💞 Discovery</button><button type="button" data-page="chats">💬 Chats</button><button type="button" data-page="live">🔴 Live Streaming</button><button type="button" data-page="night">🌙 Night</button><button type="button" data-page="wallet">👛 Wallet</button><button type="button" data-page="gifts">🎁 Gifts</button><button type="button" data-page="verification">🛡️ Verify</button><button type="button" data-page="profile">👤 Profile</button>';
+journey.innerHTML='<button type="button" data-page="discovery" class="active"><span>💞</span><b>Discovery</b></button><button type="button" data-page="chats"><span>💬</span><b>Chats</b></button><button type="button" data-page="live"><span>🔴</span><b>Live</b></button><button type="button" data-page="night"><span>🌙</span><b>Night Session</b></button><button type="button" data-page="wallet"><span>👛</span><b>Wallet</b></button><button type="button" data-page="gifts"><span>🎁</span><b>Gifts</b></button><button type="button" data-page="verification"><span>🛡️</span><b>Verify</b></button><button type="button" data-page="profile"><span>👤</span><b>Profile</b></button>';
 authPanel.insertAdjacentElement("afterend",journey);
 const memberHub=document.createElement("section");
 memberHub.id="member-hub";memberHub.className="room";memberHub.style.display="none";
