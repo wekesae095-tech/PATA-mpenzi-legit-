@@ -111,6 +111,12 @@ await pool.query(`
     id BIGSERIAL PRIMARY KEY, actor_id UUID REFERENCES members(id), action TEXT NOT NULL,
     target_id TEXT, details JSONB NOT NULL DEFAULT '{}'::jsonb, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
   );
+  CREATE TABLE IF NOT EXISTS security_notifications (
+    id BIGSERIAL PRIMARY KEY, member_id UUID NOT NULL REFERENCES members(id), event_type TEXT NOT NULL,
+    details JSONB NOT NULL DEFAULT '{}'::jsonb, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), read_at TIMESTAMPTZ
+  );
+  CREATE INDEX IF NOT EXISTS security_notifications_member_idx ON security_notifications(member_id,created_at DESC);
+
   CREATE INDEX IF NOT EXISTS audit_events_created_idx ON audit_events(created_at DESC);
   CREATE TABLE IF NOT EXISTS wallet_accounts (
     member_id UUID PRIMARY KEY REFERENCES members(id) ON DELETE CASCADE,
@@ -259,6 +265,7 @@ app.post("/api/auth/login", authLimiter, async (req,res) => {
     const isAdmin=roleCheck.rowCount>0||(process.env.OWNER_EMAIL||"").toLowerCase()===member.email.toLowerCase();
     if(isAdmin&&member.admin_totp_enabled){let secret;try{secret=decryptTotpSecret(member.admin_totp_secret_enc)}catch{return res.status(503).json({error:"Administrator 2FA secret could not be opened. Contact the owner."})}if(!verifyTotp(secret,req.body?.totpCode))return res.status(401).json({error:"Enter the current six-digit administrator authenticator code."})}
     await pool.query("UPDATE members SET last_login_at=NOW() WHERE id=$1",[member.id]);
+    await pool.query("INSERT INTO security_notifications(member_id,event_type,details) VALUES($1,$2,$3)",[member.id,"account.login",JSON.stringify({administrator:isAdmin,method:"password"+(isAdmin&&member.admin_totp_enabled?"+totp":"")})]);
     issueSession(res,member);
     res.json({ member:{id:member.id,email:member.email,created_at:member.created_at}, message:"Signed in." });
   } catch(e) { console.error("login failed",e.message); res.status(500).json({ error:"Could not sign in right now." }); }
@@ -326,6 +333,14 @@ app.post("/api/account/close",requireAuth,authLimiter,async(req,res)=>{
   res.json({closed:true,message:"Account closed. Financial, safety and moderation records are retained where required; public profile and social connections have been removed."});
  }catch(e){await client.query("ROLLBACK").catch(()=>{});console.error("account close failed",e.message);res.status(500).json({error:"Could not close account."})}
  finally{client.release()}
+});
+app.get("/api/security/alerts",requireAuth,async(req,res)=>{
+ try{const r=await pool.query("SELECT id,event_type,details,created_at,read_at FROM security_notifications WHERE member_id=$1 ORDER BY created_at DESC LIMIT 30",[req.member.id]);res.json({alerts:r.rows})}
+ catch(e){res.status(500).json({error:"Could not load security alerts."})}
+});
+app.post("/api/security/alerts/read",requireAuth,async(req,res)=>{
+ try{await pool.query("UPDATE security_notifications SET read_at=NOW() WHERE member_id=$1 AND read_at IS NULL",[req.member.id]);res.json({read:true})}
+ catch(e){res.status(500).json({error:"Could not mark alerts as read."})}
 });
 app.get("/api/profile", requireAuth, async (req,res) => {
   try {
@@ -660,6 +675,7 @@ app.post("/api/admin/staff",requireAuth,requireAdmin,requireAdminRoles(),async(r
   if(!member.rowCount)return res.status(404).json({error:"No active member account exists for that email."});
   const saved=await pool.query("INSERT INTO admin_roles(member_id,role) VALUES($1,$2) ON CONFLICT(member_id) DO UPDATE SET role=EXCLUDED.role RETURNING member_id,role,created_at",[member.rows[0].id,role]);
   await audit(req.member.id,"admin.staff.role.set",member.rows[0].id,{role,email});
+  await pool.query("INSERT INTO security_notifications(member_id,event_type,details) VALUES($1,$2,$3)",[member.rows[0].id,"admin.role.updated",JSON.stringify({role})]);
   res.json({staff:{...saved.rows[0],email},message:"Staff role saved."});
  }catch(e){res.status(500).json({error:"Could not update staff role."})}
 });
@@ -670,6 +686,7 @@ app.post("/api/admin/staff/remove",requireAuth,requireAdmin,requireAdminRoles(),
   const removed=await pool.query("DELETE FROM admin_roles WHERE member_id=$1 AND role<>'owner' RETURNING member_id,role",[memberId]);
   if(!removed.rowCount)return res.status(404).json({error:"Staff role not found."});
   await audit(req.member.id,"admin.staff.role.removed",memberId,{role:removed.rows[0].role});
+  await pool.query("INSERT INTO security_notifications(member_id,event_type,details) VALUES($1,$2,$3)",[memberId,"admin.role.revoked",JSON.stringify({role:removed.rows[0].role})]);
   res.json({removed:true,message:"Staff permissions revoked."});
  }catch(e){res.status(500).json({error:"Could not revoke staff role."})}
 });
