@@ -102,6 +102,8 @@ await pool.query(`
   CREATE INDEX IF NOT EXISTS member_reports_status_idx ON member_reports(status,created_at DESC);
 `);
 
+await pool.query("ALTER TABLE members ADD COLUMN IF NOT EXISTS token_version INTEGER NOT NULL DEFAULT 0");
+
 await pool.query(`
   CREATE TABLE IF NOT EXISTS audit_events (
     id BIGSERIAL PRIMARY KEY, actor_id UUID REFERENCES members(id), action TEXT NOT NULL,
@@ -163,7 +165,7 @@ await pool.query(`
     ON CONFLICT(gift_key) DO NOTHING;
 `);
 function issueSession(res, member) {
-  const token = jwt.sign({ sub: member.id, email: member.email }, JWT_SECRET, { expiresIn: "7d", issuer: "pata-mpenzi-api", audience: "pata-mpenzi-app" });
+  const token = jwt.sign({ sub: member.id, email: member.email, ver: Number(member.token_version || 0) }, JWT_SECRET, { expiresIn: "7d", issuer: "pata-mpenzi-api", audience: "pata-mpenzi-app" });
   res.cookie("pata_session", token, cookieOptions);
 }
 async function requireAuth(req, res, next) {
@@ -171,8 +173,8 @@ async function requireAuth(req, res, next) {
     const token = req.cookies.pata_session;
     if (!token) return res.status(401).json({ error: "Please sign in." });
     const claims = jwt.verify(token, JWT_SECRET, { issuer: "pata-mpenzi-api", audience: "pata-mpenzi-app" });
-    const result = await pool.query("SELECT id,email,status,created_at FROM members WHERE id=$1", [claims.sub]);
-    if (!result.rowCount || result.rows[0].status !== "active") return res.status(401).json({ error: "Account unavailable." });
+    const result = await pool.query("SELECT id,email,status,created_at,token_version FROM members WHERE id=$1", [claims.sub]);
+    if (!result.rowCount || result.rows[0].status !== "active" || Number(result.rows[0].token_version) !== Number(claims.ver || 0)) return res.status(401).json({ error: "Account unavailable or session revoked. Please sign in again." });
     req.member = result.rows[0]; next();
   } catch { return res.status(401).json({ error: "Your session expired. Please sign in again." }); }
 }
@@ -190,7 +192,7 @@ app.post("/api/auth/register", authLimiter, async (req,res) => {
   try {
     const hash = await bcrypt.hash(password, 12);
     const id = crypto.randomUUID();
-    const result = await pool.query("INSERT INTO members(id,email,password_hash,age_confirmed) VALUES($1,$2,$3,true) RETURNING id,email,created_at", [id,email,hash]);
+    const result = await pool.query("INSERT INTO members(id,email,password_hash,age_confirmed) VALUES($1,$2,$3,true) RETURNING id,email,created_at,token_version", [id,email,hash]);
     issueSession(res,result.rows[0]);
     res.status(201).json({ member:result.rows[0], message:"Account created." });
   } catch (e) {
@@ -202,7 +204,7 @@ app.post("/api/auth/login", authLimiter, async (req,res) => {
   const email = String(req.body?.email || "").trim().toLowerCase();
   const password = String(req.body?.password || "");
   try {
-    const result = await pool.query("SELECT id,email,password_hash,status,created_at FROM members WHERE email=$1", [email]);
+    const result = await pool.query("SELECT id,email,password_hash,status,created_at,token_version FROM members WHERE email=$1", [email]);
     const member = result.rows[0];
     if (!member || !(await bcrypt.compare(password,member.password_hash))) return res.status(401).json({ error:"Email or password is incorrect." });
     if (member.status !== "active") return res.status(403).json({ error:"This account is not active. Contact support." });
@@ -384,14 +386,19 @@ app.get("/api/subscriptions",requireAuth,async(req,res)=>{
 app.post("/api/subscriptions/intent",requireAuth,async(req,res)=>{
   const planKey=String(req.body?.planKey||"");const plan=PLAN_RULES[planKey];
   if(!plan)return res.status(400).json({error:"Choose a valid subscription plan."});
+  const client=await pool.connect();
   try{
-    const recent=await pool.query("SELECT 1 FROM wallet_transactions WHERE member_id=$1 AND kind='subscription' AND created_at>NOW()-INTERVAL '20 minutes' AND status='pending'",[req.member.id]);
-    if(recent.rowCount)return res.status(429).json({error:"Please wait 20 minutes before starting another subscription purchase."});
-    const tx=await pool.query("INSERT INTO wallet_transactions(member_id,kind,amount_kes,status,description,metadata) VALUES($1,'subscription',$2,'pending',$3,$4) RETURNING id,amount_kes,status,created_at",[req.member.id,plan.price,"Subscription: "+planKey,JSON.stringify({planKey})]);
-    await pool.query("INSERT INTO subscriptions(member_id,plan_key,status,message_limit,voice_minutes,video_minutes,payment_transaction_id) VALUES($1,$2,'pending',$3,$4,$5,$6)",[req.member.id,planKey,plan.messages,plan.voice,plan.video,tx.rows[0].id]);
-    await audit(req.member.id,"subscription.intent.created",String(tx.rows[0].id),{planKey,amountKes:plan.price});
-    res.status(201).json({transaction:tx.rows[0],message:"Payment intent created. Access remains locked until the payment provider confirms payment."});
-  }catch(e){console.error("subscription intent failed",e.message);res.status(500).json({error:"Could not start subscription purchase."})}
+    await client.query("BEGIN");
+    await client.query("SELECT id FROM members WHERE id=$1 FOR UPDATE",[req.member.id]);
+    const recent=await client.query("SELECT id FROM wallet_transactions WHERE member_id=$1 AND kind='subscription' AND created_at>NOW()-INTERVAL '20 minutes' ORDER BY created_at DESC LIMIT 1",[req.member.id]);
+    if(recent.rowCount){await client.query("ROLLBACK");return res.status(429).json({error:"Please wait 20 minutes between subscription purchase attempts. If you already paid, contact support with your payment reference."});}
+    const tx=await client.query("INSERT INTO wallet_transactions(member_id,kind,amount_kes,status,description,metadata) VALUES($1,'subscription',$2,'pending',$3,$4) RETURNING id,amount_kes,status,created_at",[req.member.id,plan.price,"Subscription: "+planKey,JSON.stringify({planKey})]);
+    await client.query("INSERT INTO subscriptions(member_id,plan_key,status,message_limit,voice_minutes,video_minutes,payment_transaction_id) VALUES($1,$2,'pending',$3,$4,$5,$6)",[req.member.id,planKey,plan.messages,plan.voice,plan.video,tx.rows[0].id]);
+    await client.query("INSERT INTO audit_events(actor_id,action,target_id,details) VALUES($1,'subscription.intent.created',$2,$3)",[req.member.id,String(tx.rows[0].id),JSON.stringify({planKey,amountKes:plan.price})]);
+    await client.query("COMMIT");
+    res.status(201).json({transaction:tx.rows[0],plan:{planKey,priceKes:plan.price,hours:plan.hours,messageLimit:plan.messages,voiceMinutes:plan.voice,videoMinutes:plan.video},message:"Payment intent created. Your subscription remains locked until a verified provider payment confirmation arrives."});
+  }catch(e){await client.query("ROLLBACK").catch(()=>{});console.error("subscription intent failed",e.message);res.status(500).json({error:"Could not start subscription purchase."})}
+  finally{client.release()}
 });
 app.get("/api/verification",requireAuth,async(req,res)=>{
  try{const r=await pool.query("SELECT id,status,face_match_passed,liveness_passed,created_at,reviewed_at FROM verification_requests WHERE member_id=$1 ORDER BY created_at DESC LIMIT 1",[req.member.id]);res.json({verification:r.rows[0]||null,verified:!!(r.rows[0]?.status==="approved"&&r.rows[0]?.face_match_passed&&r.rows[0]?.liveness_passed)})}
