@@ -591,7 +591,7 @@ app.post("/api/live/passes/intent",requireAuth,async(req,res)=>{
    const secondsUntilClose=minutes>=23*60+55?((24*60+3*60+55)-minutes)*60:((3*60+55)-minutes)*60;
    durationSeconds=Math.min(rule.seconds,secondsUntilClose);
  }
- const price=rule.price+(region==="international"?150:0),client=await pool.connect();
+ const price=rule.price+(region==="international"&&rule.room==="night"?150:0),client=await pool.connect();
  try{
   await client.query("BEGIN");
   await client.query("SELECT id FROM members WHERE id=$1 FOR UPDATE",[req.member.id]);
