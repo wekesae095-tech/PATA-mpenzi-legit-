@@ -253,6 +253,46 @@ app.post("/api/auth/revoke-sessions", requireAuth, authLimiter, async (req,res) 
     res.json({revoked:true,message:"All sessions have been revoked. Sign in again on this device."});
   }catch(e){res.status(500).json({error:"Could not revoke sessions."});}
 });
+app.get("/api/account/export",requireAuth,async(req,res)=>{
+ try{
+  const id=req.member.id;
+  const [profile,messages,likes,blocks,reports,transactions,subscriptions,calls,verification,wallet]=await Promise.all([
+   pool.query("SELECT display_name,age,city,about,updated_at FROM member_profiles WHERE member_id=$1",[id]),
+   pool.query("SELECT sender_id,recipient_id,body,created_at FROM messages WHERE sender_id=$1 OR recipient_id=$1 ORDER BY created_at",[id]),
+   pool.query("SELECT from_member,to_member,created_at FROM member_likes WHERE from_member=$1 OR to_member=$1",[id]),
+   pool.query("SELECT blocker_id,blocked_id,created_at FROM member_blocks WHERE blocker_id=$1 OR blocked_id=$1",[id]),
+   pool.query("SELECT id,reported_id,reason,details,status,created_at FROM member_reports WHERE reporter_id=$1",[id]),
+   pool.query("SELECT id,kind,amount_kes,status,provider,provider_reference,description,created_at,confirmed_at FROM wallet_transactions WHERE member_id=$1 ORDER BY created_at",[id]),
+   pool.query("SELECT plan_key,status,starts_at,ends_at,message_limit,messages_used,voice_minutes,video_minutes,created_at FROM subscriptions WHERE member_id=$1 ORDER BY created_at",[id]),
+   pool.query("SELECT id,recipient_id,mode,status,requested_at,started_at,ended_at FROM call_sessions WHERE caller_id=$1",[id]),
+   pool.query("SELECT status,face_match_passed,liveness_passed,reviewer_note,created_at,reviewed_at FROM verification_requests WHERE member_id=$1 ORDER BY created_at",[id]),
+   pool.query("SELECT balance_kes,updated_at FROM wallet_accounts WHERE member_id=$1",[id])
+  ]);
+  const payload={exportedAt:new Date().toISOString(),account:{id,email:req.member.email,createdAt:req.member.created_at},profile:profile.rows[0]||null,messages:messages.rows,likes:likes.rows,blocks:blocks.rows,reportsSubmitted:reports.rows,transactions:transactions.rows,subscriptions:subscriptions.rows,calls:calls.rows,verification:verification.rows,wallet:wallet.rows[0]||{balance_kes:0}};
+  res.setHeader("Content-Disposition",'attachment; filename="pata-mpenzi-account-export.json"');res.json(payload);
+ }catch(e){console.error("account export failed",e.message);res.status(500).json({error:"Could not export account data."})}
+});
+app.post("/api/account/close",requireAuth,authLimiter,async(req,res)=>{
+ const password=String(req.body?.password||"");
+ if(!password)return res.status(400).json({error:"Enter your current password to close this account."});
+ const client=await pool.connect();
+ try{
+  const current=await client.query("SELECT password_hash FROM members WHERE id=$1 AND status='active'",[req.member.id]);
+  if(!current.rowCount||!(await bcrypt.compare(password,current.rows[0].password_hash)))return res.status(401).json({error:"Current password is incorrect."});
+  await client.query("BEGIN");
+  const tombstone="closed+"+req.member.id+"@deleted.invalid";
+  const randomHash=await bcrypt.hash(crypto.randomBytes(32).toString("hex"),12);
+  await client.query("UPDATE members SET email=$1,password_hash=$2,status='closed',age_confirmed=FALSE,token_version=token_version+1 WHERE id=$3",[tombstone,randomHash,req.member.id]);
+  await client.query("DELETE FROM member_profiles WHERE member_id=$1",[req.member.id]);
+  await client.query("DELETE FROM member_likes WHERE from_member=$1 OR to_member=$1",[req.member.id]);
+  await client.query("DELETE FROM member_blocks WHERE blocker_id=$1 OR blocked_id=$1",[req.member.id]);
+  await client.query("INSERT INTO audit_events(actor_id,action,target_id,details) VALUES($1,'account.closed',$1,$2)",[req.member.id,JSON.stringify({financialAndSafetyEvidenceRetained:true,profileAndSocialGraphRemoved:true})]);
+  await client.query("COMMIT");
+  res.clearCookie("pata_session",{...cookieOptions,maxAge:undefined});
+  res.json({closed:true,message:"Account closed. Financial, safety and moderation records are retained where required; public profile and social connections have been removed."});
+ }catch(e){await client.query("ROLLBACK").catch(()=>{});console.error("account close failed",e.message);res.status(500).json({error:"Could not close account."})}
+ finally{client.release()}
+});
 app.get("/api/profile", requireAuth, async (req,res) => {
   try {
     const result=await pool.query("SELECT display_name,age,city,about,updated_at FROM member_profiles WHERE member_id=$1",[req.member.id]);
