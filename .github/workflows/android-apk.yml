@@ -1,0 +1,59 @@
+name: Build Pata Mpenzi Legit Android APK
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Checkout project
+        uses: actions/checkout@v4
+
+      - name: Extract app source archive
+        run: |
+          unzip -q pata-independent-source.zip -d app-source
+          test -f app-source/pata-independent-0.3/capacitor.config.json
+          test -f app-source/pata-independent-0.3/package.json
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Install app dependencies and generate Android project
+        working-directory: app-source/pata-independent-0.3
+        run: |
+          npm install
+          npx cap add android
+          npx cap sync android
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Build debug APK
+        working-directory: app-source/pata-independent-0.3/android
+        run: |
+          chmod +x ./gradlew
+          ./gradlew --no-daemon assembleDebug
+
+      - name: Upload installable APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: pata-mpenzi-legit-debug-apk
+          path: app-source/pata-independent-0.3/android/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
