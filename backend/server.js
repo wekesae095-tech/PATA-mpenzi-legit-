@@ -1,0 +1,93 @@
+import express from "express";
+import helmet from "helmet";
+import cors from "cors";
+import cookieParser from "cookie-parser";
+import rateLimit from "express-rate-limit";
+import bcrypt from "bcryptjs";
+import jwt from "jsonwebtoken";
+import pg from "pg";
+import crypto from "node:crypto";
+
+const app = express();
+const { Pool } = pg;
+const PORT = process.env.PORT || 10000;
+const DATABASE_URL = process.env.DATABASE_URL;
+const JWT_SECRET = process.env.JWT_SECRET;
+const APP_ORIGIN = process.env.APP_ORIGIN || "https://pata-mpenzi-legit.onrender.com";
+if (!DATABASE_URL || !JWT_SECRET || JWT_SECRET.length < 32) {
+  console.error("DATABASE_URL and a JWT_SECRET of at least 32 characters are required.");
+  process.exit(1);
+}
+const pool = new Pool({ connectionString: DATABASE_URL, ssl: process.env.NODE_ENV === "production" ? { rejectUnauthorized: false } : false, max: 10 });
+app.set("trust proxy", 1);
+app.use(helmet({ crossOriginResourcePolicy: { policy: "cross-origin" } }));
+app.use(cors({ origin: APP_ORIGIN, credentials: true, methods: ["GET","POST"], allowedHeaders: ["Content-Type"] }));
+app.use(express.json({ limit: "20kb" }));
+app.use(cookieParser());
+const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 10, standardHeaders: "draft-7", legacyHeaders: false, message: { error: "Too many attempts. Try again later." } });
+const cookieOptions = { httpOnly: true, secure: true, sameSite: "none", path: "/", maxAge: 7 * 24 * 60 * 60 * 1000 };
+await pool.query(`
+  CREATE TABLE IF NOT EXISTS members (
+    id UUID PRIMARY KEY,
+    email TEXT NOT NULL UNIQUE,
+    password_hash TEXT NOT NULL,
+    age_confirmed BOOLEAN NOT NULL DEFAULT FALSE,
+    status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','suspended','closed')),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    last_login_at TIMESTAMPTZ
+  );
+  CREATE INDEX IF NOT EXISTS members_created_at_idx ON members(created_at DESC);
+`);
+function issueSession(res, member) {
+  const token = jwt.sign({ sub: member.id, email: member.email }, JWT_SECRET, { expiresIn: "7d", issuer: "pata-mpenzi-api", audience: "pata-mpenzi-app" });
+  res.cookie("pata_session", token, cookieOptions);
+}
+async function requireAuth(req, res, next) {
+  try {
+    const token = req.cookies.pata_session;
+    if (!token) return res.status(401).json({ error: "Please sign in." });
+    const claims = jwt.verify(token, JWT_SECRET, { issuer: "pata-mpenzi-api", audience: "pata-mpenzi-app" });
+    const result = await pool.query("SELECT id,email,status,created_at FROM members WHERE id=$1", [claims.sub]);
+    if (!result.rowCount || result.rows[0].status !== "active") return res.status(401).json({ error: "Account unavailable." });
+    req.member = result.rows[0]; next();
+  } catch { return res.status(401).json({ error: "Your session expired. Please sign in again." }); }
+}
+app.get("/healthz", async (_req,res) => {
+  try { await pool.query("SELECT 1"); res.json({ ok:true, database:"connected" }); }
+  catch { res.status(503).json({ ok:false, database:"unavailable" }); }
+});
+app.post("/api/auth/register", authLimiter, async (req,res) => {
+  const email = String(req.body?.email || "").trim().toLowerCase();
+  const password = String(req.body?.password || "");
+  const adult = req.body?.adult === true;
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) return res.status(400).json({ error:"Enter a valid email address." });
+  if (password.length < 10 || password.length > 128) return res.status(400).json({ error:"Use a password between 10 and 128 characters." });
+  if (!adult) return res.status(400).json({ error:"You must confirm you are 18 or older." });
+  try {
+    const hash = await bcrypt.hash(password, 12);
+    const id = crypto.randomUUID();
+    const result = await pool.query("INSERT INTO members(id,email,password_hash,age_confirmed) VALUES($1,$2,$3,true) RETURNING id,email,created_at", [id,email,hash]);
+    issueSession(res,result.rows[0]);
+    res.status(201).json({ member:result.rows[0], message:"Account created." });
+  } catch (e) {
+    if (e.code === "23505") return res.status(409).json({ error:"An account with this email already exists. Please sign in." });
+    console.error("register failed",e.message); res.status(500).json({ error:"Could not create account right now." });
+  }
+});
+app.post("/api/auth/login", authLimiter, async (req,res) => {
+  const email = String(req.body?.email || "").trim().toLowerCase();
+  const password = String(req.body?.password || "");
+  try {
+    const result = await pool.query("SELECT id,email,password_hash,status,created_at FROM members WHERE email=$1", [email]);
+    const member = result.rows[0];
+    if (!member || !(await bcrypt.compare(password,member.password_hash))) return res.status(401).json({ error:"Email or password is incorrect." });
+    if (member.status !== "active") return res.status(403).json({ error:"This account is not active. Contact support." });
+    await pool.query("UPDATE members SET last_login_at=NOW() WHERE id=$1",[member.id]);
+    issueSession(res,member);
+    res.json({ member:{id:member.id,email:member.email,created_at:member.created_at}, message:"Signed in." });
+  } catch(e) { console.error("login failed",e.message); res.status(500).json({ error:"Could not sign in right now." }); }
+});
+app.get("/api/auth/me", requireAuth, (req,res) => res.json({ member:req.member }));
+app.post("/api/auth/logout", (_req,res) => { res.clearCookie("pata_session",{...cookieOptions,maxAge:undefined}); res.json({ message:"Signed out." }); });
+app.use((_req,res)=>res.status(404).json({error:"Not found"}));
+app.listen(PORT,"0.0.0.0",()=>console.log("Pata Mpenzi API listening on "+PORT));
