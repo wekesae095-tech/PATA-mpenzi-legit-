@@ -335,15 +335,19 @@ app.post("/api/messages", requireAuth, async (req,res) => {
  const body=String(req.body?.body||"").trim();
  if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(recipient)||recipient===req.member.id)
   return res.status(400).json({error:"Choose a valid match."});
- if(!body||body.length>105) return res.status(400).json({error:"Messages must contain 1–105 characters."});
+ if(!body||body.length>105)return res.status(400).json({error:"Messages must contain 1–105 characters."});
+ const client=await pool.connect();
  try{
-  const allowed=await pool.query("SELECT EXISTS(SELECT 1 FROM member_likes a JOIN member_likes b ON b.from_member=a.to_member AND b.to_member=a.from_member WHERE a.from_member=$1 AND a.to_member=$2) AND NOT EXISTS(SELECT 1 FROM member_blocks bl WHERE (bl.blocker_id=$1 AND bl.blocked_id=$2) OR (bl.blocker_id=$2 AND bl.blocked_id=$1)) AS ok",[req.member.id,recipient]);
-  if(!allowed.rows[0]?.ok) return res.status(403).json({error:"You can message only a mutual match."});
-  const allowance=await pool.query("UPDATE subscriptions SET messages_used=messages_used+1 WHERE id=(SELECT id FROM subscriptions WHERE member_id=$1 AND status='active' AND ends_at>NOW() AND messages_used<message_limit ORDER BY ends_at DESC LIMIT 1) RETURNING id",[req.member.id]);
-  if(!allowance.rowCount)return res.status(402).json({error:"An active paid message allowance is required. Free messages are not available."});
-  const result=await pool.query("INSERT INTO messages(sender_id,recipient_id,body) VALUES($1,$2,$3) RETURNING id,sender_id,recipient_id,body,created_at",[req.member.id,recipient,body]);
+  await client.query("BEGIN");
+  const allowed=await client.query("SELECT EXISTS(SELECT 1 FROM member_likes a JOIN member_likes b ON b.from_member=a.to_member AND b.to_member=a.from_member WHERE a.from_member=$1 AND a.to_member=$2) AND NOT EXISTS(SELECT 1 FROM member_blocks bl WHERE (bl.blocker_id=$1 AND bl.blocked_id=$2) OR (bl.blocker_id=$2 AND bl.blocked_id=$1)) AS ok",[req.member.id,recipient]);
+  if(!allowed.rows[0]?.ok){await client.query("ROLLBACK");return res.status(403).json({error:"You can message only a mutual match."});}
+  const allowance=await client.query("UPDATE subscriptions SET messages_used=messages_used+1 WHERE id=(SELECT id FROM subscriptions WHERE member_id=$1 AND status='active' AND ends_at>NOW() AND messages_used<message_limit ORDER BY ends_at DESC LIMIT 1 FOR UPDATE) RETURNING id",[req.member.id]);
+  if(!allowance.rowCount){await client.query("ROLLBACK");return res.status(402).json({error:"An active paid message allowance is required. Free messages are not available."});}
+  const result=await client.query("INSERT INTO messages(sender_id,recipient_id,body) VALUES($1,$2,$3) RETURNING id,sender_id,recipient_id,body,created_at",[req.member.id,recipient,body]);
+  await client.query("COMMIT");
   res.status(201).json({message:result.rows[0]});
- }catch(e){console.error("message send failed",e.message);res.status(500).json({error:"Could not send this message."})}
+ }catch(e){await client.query("ROLLBACK").catch(()=>{});console.error("message send failed",e.message);res.status(500).json({error:"Could not send this message."});}
+ finally{client.release();}
 });
 app.get("/api/matches", requireAuth, async (req,res) => {
   try {
