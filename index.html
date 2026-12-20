@@ -455,7 +455,7 @@ if(authPanel&&welcomePanel)mainApp.insertBefore(authPanel,welcomePanel);
 const journey=document.createElement("nav");
 journey.className="journey-nav";
 journey.setAttribute("aria-label","Main app pages");
-journey.innerHTML='<button type="button" data-page="discovery" class="active">💞 Dating</button><button type="button" data-page="chats">💬 Chats</button><button type="button" data-page="live">🔴 Live</button><button type="button" data-page="night">🌙 Night</button><button type="button" data-page="wallet">👛 Wallet</button><button type="button" data-page="gifts">🎁 Gifts</button><button type="button" data-page="verification">🛡️ Verify</button><button type="button" data-page="profile">👤 Profile</button>';
+journey.innerHTML='<button type="button" data-page="discovery" class="active">💞 Discovery</button><button type="button" data-page="chats">💬 Chats</button><button type="button" data-page="live">🔴 Live Streaming</button><button type="button" data-page="night">🌙 Night</button><button type="button" data-page="wallet">👛 Wallet</button><button type="button" data-page="gifts">🎁 Gifts</button><button type="button" data-page="verification">🛡️ Verify</button><button type="button" data-page="profile">👤 Profile</button>';
 authPanel.insertAdjacentElement("afterend",journey);
 const memberHub=document.createElement("section");
 memberHub.id="member-hub";memberHub.className="room";memberHub.style.display="none";
@@ -520,5 +520,7 @@ swipeTarget.addEventListener("touchend",e=>{
 },{passive:true});
 document.querySelector("#back-to-discovery").addEventListener("click",()=>showJourneyPage("discovery"));
 
+// First-time visitors land directly on Register; returning signed-in members are routed to Discovery by session restore.
+if(!document.body.classList.contains("authenticated")) openAccessForm("register");
 if("serviceWorker" in navigator && location.protocol.startsWith("http")) navigator.serviceWorker.register("./sw.js").catch(()=>{});
 </script></body></html>
