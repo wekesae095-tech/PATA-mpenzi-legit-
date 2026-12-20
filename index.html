@@ -431,7 +431,10 @@ async function loadDiscovery(){
    ({profiles=[]}=await apiRequest("/api/discovery"));
   }
   if(!profiles.length){status.textContent="No other complete member profiles are available yet. Complete your profile and invite members to join.";return}
-  status.textContent=profiles.length+" member profile"+(profiles.length===1?"":"s")+" available.";
+  const photoMap=await getDiscoveryPhotos(profiles.map(p=>p.id||p.member_id));
+  profiles=profiles.filter(p=>(photoMap.get(p.id||p.member_id)||p.photos||[]).filter(url=>typeof url==="string"&&/^https:\/\//i.test(url)).length>=8);
+  if(!profiles.length){status.textContent="People appear in Discovery only after uploading at least 8 profile photos.";return}
+  status.textContent=profiles.length+" member profile"+(profiles.length===1?"":"s")+" with at least 8 photos.";
   profiles.forEach(p=>{
    const card=document.createElement("article");card.className="member-card";
    const gallery=document.createElement("div");gallery.className="member-gallery";const galleryPhotos=photoMap.get(p.id||p.member_id)||p.photos||[];galleryPhotos.slice(0,12).forEach((url,i)=>{if(typeof url!=="string"||!/^https:\/\//i.test(url))return;const img=document.createElement("img");img.src=url;img.alt=(p.display_name||"Member")+" photo "+(i+1);img.loading="lazy";gallery.append(img)});const count=document.createElement("span");count.className="member-gallery-count";count.textContent=galleryPhotos.length+" profile photos";gallery.append(count);card.append(gallery);const photo=document.createElement("img");photo.className="member-photo";photo.alt="Profile photo for "+(p.display_name||"member");photo.loading="lazy";
