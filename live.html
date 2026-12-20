@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#09070b"><title>Live Streaming · Pata Mpenzi Legit</title>
+<style>
+:root{color-scheme:dark;--bg:#09070b;--panel:#211723;--line:#63334e;--pink:#ff3385;--muted:#c2b1c0}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 50% -10%,#54203e,#1a101b 42%,#070609 100%);color:#fff;font:15px system-ui,sans-serif}
+main{max-width:1050px;margin:auto;padding:18px}.top,.row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.top{border-bottom:1px solid var(--line);padding-bottom:14px}.brand{font-weight:800}.brand span{color:#ff8fbd}
+.card{background:linear-gradient(145deg,#241725,#100b13);border:1px solid var(--line);border-radius:18px;padding:16px;margin:14px 0}
+h1{font-size:clamp(26px,5vw,40px);margin:20px 0 5px}.muted{color:var(--muted);line-height:1.5}
+.btn{border:1px solid #8a3b64;background:#261725;color:#fff;border-radius:12px;padding:11px 15px;font-weight:700;cursor:pointer;text-decoration:none;display:inline-block}
+.btn.primary{background:linear-gradient(120deg,#ff3d91,#c9005a);border-color:#ff78b0}.btn:disabled{opacity:.5;cursor:not-allowed}
+.field{background:#0d0a10;border:1px solid #71405c;color:#fff;border-radius:10px;padding:11px;width:100%;max-width:320px}
+.status{padding:10px;border-radius:10px;background:#160d17;color:#ffd5e6;margin-top:10px;white-space:pre-wrap}
+.rooms{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:10px}.room{border:1px solid #553047;border-radius:14px;padding:13px;background:#160f19}
+.stage{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:10px}.stage video{width:100%;max-height:420px;background:#050407;border-radius:14px;min-height:160px;object-fit:contain}
+.small{font-size:12px;color:var(--muted)}[hidden]{display:none!important}
+</style>
+</head>
+<body><main>
+<header class="top"><div class="brand">Pata Mpenzi <span>Legit ❤️</span> · Live Streaming</div><div class="row"><a class="btn" href="./">Member App</a><a class="btn" href="./admin.html">Dashboard</a></div></header>
+<h1>🔴 Live Streaming</h1><p class="muted">Real creator broadcasts and paid viewer rooms. Camera publishing is available only after the live media provider, creator verification and active pass checks succeed.</p>
+<div class="card"><div class="row"><b>Account & access</b><button class="btn" id="refresh">Refresh access</button></div><p id="account" class="status">Checking your signed-in account…</p><p id="passes" class="muted">Checking active passes…</p></div>
+<div class="card"><h2>Start a broadcast</h2><p class="muted">Creators must have approved face-match and liveness verification plus an active creator pass.</p><div class="row"><label>Room type<br><select id="room-type" class="field"><option value="live">Live Streaming</option><option value="night">Night Session (23:55–03:55 EAT)</option></select></label><button class="btn primary" id="start" disabled>Go Live</button></div><p id="creator-status" class="status">Checking requirements…</p></div>
+<div class="card"><div class="row"><h2>Live rooms</h2><button class="btn" id="reload-rooms">Refresh rooms</button></div><div id="rooms" class="rooms"><p class="muted">Loading live rooms…</p></div><p id="rooms-status" class="small"></p></div>
+<div class="card"><div class="row"><h2 id="stage-title">Broadcast / viewer stage</h2><button class="btn" id="end" disabled>End my broadcast</button></div><div id="stage" class="stage"><p class="muted">Join a room or start an approved broadcast. Your camera and microphone are not activated until you choose Go Live.</p></div><p id="media-status" class="status">Not connected to a live room.</p></div>
+<p class="small">Safety: keep broadcasts respectful. Pornography, harassment, threats and sharing private contact details are prohibited. Never broadcast another person without their consent.</p>
+</main>
+<script type="module">
+import { Room, RoomEvent, createLocalTracks } from "https://esm.sh/livekit-client@2.13.3";
+const API="https://pata-mpenzi-api.onrender.com";
+const $=id=>document.getElementById(id);
+let liveRoom=null,activeRoomId=null,activeRole=null,localTracks=[];
+async function api(path,body){
+ const response=await fetch(API+path,{method:body?"POST":"GET",credentials:"include",headers:body?{"Content-Type":"application/json"}:{},body:body?JSON.stringify(body):undefined});
+ let data={};try{data=await response.json()}catch{}
+ if(!response.ok)throw new Error(data.error||"Request failed ("+response.status+").");
+ return data;
+}
+function clearStage(){ $("stage").replaceChildren(); }
+function addVideo(track,muted=false){
+ const el=track.attach();el.autoplay=true;el.playsInline=true;el.muted=muted;
+ $("stage").append(el);return el;
+}
+async function disconnectRoom(){
+ if(liveRoom){try{await liveRoom.disconnect()}catch{}liveRoom=null}
+ for(const track of localTracks){try{track.stop();track.detach().forEach(el=>el.remove())}catch{}}
+ localTracks=[];activeRoomId=null;activeRole=null;$("end").disabled=true;
+}
+async function connectRoom(roomId){
+ await disconnectRoom();$("media-status").textContent="Authorizing secure media connection…";
+ const data=await api("/api/live/rooms/"+encodeURIComponent(roomId)+"/token",{});
+ liveRoom=new Room({adaptiveStream:true,dynacast:true});activeRoomId=roomId;activeRole=data.role;
+ liveRoom.on(RoomEvent.TrackSubscribed,(track)=>{addVideo(track,false);});
+ liveRoom.on(RoomEvent.Disconnected,()=>{$("media-status").textContent="Disconnected from live room.";});
+ await liveRoom.connect(data.url,data.token);
+ if(data.role==="creator"){
+  localTracks=await createLocalTracks({audio:true,video:{facingMode:"user"}});
+  for(const track of localTracks){await liveRoom.localParticipant.publishTrack(track);if(track.kind==="video")addVideo(track,true);}
+  $("end").disabled=false;$("media-status").textContent="You are LIVE. Camera and microphone are connected.";
+ }else{
+  $("media-status").textContent="Connected as a viewer. Waiting for the creator's video and audio…";
+ }
+ $("stage-title").textContent=data.role==="creator"?"Your live broadcast":"Watching live room";
+}
+async function refresh(){
+ try{
+  const me=await api("/api/auth/me");
+  $("account").textContent="Signed in as "+(me.member?.email||me.email||"member")+".";
+  const [p,r]=await Promise.all([api("/api/live/passes"),api("/api/live/rooms")]);
+  $("passes").textContent=p.passes.length?p.passes.map(x=>x.room_type+" "+x.pass_role+" pass until "+new Date(x.ends_at).toLocaleString()).join("\n"):"No active Live/Night passes found.";
+  $("creator-status").textContent=r.mediaConfigured?"Media provider configured. Creator verification and an active pass will be checked when you start.":"Live media provider credentials are not configured on the server yet.";
+  $("start").disabled=!r.mediaConfigured;
+  renderRooms(r.rooms||[]);
+  $("rooms-status").textContent=r.mediaConfigured?"Live media is configured.":"Room listings can load, but broadcast/join is disabled until the media provider is configured.";
+ }catch(e){$("account").textContent=e.message;$("creator-status").textContent=e.message;$("start").disabled=true;$("rooms").textContent="Sign in to view live rooms."}
+}
+function renderRooms(rooms){
+ const root=$("rooms");root.replaceChildren();
+ if(!rooms.length){const p=document.createElement("p");p.className="muted";p.textContent="No creators are live right now.";root.append(p);return}
+ for(const room of rooms){
+  const card=document.createElement("div");card.className="room";
+  const title=document.createElement("b");title.textContent=room.creator_name||"Creator";
+  const detail=document.createElement("p");detail.className="small";detail.textContent=(room.room_type==="night"?"Night Session":"Live Streaming")+" · Started "+new Date(room.created_at).toLocaleString();
+  const join=document.createElement("button");join.className="btn primary";join.textContent="Join live";
+  join.addEventListener("click",async()=>{join.disabled=true;try{await connectRoom(room.id)}catch(e){$("media-status").textContent=e.message}finally{join.disabled=false}});
+  card.append(title,detail,join);root.append(card);
+ }
+}
+$("start").addEventListener("click",async()=>{
+ const button=$("start");button.disabled=true;$("creator-status").textContent="Checking verification and creator pass…";
+ try{
+  const created=await api("/api/live/rooms",{roomType:$("room-type").value});
+  $("creator-status").textContent="Room created. Requesting camera and microphone permission…";
+  await connectRoom(created.room.id);await refresh();
+ }catch(e){$("creator-status").textContent=e.message}finally{button.disabled=false}
+});
+$("end").addEventListener("click",async()=>{
+ $("end").disabled=true;
+ try{const id=activeRoomId;if(!id||activeRole!=="creator")throw new Error("No creator broadcast is active.");await api("/api/live/rooms/"+encodeURIComponent(id)+"/end",{});await disconnectRoom();$("media-status").textContent="Your broadcast has ended.";await refresh()}
+ catch(e){$("media-status").textContent=e.message;$("end").disabled=false}
+});
+$("refresh").addEventListener("click",refresh);$("reload-rooms").addEventListener("click",refresh);
+window.addEventListener("beforeunload",()=>{if(liveRoom)liveRoom.disconnect()});
+refresh();
+</script></body></html>
