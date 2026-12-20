@@ -349,6 +349,12 @@ async function requireAdmin(req,res,next) {
     req.adminRole=role.rows[0].role; next();
   } catch { return res.status(500).json({error:"Could not verify administrator access."}); }
 }
+function requireAdminRoles(...roles){
+ return (req,res,next)=>{
+  if(req.adminRole==="owner"||roles.includes(req.adminRole))return next();
+  return res.status(403).json({error:"Your administrator role does not have permission for this section."});
+ };
+}
 const PLAN_RULES={
   africa_6h:{price:359,hours:6,messages:15,voice:7,video:5},
   africa_24h:{price:679,hours:24,messages:25,voice:10,video:5},
@@ -468,34 +474,34 @@ app.get("/api/admin/overview",requireAuth,requireAdmin,async(req,res)=>{
   res.json({role:req.adminRole,members:members.rows[0].count,openReports:reports.rows[0].count,pendingVerifications:verifications.rows[0].count,pendingPayments:payments.rows[0].count,activeSubscriptions:subs.rows[0].count});
  }catch(e){res.status(500).json({error:"Could not load admin overview."})}
 });
-app.get("/api/admin/reports",requireAuth,requireAdmin,async(req,res)=>{
+app.get("/api/admin/reports",requireAuth,requireAdmin,requireAdminRoles("safety"),async(req,res)=>{
  const r=await pool.query("SELECT id,reporter_id,reported_id,reason,details,status,created_at FROM member_reports ORDER BY created_at DESC LIMIT 200");res.json({reports:r.rows});
 });
-app.get("/api/admin/verifications",requireAuth,requireAdmin,async(req,res)=>{
+app.get("/api/admin/verifications",requireAuth,requireAdmin,requireAdminRoles("safety"),async(req,res)=>{
  try{
   const r=await pool.query("SELECT v.id,v.member_id,v.status,v.face_match_passed,v.liveness_passed,v.selfie_storage_key,v.reviewer_note,v.created_at,m.email FROM verification_requests v JOIN members m ON m.id=v.member_id ORDER BY v.created_at DESC LIMIT 200");
   res.json({verifications:r.rows});
  }catch(e){res.status(500).json({error:"Could not load verification queue."})}
 });
-app.get("/api/admin/payments",requireAuth,requireAdmin,async(req,res)=>{
+app.get("/api/admin/payments",requireAuth,requireAdmin,requireAdminRoles("finance"),async(req,res)=>{
  try{
   const r=await pool.query("SELECT t.id,t.member_id,m.email,t.kind,t.amount_kes,t.status,t.provider,t.provider_reference,t.description,t.created_at,t.confirmed_at FROM wallet_transactions t JOIN members m ON m.id=t.member_id ORDER BY t.created_at DESC LIMIT 200");
   res.json({payments:r.rows});
  }catch(e){res.status(500).json({error:"Could not load payment records."})}
 });
-app.get("/api/admin/subscriptions",requireAuth,requireAdmin,async(req,res)=>{
+app.get("/api/admin/subscriptions",requireAuth,requireAdmin,requireAdminRoles("finance"),async(req,res)=>{
  try{
   const r=await pool.query("SELECT s.id,s.member_id,m.email,s.plan_key,s.status,s.starts_at,s.ends_at,s.message_limit,s.messages_used,s.voice_minutes,s.video_minutes,s.payment_transaction_id FROM subscriptions s JOIN members m ON m.id=s.member_id ORDER BY s.created_at DESC LIMIT 200");
   res.json({subscriptions:r.rows});
  }catch(e){res.status(500).json({error:"Could not load subscription records."})}
 });
-app.get("/api/admin/members",requireAuth,requireAdmin,async(req,res)=>{
+app.get("/api/admin/members",requireAuth,requireAdmin,requireAdminRoles("support"),async(req,res)=>{
  try{
   const r=await pool.query("SELECT m.id,m.email,m.status,m.created_at,m.last_login_at,p.display_name,p.age,p.city FROM members m LEFT JOIN member_profiles p ON p.member_id=m.id ORDER BY m.created_at DESC LIMIT 200");
   res.json({members:r.rows});
  }catch(e){res.status(500).json({error:"Could not load member records."})}
 });
-app.get("/api/admin/audit",requireAuth,requireAdmin,async(req,res)=>{
+app.get("/api/admin/audit",requireAuth,requireAdmin,requireAdminRoles(),async(req,res)=>{
  const r=await pool.query("SELECT id,actor_id,action,target_id,details,created_at FROM audit_events ORDER BY created_at DESC LIMIT 200");res.json({events:r.rows});
 });
 app.post("/api/admin/verification/:id/review",requireAuth,requireAdmin,async(req,res)=>{
