@@ -11,7 +11,9 @@ create index if not exists member_photos_member_order_idx on public.member_photo
 alter table public.member_photos enable row level security;
 drop policy if exists "Signed-in adults can view profile photos" on public.member_photos;
 create policy "Signed-in adults can view profile photos" on public.member_photos
- for select to authenticated using (true);
+ for select to authenticated using (
+  exists(select 1 from public.member_profiles viewer where viewer.member_id=auth.uid() and viewer.age>=18)
+ );
 drop policy if exists "Members add own profile photos" on public.member_photos;
 create policy "Members add own profile photos" on public.member_photos
  for insert to authenticated with check (auth.uid()=member_id and storage_path like auth.uid()::text || '/%');
@@ -20,12 +22,18 @@ create policy "Members delete own profile photos" on public.member_photos
  for delete to authenticated using (auth.uid()=member_id);
 
 insert into storage.buckets(id,name,public,file_size_limit,allowed_mime_types)
-values('member-photos','member-photos',true,8388608,array['image/jpeg','image/png','image/webp'])
-on conflict(id) do update set public=true,file_size_limit=8388608,allowed_mime_types=array['image/jpeg','image/png','image/webp'];
+values('member-photos','member-photos',false,8388608,array['image/jpeg','image/png','image/webp'])
+on conflict(id) do update set public=false,file_size_limit=8388608,allowed_mime_types=array['image/jpeg','image/png','image/webp'];
 
 drop policy if exists "Profile photos are publicly viewable" on storage.objects;
-create policy "Profile photos are publicly viewable" on storage.objects
- for select using (bucket_id='member-photos');
+create policy "Verified adult members can view profile photos" on storage.objects
+ for select to authenticated using (
+  bucket_id='member-photos' and exists(
+   select 1 from public.member_photos p
+   join public.member_profiles viewer on viewer.member_id=auth.uid() and viewer.age>=18
+   where p.storage_path=name
+  )
+ );
 drop policy if exists "Members upload their own profile photos" on storage.objects;
 create policy "Members upload their own profile photos" on storage.objects
  for insert to authenticated with check (bucket_id='member-photos' and (storage.foldername(name))[1]=auth.uid()::text);
@@ -37,6 +45,7 @@ create policy "Members delete their own profile photos" on storage.objects
 create or replace function public.enforce_member_photo_limit()
 returns trigger language plpgsql set search_path=public as $$
 begin
+ perform pg_advisory_xact_lock(hashtextextended(new.member_id::text,0));
  if (select count(*) from public.member_photos where member_id=new.member_id)>=12 then
   raise exception 'A profile can contain at most 12 photos.';
  end if;
