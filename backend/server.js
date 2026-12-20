@@ -61,6 +61,15 @@ await pool.query(`
     CHECK(from_member <> to_member)
   );
   CREATE INDEX IF NOT EXISTS member_likes_to_idx ON member_likes(to_member);
+  CREATE TABLE IF NOT EXISTS messages (
+    id BIGSERIAL PRIMARY KEY,
+    sender_id UUID NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+    recipient_id UUID NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+    body VARCHAR(105) NOT NULL CHECK (char_length(body) BETWEEN 1 AND 105),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CHECK(sender_id <> recipient_id)
+  );
+  CREATE INDEX IF NOT EXISTS messages_pair_idx ON messages(sender_id,recipient_id,created_at DESC);
 `);
 function issueSession(res, member) {
   const token = jwt.sign({ sub: member.id, email: member.email }, JWT_SECRET, { expiresIn: "7d", issuer: "pata-mpenzi-api", audience: "pata-mpenzi-app" });
@@ -160,6 +169,35 @@ app.post("/api/likes", requireAuth, async (req,res) => {
     const mutual=await pool.query("SELECT EXISTS(SELECT 1 FROM member_likes WHERE from_member=$1 AND to_member=$2) AS matched",[target,req.member.id]);
     res.json({liked:true,matched:mutual.rows[0].matched,message:mutual.rows[0].matched?"It's a match! You both liked each other.":"Like saved."});
   } catch(e) { console.error("like failed",e.message); res.status(500).json({error:"Could not save that like."}); }
+});
+function isMutualMatchSql(){
+ return "EXISTS(SELECT 1 FROM member_likes a JOIN member_likes b ON b.from_member=a.to_member AND b.to_member=a.from_member WHERE a.from_member=$1 AND a.to_member=$2)";
+}
+app.get("/api/messages/:memberId", requireAuth, async (req,res) => {
+ const other=String(req.params.memberId||"");
+ try{
+  const allowed=await pool.query("SELECT EXISTS(SELECT 1 FROM member_likes a JOIN member_likes b ON b.from_member=a.to_member AND b.to_member=a.from_member WHERE a.from_member=$1 AND a.to_member=$2) AS ok",[req.member.id,other]);
+  if(!allowed.rows[0]?.ok) return res.status(403).json({error:"Messaging is available only after a mutual match."});
+  const result=await pool.query(`
+   SELECT id,sender_id,recipient_id,body,created_at FROM messages
+   WHERE (sender_id=$1 AND recipient_id=$2) OR (sender_id=$2 AND recipient_id=$1)
+   ORDER BY created_at ASC LIMIT 200
+  `,[req.member.id,other]);
+  res.json({messages:result.rows});
+ }catch(e){console.error("messages read failed",e.message);res.status(500).json({error:"Could not load this conversation."})}
+});
+app.post("/api/messages", requireAuth, async (req,res) => {
+ const recipient=String(req.body?.recipientId||"");
+ const body=String(req.body?.body||"").trim();
+ if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(recipient)||recipient===req.member.id)
+  return res.status(400).json({error:"Choose a valid match."});
+ if(!body||body.length>105) return res.status(400).json({error:"Messages must contain 1–105 characters."});
+ try{
+  const allowed=await pool.query("SELECT EXISTS(SELECT 1 FROM member_likes a JOIN member_likes b ON b.from_member=a.to_member AND b.to_member=a.from_member WHERE a.from_member=$1 AND a.to_member=$2) AS ok",[req.member.id,recipient]);
+  if(!allowed.rows[0]?.ok) return res.status(403).json({error:"You can message only a mutual match."});
+  const result=await pool.query("INSERT INTO messages(sender_id,recipient_id,body) VALUES($1,$2,$3) RETURNING id,sender_id,recipient_id,body,created_at",[req.member.id,recipient,body]);
+  res.status(201).json({message:result.rows[0]});
+ }catch(e){console.error("message send failed",e.message);res.status(500).json({error:"Could not send this message."})}
 });
 app.get("/api/matches", requireAuth, async (req,res) => {
   try {
