@@ -43,9 +43,30 @@ This repository is the single application line for Pata Mpenzi Legit. Do not cre
 - Android APK is releasable only after CI build succeeds and install/smoke tests pass on Android.
 - External providers (payments, identity/liveness, RTC/live video, push) must be connected and sandbox-tested before claiming those features work.
 
-## Current verified baseline (2026-12-20)
-- Independent Build 1.0 source is available in the recovered Library archive.
-- Local Node test suite: 24 passed, 0 failed.
-- This is a development baseline, not a launch-ready application.
-- Real payments, identity/liveness, voice/video, live streaming, Night Session commerce, wallet/gifts/withdrawals, push and full admin dashboard are not implemented or verified.
-- No Android APK has been built or installed yet.
+## Current implementation status (2026-12-20)
+The repository remains the single application line. Recent code commits added:
+- Server-enforced subscription purchase cooldown, verified-payment activation, expiry and queued renewals; atomic paid-message consumption and 105-character cap.
+- Session revocation, password change, account export and privacy-preserving account closure. Closed accounts retain financial, message, verification and safety evidence while public profile and social graph data are removed.
+- In-app sign-in/security notifications and owner-only staff role assignment/revocation with audit records.
+- Authenticator-based TOTP enrollment and verification for owner/staff. Admin API access is blocked until 2FA is enabled; enabling it revokes previous sessions; subsequent admin sign-ins require a six-digit code.
+- Safety reminder UI backed by the 7-hour initial / 24-hour acknowledged schedule.
+- Wallet-funded gift transfer endpoint with idempotency, atomic debit, creator balance and creator earnings ledger. Gifts require a live session record and Night-only gifts are restricted to Night rooms.
+- Member photo gallery upload/removal (8–12 photos), private Supabase storage, expiring signed image URLs and Discovery filtering to profiles with at least 8 photos.
+- Expanded CI assertions for these routes and migrations.
+
+Verification:
+- Frontend and admin inline JavaScript syntax checks passed.
+- Backend module syntax check passed.
+- GitHub Actions validation run #63 passed after the account, safety, staff and 2FA implementation. Run #64 is queued for the latest CI assertions.
+- This is still a development build; code commits do not mean the latest code is deployed or runtime-tested against production PostgreSQL.
+
+Still blocked or not production-verified:
+- Supabase project URL/anon key and execution of `supabase/schema.sql` plus `supabase/member-photos.sql`; private photo storage cannot work until the migration and storage policies are applied.
+- Payment provider checkout and credentials (M-Pesa Daraja or IntaSend); the Till number alone cannot confirm payment. Bank/card adapters are not connected.
+- Trusted face-match/liveness provider and private verification storage.
+- Real-time voice/video and live streaming provider, room-token issuance, timed room enforcement and Night Session commerce.
+- Wallet deposits, withdrawals/payout settlement and provider reconciliation beyond the verified subscription webhook.
+- Full admin operations for moderation sanctions, live-room operations and payout review; push/email alerts; backups/monitoring.
+- PostgreSQL integration tests, migration execution against a real database, Android APK build/install and end-to-end device testing.
+
+No production deployment or public launch has been performed for these latest changes. Do not claim launch readiness until external connections and the release gates above pass.
