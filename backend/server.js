@@ -479,9 +479,10 @@ app.post("/api/admin/2fa/verify",requireAuth,authLimiter,async(req,res)=>{
   const row=await pool.query("SELECT admin_totp_secret_enc FROM members WHERE id=$1",[req.member.id]);
   if(!row.rows[0]?.admin_totp_secret_enc)return res.status(409).json({error:"Start 2FA setup first."});
   if(!verifyTotp(decryptTotpSecret(row.rows[0].admin_totp_secret_enc),req.body?.code))return res.status(400).json({error:"Authenticator code is incorrect or expired."});
-  await pool.query("UPDATE members SET admin_totp_enabled=TRUE WHERE id=$1",[req.member.id]);
-  await audit(req.member.id,"admin.2fa.enabled",req.member.id,{});
-  res.json({enabled:true,message:"Administrator two-factor authentication is enabled. Future admin sign-ins require an authenticator code."});
+  await pool.query("UPDATE members SET admin_totp_enabled=TRUE,token_version=token_version+1 WHERE id=$1",[req.member.id]);
+  await audit(req.member.id,"admin.2fa.enabled",req.member.id,{allPreviousSessionsRevoked:true});
+  res.clearCookie("pata_session",{...cookieOptions,maxAge:undefined});
+  res.json({enabled:true,message:"Administrator two-factor authentication is enabled. All previous sessions were revoked; sign in again with your authenticator code."});
  }catch(e){console.error("admin 2fa verify failed",e.message);res.status(500).json({error:"Could not verify administrator 2FA."})}
 });
 async function requireAdmin(req,res,next) {
