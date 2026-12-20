@@ -7,6 +7,7 @@ import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import pg from "pg";
 import crypto from "node:crypto";
+import { base32Encode, verifyTotp } from "./security.js";
 
 const app = express();
 const { Pool } = pg;
@@ -204,26 +205,6 @@ await pool.query(`
     ('leopard','Leopard',600,400,FALSE),('gun','Gun',400,200,FALSE),('flower','Flower',200,90,FALSE)
     ON CONFLICT(gift_key) DO NOTHING;
 `);
-function base32Encode(buffer){
- const alphabet="ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";let bits=0,value=0,out="";
- for(const byte of buffer){value=(value<<8)|byte;bits+=8;while(bits>=5){out+=alphabet[(value>>>(bits-5))&31];bits-=5}}
- if(bits)out+=alphabet[(value<<(5-bits))&31];return out;
-}
-function base32Decode(input){
- const alphabet="ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";let bits=0,value=0;const out=[];
- for(const ch of input.replace(/=+$/,"").toUpperCase()){const n=alphabet.indexOf(ch);if(n<0)throw new Error("Invalid authenticator secret.");value=(value<<5)|n;bits+=5;if(bits>=8){out.push((value>>>(bits-8))&255);bits-=8}}
- return Buffer.from(out);
-}
-function totpCode(secret,at=Date.now()){
- const counter=BigInt(Math.floor(at/30000)),msg=Buffer.alloc(8);msg.writeBigUInt64BE(counter);
- const digest=crypto.createHmac("sha1",base32Decode(secret)).update(msg).digest(),offset=digest[digest.length-1]&15;
- const binary=((digest[offset]&127)<<24)|((digest[offset+1]&255)<<16)|((digest[offset+2]&255)<<8)|(digest[offset+3]&255);
- return String(binary%1000000).padStart(6,"0");
-}
-function verifyTotp(secret,code){
- if(!/^\d{6}$/.test(String(code||"")))return false;
- const supplied=Buffer.from(String(code));for(const shift of [-30000,0,30000]){const expected=Buffer.from(totpCode(secret,Date.now()+shift));if(crypto.timingSafeEqual(supplied,expected))return true}return false;
-}
 function totpEncryptionKey(){return crypto.createHash("sha256").update(JWT_SECRET+"|pata-admin-totp-v1").digest()}
 function encryptTotpSecret(secret){
  const iv=crypto.randomBytes(12),cipher=crypto.createCipheriv("aes-256-gcm",totpEncryptionKey(),iv),encrypted=Buffer.concat([cipher.update(secret,"utf8"),cipher.final()]);
@@ -298,6 +279,7 @@ app.post("/api/auth/change-password", requireAuth, authLimiter, async (req,res) 
     const hash=await bcrypt.hash(newPassword,12);
     const updated=await pool.query("UPDATE members SET password_hash=$1,token_version=token_version+1 WHERE id=$2 RETURNING id,email,created_at,token_version",[hash,req.member.id]);
     await audit(req.member.id,"account.password.changed",req.member.id,{otherSessionsRevoked:true});
+    await pool.query("INSERT INTO security_notifications(member_id,event_type,details) VALUES($1,'account.password.changed',$2)",[req.member.id,JSON.stringify({otherSessionsRevoked:true})]);
     issueSession(res,updated.rows[0]);
     res.json({changed:true,otherSessionsRevoked:true,message:"Password changed. Other signed-in sessions have been revoked."});
   }catch(e){console.error("password change failed",e.message);res.status(500).json({error:"Could not change password right now."});}
@@ -306,6 +288,7 @@ app.post("/api/auth/revoke-sessions", requireAuth, authLimiter, async (req,res) 
   try{
     await pool.query("UPDATE members SET token_version=token_version+1 WHERE id=$1",[req.member.id]);
     await audit(req.member.id,"account.sessions.revoked",req.member.id,{});
+    await pool.query("INSERT INTO security_notifications(member_id,event_type,details) VALUES($1,'account.sessions.revoked',$2)",[req.member.id,JSON.stringify({allSessions:true})]);
     res.clearCookie("pata_session",{...cookieOptions,maxAge:undefined});
     res.json({revoked:true,message:"All sessions have been revoked. Sign in again on this device."});
   }catch(e){res.status(500).json({error:"Could not revoke sessions."});}
@@ -438,7 +421,9 @@ app.post("/api/reports", requireAuth, async (req,res) => {
  try{
   const exists=await pool.query("SELECT 1 FROM members WHERE id=$1 AND status='active'",[target]);
   if(!exists.rowCount)return res.status(404).json({error:"This member is no longer available."});
-  await pool.query("INSERT INTO member_reports(reporter_id,reported_id,reason,details) VALUES($1,$2,$3,$4)",[req.member.id,target,reason,details]);
+  const saved=await pool.query("INSERT INTO member_reports(reporter_id,reported_id,reason,details) VALUES($1,$2,$3,$4) RETURNING id",[req.member.id,target,reason,details]);
+  await pool.query("INSERT INTO security_notifications(member_id,event_type,details) VALUES($1,'safety.report.received',$2)",[target,JSON.stringify({reportId:saved.rows[0].id})]);
+  await audit(req.member.id,"safety.report.submitted",String(saved.rows[0].id),{reportedMemberId:target,reason});
   res.status(201).json({reported:true,message:"Report submitted for safety review."});
  }catch(e){console.error("report failed",e.message);res.status(500).json({error:"Could not submit this report."})}
 });
