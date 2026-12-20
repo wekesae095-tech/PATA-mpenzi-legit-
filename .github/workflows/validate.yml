@@ -29,6 +29,14 @@ jobs:
           test -s _headers
           test -s _redirects
           test -s wrangler.toml
+          test -s supabase/member-photos.sql
           grep -q 'member_likes' supabase/schema.sql
           grep -q 'member_reports' supabase/schema.sql
           grep -q 'varchar(105)' supabase/schema.sql
+          grep -q 'member_photos' supabase/member-photos.sql
+          grep -q 'create policy "Verified adult members can view profile photos"' supabase/member-photos.sql
+          grep -q 'api/gifts/send' backend/server.js
+          grep -q 'api/account/export' backend/server.js
+          grep -q 'api/account/close' backend/server.js
+          grep -q 'api/safety/reminder' backend/server.js
+          grep -q 'with at least 8 photos' index.html
