@@ -177,6 +177,22 @@ await pool.query(`
     price_kes INTEGER NOT NULL CHECK(price_kes>0), creator_share_kes INTEGER NOT NULL CHECK(creator_share_kes>=0),
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), CHECK(sender_id<>creator_id)
   );
+  ALTER TABLE wallet_transactions DROP CONSTRAINT IF EXISTS wallet_transactions_kind_check;
+  ALTER TABLE wallet_transactions ADD CONSTRAINT wallet_transactions_kind_check CHECK(kind IN ('deposit','gift','withdrawal','subscription','adjustment','live_pass'));
+  CREATE TABLE IF NOT EXISTS live_pass_orders (
+    id BIGSERIAL PRIMARY KEY, member_id UUID NOT NULL REFERENCES members(id), room_type TEXT NOT NULL CHECK(room_type IN ('live','night')),
+    pass_role TEXT NOT NULL CHECK(pass_role IN ('creator','viewer')), package_key TEXT NOT NULL,
+    duration_seconds INTEGER NOT NULL CHECK(duration_seconds>0), amount_kes INTEGER NOT NULL CHECK(amount_kes>0),
+    transaction_id BIGINT NOT NULL UNIQUE REFERENCES wallet_transactions(id), status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','active','expired','failed')),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  );
+  CREATE TABLE IF NOT EXISTS member_live_passes (
+    id BIGSERIAL PRIMARY KEY, member_id UUID NOT NULL REFERENCES members(id), room_type TEXT NOT NULL CHECK(room_type IN ('live','night')),
+    pass_role TEXT NOT NULL CHECK(pass_role IN ('creator','viewer')), starts_at TIMESTAMPTZ NOT NULL, ends_at TIMESTAMPTZ NOT NULL,
+    transaction_id BIGINT NOT NULL UNIQUE REFERENCES wallet_transactions(id), created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CHECK(ends_at>starts_at)
+  );
+  CREATE INDEX IF NOT EXISTS member_live_passes_member_idx ON member_live_passes(member_id,ends_at DESC);
   CREATE INDEX IF NOT EXISTS gift_events_creator_idx ON gift_events(creator_id,created_at DESC);
   CREATE TABLE IF NOT EXISTS creator_ledger (
     id BIGSERIAL PRIMARY KEY, member_id UUID NOT NULL REFERENCES members(id), gift_event_id UUID NOT NULL REFERENCES gift_events(id),
@@ -297,19 +313,23 @@ app.post("/api/auth/revoke-sessions", requireAuth, authLimiter, async (req,res) 
 app.get("/api/account/export",requireAuth,async(req,res)=>{
  try{
   const id=req.member.id;
-  const [profile,messages,likes,blocks,reports,transactions,subscriptions,calls,verification,wallet]=await Promise.all([
+  const [profile,messages,likes,blocks,reportsSubmitted,reportsReceived,transactions,subscriptions,calls,verification,wallet,creatorEarnings,livePasses,alerts]=await Promise.all([
    pool.query("SELECT display_name,age,city,about,updated_at FROM member_profiles WHERE member_id=$1",[id]),
    pool.query("SELECT sender_id,recipient_id,body,created_at FROM messages WHERE sender_id=$1 OR recipient_id=$1 ORDER BY created_at",[id]),
    pool.query("SELECT from_member,to_member,created_at FROM member_likes WHERE from_member=$1 OR to_member=$1",[id]),
    pool.query("SELECT blocker_id,blocked_id,created_at FROM member_blocks WHERE blocker_id=$1 OR blocked_id=$1",[id]),
-   pool.query("SELECT id,reported_id,reason,details,status,created_at FROM member_reports WHERE reporter_id=$1",[id]),
+   pool.query("SELECT id,reported_id,reason,details,status,created_at FROM member_reports WHERE reporter_id=$1 ORDER BY created_at",[id]),
+   pool.query("SELECT id,reporter_id,reason,details,status,created_at FROM member_reports WHERE reported_id=$1 ORDER BY created_at",[id]),
    pool.query("SELECT id,kind,amount_kes,status,provider,provider_reference,description,created_at,confirmed_at FROM wallet_transactions WHERE member_id=$1 ORDER BY created_at",[id]),
    pool.query("SELECT plan_key,status,starts_at,ends_at,message_limit,messages_used,voice_minutes,video_minutes,created_at FROM subscriptions WHERE member_id=$1 ORDER BY created_at",[id]),
-   pool.query("SELECT id,recipient_id,mode,status,requested_at,started_at,ended_at FROM call_sessions WHERE caller_id=$1",[id]),
+   pool.query("SELECT id,caller_id,recipient_id,mode,status,requested_at,started_at,ended_at FROM call_sessions WHERE caller_id=$1 OR recipient_id=$1 ORDER BY requested_at",[id]),
    pool.query("SELECT status,face_match_passed,liveness_passed,reviewer_note,created_at,reviewed_at FROM verification_requests WHERE member_id=$1 ORDER BY created_at",[id]),
-   pool.query("SELECT balance_kes,updated_at FROM wallet_accounts WHERE member_id=$1",[id])
+   pool.query("SELECT balance_kes,updated_at FROM wallet_accounts WHERE member_id=$1",[id]),
+   pool.query("SELECT id,amount_kes,created_at,gift_event_id FROM creator_ledger WHERE member_id=$1 ORDER BY created_at",[id]),
+   pool.query("SELECT room_type,pass_role,status,starts_at,ends_at,created_at FROM member_live_passes WHERE member_id=$1 ORDER BY created_at",[id]),
+   pool.query("SELECT event_type,details,created_at,read_at FROM security_notifications WHERE member_id=$1 ORDER BY created_at",[id])
   ]);
-  const payload={exportedAt:new Date().toISOString(),account:{id,email:req.member.email,createdAt:req.member.created_at},profile:profile.rows[0]||null,messages:messages.rows,likes:likes.rows,blocks:blocks.rows,reportsSubmitted:reports.rows,transactions:transactions.rows,subscriptions:subscriptions.rows,calls:calls.rows,verification:verification.rows,wallet:wallet.rows[0]||{balance_kes:0}};
+  const payload={exportedAt:new Date().toISOString(),account:{id,email:req.member.email,createdAt:req.member.created_at},profile:profile.rows[0]||null,messages:messages.rows,likes:likes.rows,blocks:blocks.rows,reportsSubmitted:reportsSubmitted.rows,reportsReceived:reportsReceived.rows,transactions:transactions.rows,subscriptions:subscriptions.rows,calls:calls.rows,verification:verification.rows,wallet:wallet.rows[0]||{balance_kes:0},creatorEarnings:creatorEarnings.rows,livePasses:livePasses.rows,securityAlerts:alerts.rows};
   res.setHeader("Content-Disposition",'attachment; filename="pata-mpenzi-account-export.json"');res.json(payload);
  }catch(e){console.error("account export failed",e.message);res.status(500).json({error:"Could not export account data."})}
 });
@@ -563,6 +583,42 @@ app.post("/api/subscriptions/intent",requireAuth,async(req,res)=>{
   }catch(e){await client.query("ROLLBACK").catch(()=>{});console.error("subscription intent failed",e.message);res.status(500).json({error:"Could not start subscription purchase."})}
   finally{client.release()}
 });
+const LIVE_PASS_RULES={
+ live_creator_50m:{room:"live",role:"creator",seconds:3000,price:169},live_creator_90m:{room:"live",role:"creator",seconds:5400,price:349},
+ live_creator_2h:{room:"live",role:"creator",seconds:7200,price:579},live_creator_3h:{room:"live",role:"creator",seconds:10800,price:739},
+ live_creator_5h:{room:"live",role:"creator",seconds:18000,price:969},live_creator_12h:{room:"live",role:"creator",seconds:43200,price:1519},
+ live_creator_24h:{room:"live",role:"creator",seconds:86400,price:3129},live_viewer_45m:{room:"live",role:"viewer",seconds:2700,price:149},
+ live_viewer_1h:{room:"live",role:"viewer",seconds:3600,price:337},live_viewer_115m:{room:"live",role:"viewer",seconds:6900,price:549},
+ live_viewer_3h:{room:"live",role:"viewer",seconds:10800,price:719},live_viewer_24h:{room:"live",role:"viewer",seconds:86400,price:3029},
+ night_creator_1h:{room:"night",role:"creator",seconds:3600,price:200},night_creator_2h:{room:"night",role:"creator",seconds:7200,price:450},
+ night_creator_full:{room:"night",role:"creator",seconds:14400,price:800},night_viewer_50m:{room:"night",role:"viewer",seconds:3000,price:150},
+ night_viewer_3h:{room:"night",role:"viewer",seconds:10800,price:400},night_viewer_full:{room:"night",role:"viewer",seconds:14400,price:700}
+};
+app.post("/api/live/passes/intent",requireAuth,async(req,res)=>{
+ const key=String(req.body?.packageKey||""),region=String(req.body?.region||"africa").toLowerCase(),rule=LIVE_PASS_RULES[key];
+ if(!rule||!["africa","international"].includes(region))return res.status(400).json({error:"Choose a valid Live or Night Session pass and region."});
+ if(rule.room==="night"&&(key.endsWith("_full")||key.startsWith("night_"))){
+   const local=new Date(new Date().toLocaleString("en-US",{timeZone:"Africa/Nairobi"}));
+   if(local.getHours()<23&&local.getHours()>=4)return res.status(400).json({error:"Night Session purchases are available only for the 23:55–03:55 session window."});
+ }
+ const price=rule.price+(region==="international"?150:0),client=await pool.connect();
+ try{
+  await client.query("BEGIN");
+  await client.query("SELECT id FROM members WHERE id=$1 FOR UPDATE",[req.member.id]);
+  const recent=await client.query("SELECT id FROM wallet_transactions WHERE member_id=$1 AND kind='live_pass' AND created_at>NOW()-INTERVAL '20 minutes' ORDER BY created_at DESC LIMIT 1",[req.member.id]);
+  if(recent.rowCount){await client.query("ROLLBACK");return res.status(429).json({error:"Please wait 20 minutes between Live/Night pass purchase attempts."});}
+  const tx=await client.query("INSERT INTO wallet_transactions(member_id,kind,amount_kes,status,description,metadata) VALUES($1,'live_pass',$2,'pending',$3,$4) RETURNING id,amount_kes,status,created_at",[req.member.id,price,"Live pass: "+key,JSON.stringify({packageKey:key,region})]);
+  await client.query("INSERT INTO live_pass_orders(member_id,room_type,pass_role,package_key,duration_seconds,amount_kes,transaction_id) VALUES($1,$2,$3,$4,$5,$6,$7)",[req.member.id,rule.room,rule.role,key,rule.seconds,price,tx.rows[0].id]);
+  await audit(req.member.id,"live.pass.intent.created",String(tx.rows[0].id),{packageKey:key,region,amountKes:price});
+  await client.query("COMMIT");
+  res.status(201).json({transaction:tx.rows[0],package:{packageKey:key,roomType:rule.room,role:rule.role,durationSeconds:rule.seconds,priceKes:price},message:"Pass payment intent created. Access remains locked until verified provider confirmation."});
+ }catch(e){await client.query("ROLLBACK").catch(()=>{});console.error("live pass intent failed",e.message);res.status(500).json({error:"Could not create Live/Night pass payment intent."})}
+ finally{client.release()}
+});
+app.get("/api/live/passes",requireAuth,async(req,res)=>{
+ try{const r=await pool.query("SELECT room_type,pass_role,starts_at,ends_at FROM member_live_passes WHERE member_id=$1 AND ends_at>NOW() ORDER BY ends_at",[req.member.id]);res.json({passes:r.rows})}
+ catch(e){res.status(500).json({error:"Could not load Live/Night passes."})}
+});
 app.get("/api/verification",requireAuth,async(req,res)=>{
  try{const r=await pool.query("SELECT id,status,face_match_passed,liveness_passed,created_at,reviewed_at FROM verification_requests WHERE member_id=$1 ORDER BY created_at DESC LIMIT 1",[req.member.id]);res.json({verification:r.rows[0]||null,verified:!!(r.rows[0]?.status==="approved"&&r.rows[0]?.face_match_passed&&r.rows[0]?.liveness_passed)})}
  catch(e){res.status(500).json({error:"Could not load verification status."})}
@@ -758,8 +814,19 @@ app.post("/api/payments/provider-confirmation",async(req,res)=>{
    if(!sameReference||!sameAmount||tx.rows[0].kind!=="subscription"){await client.query("ROLLBACK");return res.status(409).json({error:"This transaction was already confirmed with different payment details."});}
    await client.query("COMMIT");return res.json({confirmed:true,duplicate:true});
   }
-  if(tx.rows[0].status!=="pending"||tx.rows[0].kind!=="subscription"){await client.query("ROLLBACK");return res.status(409).json({error:"Only a pending subscription payment can activate a subscription."})}
+  if(tx.rows[0].status!=="pending"||!["subscription","live_pass"].includes(tx.rows[0].kind)){await client.query("ROLLBACK");return res.status(409).json({error:"Only a pending subscription or Live/Night pass can be activated."})}
   if(paidAmount!==Number(tx.rows[0].amount_kes)){await client.query("ROLLBACK");return res.status(409).json({error:"Confirmed amount does not match the payment intent."})}
+  if(tx.rows[0].kind==="live_pass"){
+   const order=await client.query("SELECT * FROM live_pass_orders WHERE transaction_id=$1 AND status='pending' FOR UPDATE",[transactionId]);
+   if(!order.rowCount){await client.query("ROLLBACK");return res.status(409).json({error:"No pending Live/Night pass is attached to this payment."})}
+   await client.query("UPDATE wallet_transactions SET status='confirmed',provider=$1,provider_reference=$2,confirmed_at=NOW() WHERE id=$3",[String(req.body.provider||"provider").slice(0,80),reference,transactionId]);
+   const pass=order.rows[0];
+   const activated=await client.query("INSERT INTO member_live_passes(member_id,room_type,pass_role,starts_at,ends_at,transaction_id) VALUES($1,$2,$3,NOW(),NOW()+($4::int*INTERVAL '1 second'),$5) RETURNING id,room_type,pass_role,starts_at,ends_at",[pass.member_id,pass.room_type,pass.pass_role,pass.duration_seconds,transactionId]);
+   await client.query("UPDATE live_pass_orders SET status='active' WHERE id=$1",[pass.id]);
+   await client.query("INSERT INTO security_notifications(member_id,event_type,details) VALUES($1,'payment.live_pass.confirmed',$2)",[pass.member_id,JSON.stringify({roomType:pass.room_type,role:pass.pass_role,packageKey:pass.package_key})]);
+   await client.query("INSERT INTO audit_events(actor_id,action,target_id,details) VALUES(NULL,'live.pass.confirmed',$1,$2)",[String(transactionId),JSON.stringify({providerReference:reference,amountKes:paidAmount})]);
+   await client.query("COMMIT");return res.json({confirmed:true,livePass:activated.rows[0]});
+  }
   const pendingSub=await client.query("SELECT id,member_id,plan_key FROM subscriptions WHERE payment_transaction_id=$1 AND status='pending' FOR UPDATE",[transactionId]);
   if(!pendingSub.rowCount){await client.query("ROLLBACK");return res.status(409).json({error:"No pending subscription is attached to this payment."})}
   await client.query("SELECT id FROM members WHERE id=$1 FOR UPDATE",[pendingSub.rows[0].member_id]);
