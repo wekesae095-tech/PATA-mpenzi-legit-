@@ -19,6 +19,10 @@ jobs:
         run: |
           node -e "JSON.parse(require('fs').readFileSync('manifest.webmanifest','utf8'))"
           node -e "JSON.parse(require('fs').readFileSync('backend/package.json','utf8'))"
+          node -e "JSON.parse(require('fs').readFileSync('package.json','utf8'))"
+          node -e "JSON.parse(require('fs').readFileSync('capacitor.config.json','utf8'))"
+          grep -q 'com.patampenzi.legit' capacitor.config.json
+          grep -q 'npx cap add android' .github/workflows/android-apk.yml
       - name: Check frontend JavaScript syntax
         run: |
           node --input-type=module -e "import fs from 'node:fs'; const s=fs.readFileSync('index.html','utf8'); const scripts=[...s.matchAll(/<script(?:\\s[^>]*)?>([\\s\\S]*?)<\\/script>/gi)].map(x=>x[1]).filter(x=>x.trim()); for (const script of scripts) new Function(script); console.log('Frontend inline JavaScript syntax OK')"
