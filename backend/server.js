@@ -585,6 +585,32 @@ app.get("/api/creator/earnings",requireAuth,async(req,res)=>{
  try{const [balance,ledger]=await Promise.all([pool.query("SELECT available_kes FROM creator_balances WHERE member_id=$1",[req.member.id]),pool.query("SELECT e.id,e.amount_kes,e.created_at,g.gift_key,g.name FROM creator_ledger e JOIN gift_events v ON v.id=e.gift_event_id JOIN gift_catalog g ON g.gift_key=v.gift_key WHERE e.member_id=$1 ORDER BY e.created_at DESC LIMIT 50",[req.member.id])]);res.json({availableKes:Number(balance.rows[0]?.available_kes||0),entries:ledger.rows})}
  catch(e){res.status(500).json({error:"Could not load creator earnings."})}
 });
+app.get("/api/admin/staff",requireAuth,requireAdmin,requireAdminRoles(),async(_req,res)=>{
+ try{const r=await pool.query("SELECT a.member_id,m.email,a.role,a.created_at FROM admin_roles a JOIN members m ON m.id=a.member_id WHERE a.role<>'owner' ORDER BY a.created_at DESC");res.json({staff:r.rows})}
+ catch(e){res.status(500).json({error:"Could not load staff roles."})}
+});
+app.post("/api/admin/staff",requireAuth,requireAdmin,requireAdminRoles(),async(req,res)=>{
+ const email=String(req.body?.email||"").trim().toLowerCase(),role=String(req.body?.role||"");
+ if(!email.includes("@")||email.length>254||!["safety","support","finance"].includes(role))return res.status(400).json({error:"Enter a valid member email and a permitted staff role."});
+ if(email===(process.env.OWNER_EMAIL||"").toLowerCase())return res.status(400).json({error:"The owner account cannot be assigned as staff."});
+ try{
+  const member=await pool.query("SELECT id,email FROM members WHERE email=$1 AND status='active'",[email]);
+  if(!member.rowCount)return res.status(404).json({error:"No active member account exists for that email."});
+  const saved=await pool.query("INSERT INTO admin_roles(member_id,role) VALUES($1,$2) ON CONFLICT(member_id) DO UPDATE SET role=EXCLUDED.role RETURNING member_id,role,created_at",[member.rows[0].id,role]);
+  await audit(req.member.id,"admin.staff.role.set",member.rows[0].id,{role,email});
+  res.json({staff:{...saved.rows[0],email},message:"Staff role saved."});
+ }catch(e){res.status(500).json({error:"Could not update staff role."})}
+});
+app.post("/api/admin/staff/remove",requireAuth,requireAdmin,requireAdminRoles(),async(req,res)=>{
+ const memberId=String(req.body?.memberId||"");
+ if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(memberId)||memberId===req.member.id)return res.status(400).json({error:"Choose a valid staff account."});
+ try{
+  const removed=await pool.query("DELETE FROM admin_roles WHERE member_id=$1 AND role<>'owner' RETURNING member_id,role",[memberId]);
+  if(!removed.rowCount)return res.status(404).json({error:"Staff role not found."});
+  await audit(req.member.id,"admin.staff.role.removed",memberId,{role:removed.rows[0].role});
+  res.json({removed:true,message:"Staff permissions revoked."});
+ }catch(e){res.status(500).json({error:"Could not revoke staff role."})}
+});
 app.get("/api/admin/overview",requireAuth,requireAdmin,async(req,res)=>{
  try{
   const [members,reports,verifications,payments,subs]=await Promise.all([
