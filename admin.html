@@ -63,12 +63,25 @@ function renderTwoFactorSetup(){
  verify.addEventListener("click",async()=>{verify.disabled=true;result.textContent="Checking code…";try{const r=await fetch(ADMIN_API+"/api/admin/2fa/verify",{method:"POST",credentials:"include",headers:{"Content-Type":"application/json"},body:JSON.stringify({code:code.value.trim()})}),d=await r.json();if(!r.ok)throw new Error(d.error||"Verification failed.");result.textContent=d.message;setTimeout(loadAdmin,700)}catch(e){result.textContent=e.message;verify.disabled=false}});
  notice.append(box);
 }
+function showAdminLogin(message){
+ const notice=document.querySelector("#admin-notice");notice.replaceChildren();
+ const heading=document.createElement("b");heading.textContent="Sign in to your Pata Mpenzi account";notice.append(heading);
+ const copy=document.createElement("p");copy.textContent=message||"Use the same permanent email and password you use in the member app. No second account is needed.";notice.append(copy);
+ const email=document.createElement("input");email.className="field";email.type="email";email.autocomplete="username";email.placeholder="Account email";email.style.display="block";email.style.margin="10px 0";
+ const password=document.createElement("input");password.className="field";password.type="password";password.autocomplete="current-password";password.placeholder="Password";password.style.display="block";password.style.margin="10px 0";
+ const code=document.createElement("input");code.className="field";code.inputMode="numeric";code.maxLength=6;code.autocomplete="one-time-code";code.placeholder="Authenticator code (if enabled)";code.style.display="block";code.style.margin="10px 0";
+ const button=document.createElement("button");button.className="btn primary";button.textContent="Sign in securely";
+ const status=document.createElement("p");status.className="muted";status.setAttribute("aria-live","polite");
+ button.addEventListener("click",async()=>{button.disabled=true;status.textContent="Checking account…";try{const response=await fetch(ADMIN_API+"/api/auth/login",{method:"POST",credentials:"include",headers:{"Content-Type":"application/json"},body:JSON.stringify({email:email.value.trim().toLowerCase(),password:password.value,totpCode:code.value.trim()})});const data=await response.json();if(!response.ok)throw new Error(data.error||"Sign in failed.");password.value="";if(!data.member?.is_admin)throw new Error("This account is saved, but it has not been assigned Owner or staff access. Ask the owner to authorize it; no permissions were changed.");status.textContent="Account verified. Opening your dashboard…";await loadAdmin();}catch(e){status.textContent=e.message;}finally{button.disabled=false;}});
+ notice.append(email,password,code,button,status);
+}
 async function loadAdmin(){
  const tag=document.querySelector("#admin-connection"),notice=document.querySelector("#admin-notice");
  try{
-  const me=await fetch(ADMIN_API+"/api/auth/me",{credentials:"include"});if(!me.ok)throw new Error("Sign in to the member app first, then open this dashboard.");
+  const me=await fetch(ADMIN_API+"/api/auth/me",{credentials:"include"});
+  if(!me.ok){tag.textContent="SIGN-IN REQUIRED";showAdminLogin("Your account session is not active on this dashboard. Sign in here with the same permanent account; you do not need to register again.");return;}
   const overview=await fetch(ADMIN_API+"/api/admin/overview",{credentials:"include"});const data=await overview.json();
-  if(!overview.ok)throw new Error(data.error||"This account does not have administrator permissions.");
+  if(!overview.ok){tag.textContent="ACCESS RESTRICTED";showAdminLogin(data.error||"This account is not authorized for administration.");return;}
   document.querySelector("#metric-members").textContent=data.members;
   document.querySelector("#metric-subs").textContent=data.activeSubscriptions;
   document.querySelector("#metric-reports").textContent=data.openReports;
@@ -77,7 +90,7 @@ async function loadAdmin(){
   tag.textContent="CONNECTED · "+String(data.role).toUpperCase();
   notice.textContent="Protected backend connected. Owner/staff permissions are enforced by the server. Pending payments: "+data.pendingPayments+".";
   const health=document.querySelector("#overview .muted");if(health)health.textContent="Authenticated administrator session · live database metrics loaded.";
- }catch(e){tag.textContent="ACCESS RESTRICTED";notice.textContent=e.message+" Owner access requires the OWNER_EMAIL setting or an assigned staff role. No admin action has been performed.";if(String(e.message).toLowerCase().includes("two-factor authentication"))renderTwoFactorSetup()}
+ }catch(e){tag.textContent="ACCESS RESTRICTED";showAdminLogin(e.message);if(String(e.message).toLowerCase().includes("two-factor authentication"))renderTwoFactorSetup()}
 }
 loadAdmin();
 document.querySelector("#refresh-admin").addEventListener("click",async()=>{const button=document.querySelector("#refresh-admin");button.disabled=true;button.textContent="Refreshing…";try{await loadAdmin();}finally{button.disabled=false;button.textContent="Refresh dashboard";}});
