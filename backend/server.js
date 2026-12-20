@@ -506,7 +506,7 @@ app.get("/api/admin/overview",requireAuth,requireAdmin,async(req,res)=>{
    pool.query("SELECT COUNT(*)::int AS count FROM members"),pool.query("SELECT COUNT(*)::int AS count FROM member_reports WHERE status IN ('open','reviewing')"),
    pool.query("SELECT COUNT(*)::int AS count FROM verification_requests WHERE status IN ('pending','reviewing')"),
    pool.query("SELECT COUNT(*)::int AS count FROM wallet_transactions WHERE status='pending'"),
-   pool.query("SELECT COUNT(*)::int AS count FROM subscriptions WHERE status='active' AND ends_at>NOW()")
+   pool.query("SELECT COUNT(*)::int AS count FROM subscriptions WHERE status='active' AND starts_at<=NOW() AND ends_at>NOW()")
   ]);
   res.json({role:req.adminRole,members:members.rows[0].count,openReports:reports.rows[0].count,pendingVerifications:verifications.rows[0].count,pendingPayments:payments.rows[0].count,activeSubscriptions:subs.rows[0].count});
  }catch(e){res.status(500).json({error:"Could not load admin overview."})}
