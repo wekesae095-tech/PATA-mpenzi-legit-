@@ -158,6 +158,22 @@ await pool.query(`
     gift_key TEXT PRIMARY KEY, name TEXT NOT NULL, price_kes INTEGER NOT NULL CHECK(price_kes > 0), creator_share_kes INTEGER NOT NULL CHECK(creator_share_kes >= 0),
     night_only BOOLEAN NOT NULL DEFAULT FALSE, enabled BOOLEAN NOT NULL DEFAULT TRUE
   );
+  CREATE TABLE IF NOT EXISTS creator_balances (
+    member_id UUID PRIMARY KEY REFERENCES members(id) ON DELETE CASCADE,
+    available_kes BIGINT NOT NULL DEFAULT 0 CHECK(available_kes>=0), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  );
+  CREATE TABLE IF NOT EXISTS gift_events (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(), request_key UUID NOT NULL UNIQUE,
+    sender_id UUID NOT NULL REFERENCES members(id), creator_id UUID NOT NULL REFERENCES members(id),
+    live_session_id UUID NOT NULL REFERENCES live_sessions(id), gift_key TEXT NOT NULL REFERENCES gift_catalog(gift_key),
+    price_kes INTEGER NOT NULL CHECK(price_kes>0), creator_share_kes INTEGER NOT NULL CHECK(creator_share_kes>=0),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), CHECK(sender_id<>creator_id)
+  );
+  CREATE INDEX IF NOT EXISTS gift_events_creator_idx ON gift_events(creator_id,created_at DESC);
+  CREATE TABLE IF NOT EXISTS creator_ledger (
+    id BIGSERIAL PRIMARY KEY, member_id UUID NOT NULL REFERENCES members(id), gift_event_id UUID NOT NULL REFERENCES gift_events(id),
+    amount_kes INTEGER NOT NULL CHECK(amount_kes>0), created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), UNIQUE(gift_event_id)
+  );
   INSERT INTO gift_catalog(gift_key,name,price_kes,creator_share_kes,night_only) VALUES
     ('universe','Universe',2000,1800,TRUE),('sun','Sun',1800,1600,TRUE),('starship','Starship',1500,1300,FALSE),
     ('lion','Lion',1200,1000,FALSE),('tiger','Tiger',1000,800,FALSE),('elephant','Elephant',800,600,FALSE),
@@ -499,6 +515,35 @@ app.post("/api/calls/:id/end",requireAuth,async(req,res)=>{
 app.get("/api/gifts",requireAuth,async(_req,res)=>{
  try{const r=await pool.query("SELECT gift_key,name,price_kes,creator_share_kes,night_only FROM gift_catalog WHERE enabled=TRUE ORDER BY price_kes DESC");res.json({gifts:r.rows})}
  catch(e){res.status(500).json({error:"Could not load gifts."})}
+});
+app.post("/api/gifts/send",requireAuth,async(req,res)=>{
+ const creatorId=String(req.body.creatorId||""),sessionId=String(req.body.liveSessionId||""),giftKey=String(req.body.giftKey||""),requestKey=String(req.body.requestKey||"");
+ if(!creatorId||!sessionId||!giftKey||!/^[0-9a-f-]{36}$/i.test(requestKey))return res.status(400).json({error:"Creator, live session, gift and unique request key are required."});
+ if(creatorId===req.member.id)return res.status(400).json({error:"You cannot send a gift to yourself."});
+ const client=await pool.connect();
+ try{
+  await client.query("BEGIN");
+  const prior=await client.query("SELECT id,sender_id,creator_id,gift_key,price_kes,creator_share_kes FROM gift_events WHERE request_key=$1 FOR UPDATE",[requestKey]);
+  if(prior.rowCount){const e=prior.rows[0];if(e.sender_id!==req.member.id||e.creator_id!==creatorId||e.gift_key!==giftKey){await client.query("ROLLBACK");return res.status(409).json({error:"Request key was already used for a different gift."})}await client.query("COMMIT");return res.json({gift:e,duplicate:true})}
+  const session=await client.query("SELECT id,creator_id,room_type,status FROM live_sessions WHERE id=$1 AND creator_id=$2 AND status='live' FOR UPDATE",[sessionId,creatorId]);
+  if(!session.rowCount){await client.query("ROLLBACK");return res.status(404).json({error:"That creator is not currently live in this room."})}
+  const catalog=await client.query("SELECT gift_key,name,price_kes,creator_share_kes,night_only FROM gift_catalog WHERE gift_key=$1 AND enabled=TRUE",[giftKey]);
+  if(!catalog.rowCount){await client.query("ROLLBACK");return res.status(404).json({error:"Gift is unavailable."})}
+  const gift=catalog.rows[0];if(gift.night_only&&session.rows[0].room_type!=="night"){await client.query("ROLLBACK");return res.status(400).json({error:"This gift is available only during Night Session."})}
+  const debit=await client.query("UPDATE wallet_accounts SET balance_kes=balance_kes-$1,updated_at=NOW() WHERE member_id=$2 AND balance_kes>=$1 RETURNING balance_kes",[gift.price_kes,req.member.id]);
+  if(!debit.rowCount){await client.query("ROLLBACK");return res.status(402).json({error:"Insufficient confirmed wallet balance."})}
+  const event=await client.query("INSERT INTO gift_events(request_key,sender_id,creator_id,live_session_id,gift_key,price_kes,creator_share_kes) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id,creator_id,gift_key,price_kes,creator_share_kes,created_at",[requestKey,req.member.id,creatorId,sessionId,gift.gift_key,gift.price_kes,gift.creator_share_kes]);
+  await client.query("INSERT INTO creator_balances(member_id,available_kes) VALUES($1,$2) ON CONFLICT(member_id) DO UPDATE SET available_kes=creator_balances.available_kes+EXCLUDED.available_kes,updated_at=NOW()",[creatorId,gift.creator_share_kes]);
+  await client.query("INSERT INTO creator_ledger(member_id,gift_event_id,amount_kes) VALUES($1,$2,$3)",[creatorId,event.rows[0].id,gift.creator_share_kes]);
+  await client.query("INSERT INTO wallet_transactions(member_id,kind,amount_kes,status,provider,provider_reference,description,metadata,confirmed_at) VALUES($1,'gift',$2,'confirmed','internal',$3,$4,$5,NOW())",[req.member.id,gift.price_kes,"gift:"+requestKey,"Gift sent: "+gift.name,JSON.stringify({creatorId,liveSessionId:sessionId,giftKey})]);
+  await client.query("INSERT INTO audit_events(actor_id,action,target_id,details) VALUES($1,'gift.sent',$2,$3)",[req.member.id,event.rows[0].id,JSON.stringify({creatorId,giftKey,priceKes:gift.price_kes,creatorShareKes:gift.creator_share_kes})]);
+  await client.query("COMMIT");res.status(201).json({gift:event.rows[0],walletBalanceKes:Number(debit.rows[0].balance_kes),message:"Gift sent and creator earnings credited."});
+ }catch(e){await client.query("ROLLBACK").catch(()=>{});if(e.code==="23505")return res.status(409).json({error:"This gift request has already been processed."});console.error("gift send failed",e.message);res.status(500).json({error:"Could not send gift."})}
+ finally{client.release()}
+});
+app.get("/api/creator/earnings",requireAuth,async(req,res)=>{
+ try{const [balance,ledger]=await Promise.all([pool.query("SELECT available_kes FROM creator_balances WHERE member_id=$1",[req.member.id]),pool.query("SELECT e.id,e.amount_kes,e.created_at,g.gift_key,g.name FROM creator_ledger e JOIN gift_events v ON v.id=e.gift_event_id JOIN gift_catalog g ON g.gift_key=v.gift_key WHERE e.member_id=$1 ORDER BY e.created_at DESC LIMIT 50",[req.member.id])]);res.json({availableKes:Number(balance.rows[0]?.available_kes||0),entries:ledger.rows})}
+ catch(e){res.status(500).json({error:"Could not load creator earnings."})}
 });
 app.get("/api/admin/overview",requireAuth,requireAdmin,async(req,res)=>{
  try{
