@@ -44,7 +44,7 @@ app.use((req,res,next)=>{
 });
 app.use(cookieParser());
 const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 10, standardHeaders: "draft-7", legacyHeaders: false, message: { error: "Too many attempts. Try again later." } });
-const cookieOptions = { httpOnly: true, secure: true, sameSite: "none", path: "/", maxAge: 365 * 24 * 60 * 60 * 1000 };
+const cookieOptions = { httpOnly: true, secure: true, sameSite: "none", path: "/", maxAge: 30 * 24 * 60 * 60 * 1000 };
 await pool.query(`
   CREATE TABLE IF NOT EXISTS members (
     id UUID PRIMARY KEY,
@@ -219,7 +219,7 @@ function decryptTotpSecret(value){
 async function issueSession(res, member) {
   const sessionId = crypto.randomUUID();
   await pool.query("INSERT INTO auth_sessions(id,member_id) VALUES($1,$2)", [sessionId, member.id]);
-  const token = jwt.sign({ sub: member.id, email: member.email, ver: Number(member.token_version || 0), jti: sessionId }, JWT_SECRET, { expiresIn: "365d", issuer: "pata-mpenzi-api", audience: "pata-mpenzi-app" });
+  const token = jwt.sign({ sub: member.id, email: member.email, ver: Number(member.token_version || 0), jti: sessionId }, JWT_SECRET, { expiresIn: "30d", issuer: "pata-mpenzi-api", audience: "pata-mpenzi-app" });
   res.cookie("pata_session", token, cookieOptions);
 }
 async function requireAuth(req, res, next) {
