@@ -16,6 +16,6 @@ export function totpCode(secret,at=Date.now()){
  return String(binary%1000000).padStart(6,"0");
 }
 export function verifyTotp(secret,code,at=Date.now()){
- if(!/^\\d{6}$/.test(String(code||"")))return false;
+ if(!/^\d{6}$/.test(String(code||"")))return false;
  const supplied=Buffer.from(String(code));for(const shift of [-30000,0,30000]){const expected=Buffer.from(totpCode(secret,at+shift));if(crypto.timingSafeEqual(supplied,expected))return true}return false;
 }
