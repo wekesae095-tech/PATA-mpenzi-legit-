@@ -214,6 +214,29 @@ app.post("/api/auth/login", authLimiter, async (req,res) => {
   } catch(e) { console.error("login failed",e.message); res.status(500).json({ error:"Could not sign in right now." }); }
 });
 app.get("/api/auth/me", requireAuth, (req,res) => res.json({ member:req.member }));
+app.post("/api/auth/change-password", requireAuth, authLimiter, async (req,res) => {
+  const currentPassword=String(req.body?.currentPassword||"");
+  const newPassword=String(req.body?.newPassword||"");
+  if(newPassword.length<10||newPassword.length>128)return res.status(400).json({error:"Use a new password between 10 and 128 characters."});
+  if(currentPassword===newPassword)return res.status(400).json({error:"Choose a password different from your current password."});
+  try{
+    const found=await pool.query("SELECT password_hash FROM members WHERE id=$1 AND status='active'",[req.member.id]);
+    if(!found.rowCount||!(await bcrypt.compare(currentPassword,found.rows[0].password_hash)))return res.status(401).json({error:"Your current password is incorrect."});
+    const hash=await bcrypt.hash(newPassword,12);
+    const updated=await pool.query("UPDATE members SET password_hash=$1,token_version=token_version+1 WHERE id=$2 RETURNING id,email,created_at,token_version",[hash,req.member.id]);
+    await audit(req.member.id,"account.password.changed",req.member.id,{otherSessionsRevoked:true});
+    issueSession(res,updated.rows[0]);
+    res.json({changed:true,otherSessionsRevoked:true,message:"Password changed. Other signed-in sessions have been revoked."});
+  }catch(e){console.error("password change failed",e.message);res.status(500).json({error:"Could not change password right now."});}
+});
+app.post("/api/auth/revoke-sessions", requireAuth, async (req,res) => {
+  try{
+    await pool.query("UPDATE members SET token_version=token_version+1 WHERE id=$1",[req.member.id]);
+    await audit(req.member.id,"account.sessions.revoked",req.member.id,{});
+    res.clearCookie("pata_session",{...cookieOptions,maxAge:undefined});
+    res.json({revoked:true,message:"All sessions have been revoked. Sign in again on this device."});
+  }catch(e){res.status(500).json({error:"Could not revoke sessions."});}
+});
 app.get("/api/profile", requireAuth, async (req,res) => {
   try {
     const result=await pool.query("SELECT display_name,age,city,about,updated_at FROM member_profiles WHERE member_id=$1",[req.member.id]);
