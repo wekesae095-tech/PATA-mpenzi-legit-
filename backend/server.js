@@ -128,6 +128,10 @@ await pool.query(`
 `);
 
 await pool.query("ALTER TABLE verification_requests ADD COLUMN IF NOT EXISTS review_method TEXT NOT NULL DEFAULT 'didit'");
+await pool.query("ALTER TABLE verification_requests ADD COLUMN IF NOT EXISTS didit_session_id TEXT");
+await pool.query("CREATE UNIQUE INDEX IF NOT EXISTS verification_requests_didit_session_idx ON verification_requests(didit_session_id) WHERE didit_session_id IS NOT NULL");
+await pool.query("CREATE TABLE IF NOT EXISTS didit_webhook_events (event_id TEXT PRIMARY KEY, session_id TEXT NOT NULL, status TEXT NOT NULL, received_at TIMESTAMPTZ NOT NULL DEFAULT NOW())");
+
 await pool.query("ALTER TABLE members ADD COLUMN IF NOT EXISTS token_version INTEGER NOT NULL DEFAULT 0");
 await pool.query("ALTER TABLE member_profiles ADD COLUMN IF NOT EXISTS looking_for VARCHAR(240) NOT NULL DEFAULT ''");
 await pool.query("ALTER TABLE member_profiles ADD COLUMN IF NOT EXISTS gender VARCHAR(40) NOT NULL DEFAULT ''");
@@ -874,6 +878,8 @@ app.post("/api/verification/selfie",requireAuth,express.raw({type:["image/jpeg",
  if(req.get("X-Biometric-Consent")!=="granted")return res.status(400).json({error:"Please consent to private camera evidence review"});
  const selfie=req.body,ct=String(req.get("content-type")||"").split(";")[0].toLowerCase();
  if(ct!=="image/jpeg"||!Buffer.isBuffer(selfie)||selfie.length>5*1024*1024||selfie[0]!==255||selfie[1]!==216||selfie[2]!==255)return res.status(415).json({error:"Capture a JPEG selfie smaller than 5 MB"});
+ const apiKey=process.env.DIDIT_API_KEY,workflowId=process.env.DIDIT_WORKFLOW_ID;
+ if(!apiKey||!workflowId||!process.env.DIDIT_WEBHOOK_SECRET)return res.status(503).json({error:"Automatic identity verification is not configured yet. Your account remains unverified; please try again later."});
  const db=await pool.connect();
  try{
   await db.query("BEGIN");
@@ -881,23 +887,71 @@ app.post("/api/verification/selfie",requireAuth,express.raw({type:["image/jpeg",
   if(photos.rowCount!==4){await db.query("ROLLBACK");return res.status(403).json({error:"Exactly four profile photos are required",uploadedPhotos:photos.rowCount});}
   if(photos.rows.some(x=>x.content_type!=="image/jpeg"||x.image_data[0]!==255||x.image_data[1]!==216||x.image_data[2]!==255||x.image_data.length>5*1024*1024)){await db.query("ROLLBACK");return res.status(415).json({error:"All four profile photos must be valid JPEG images under 5 MB."});}
   const duplicate=await db.query("SELECT 1 FROM verification_requests WHERE member_id=$1 AND status IN ('pending','reviewing') LIMIT 1",[req.member.id]);
-  if(duplicate.rowCount){await db.query("ROLLBACK");return res.status(409).json({error:"Your verification is already waiting for review."});}
+  if(duplicate.rowCount){await db.query("ROLLBACK");return res.status(409).json({error:"Your verification is already in progress."});}
+  const providerResponse=await fetch("https://verification.didit.me/v3/session/",{method:"POST",headers:{"x-api-key":apiKey,"Content-Type":"application/json"},body:JSON.stringify({workflow_id:workflowId,vendor_data:req.member.id,callback:APP_ORIGIN+"/?verification=complete",callback_method:"both",language:"en",metadata:{product:"Pata Mpenzi Legit",member_id:req.member.id}})});
+  const providerData=await providerResponse.json().catch(()=>({}));
+  if(!providerResponse.ok||!providerData.session_id||!providerData.url)throw Error(providerData.detail||providerData.message||"Didit could not create a verification session.");
   const saved=await db.query("INSERT INTO verification_selfies(member_id,content_type,image_data) VALUES($1,'image/jpeg',$2) RETURNING id",[req.member.id,selfie]);
-  const vr=await db.query("INSERT INTO verification_requests(member_id,selfie_storage_key,review_method) VALUES($1,$2,'manual') RETURNING id,status",[req.member.id,"db-selfie:"+saved.rows[0].id]);
+  const vr=await db.query("INSERT INTO verification_requests(member_id,selfie_storage_key,review_method,didit_session_id) VALUES($1,$2,'didit',$3) RETURNING id,status",[req.member.id,"db-selfie:"+saved.rows[0].id,String(providerData.session_id)]);
   for(let index=0;index<photos.rows.length;index++){
    const photo=photos.rows[index];
    await db.query("INSERT INTO verification_evidence_photos(verification_request_id,content_type,image_data,sort_order) VALUES($1,$2,$3,$4)",[vr.rows[0].id,photo.content_type,photo.image_data,index]);
   }
-  await audit(req.member.id,"verification.manual.submitted",String(vr.rows[0].id),{profilePhotoCount:4,automatedBiometrics:false,evidenceSnapshotsStored:true});
+  await audit(req.member.id,"verification.didit.session_created",String(vr.rows[0].id),{provider:"Didit",sessionId:providerData.session_id,profilePhotoCount:4});
   await db.query("COMMIT");
-  return res.status(202).json({verification:{id:vr.rows[0].id,status:"pending",method:"manual"},verified:false,verifiedBadge:false,message:"Your selfie and four profile photos were submitted privately for human review. Your account stays locked until an administrator approves them."});
+  return res.status(202).json({verification:{id:vr.rows[0].id,status:"pending",method:"didit"},verificationUrl:providerData.url,verified:false,verifiedBadge:false,message:"Complete the secure Didit live liveness and face-match check. Your badge stays locked until the verified provider decision arrives."});
  }catch(e){
   await db.query("ROLLBACK").catch(()=>{});
-  console.error("manual verification submission failed",e.message);
-  return res.status(500).json({error:"Could not submit verification evidence. Your account remains locked."});
+  console.error("automatic verification session failed",e.message);
+  return res.status(502).json({error:"Could not start automatic identity verification. Your account remains unverified."});
  }finally{db.release();}
 });
-
+function canonicalDiditJson(value){
+ if(Array.isArray(value))return "["+value.map(canonicalDiditJson).join(",")+"]";
+ if(value&&typeof value==="object")return "{"+Object.keys(value).sort().map(k=>JSON.stringify(k)+":"+canonicalDiditJson(value[k])).join(",")+"}";
+ return JSON.stringify(value);
+}
+app.post("/api/webhooks/didit",async(req,res)=>{
+ const secret=process.env.DIDIT_WEBHOOK_SECRET;
+ if(!secret)return res.status(503).json({error:"Verification webhook is not configured."});
+ const timestamp=String(req.get("X-Timestamp")||""),signature=String(req.get("X-Signature-V2")||"");
+ if(!/^\d+$/.test(timestamp)||Math.abs(Date.now()/1000-Number(timestamp))>300)return res.status(401).json({error:"Stale Didit webhook."});
+ const expected=crypto.createHmac("sha256",secret).update(canonicalDiditJson(req.body)).digest("hex");
+ const a=Buffer.from(expected,"hex"),b=Buffer.from(signature,"hex");
+ if(a.length!==b.length||!crypto.timingSafeEqual(a,b))return res.status(401).json({error:"Invalid Didit webhook signature."});
+ const event=req.body||{};
+ if(event.webhook_type!=="status.updated"||!event.event_id||!event.session_id)return res.status(200).json({received:true,ignored:true});
+ const apiKey=process.env.DIDIT_API_KEY;
+ if(!apiKey)return res.status(503).json({error:"Didit API is not configured."});
+ try{
+  const lookup=await pool.query("SELECT id,member_id FROM verification_requests WHERE didit_session_id=$1",[String(event.session_id)]);
+  if(!lookup.rowCount)return res.status(200).json({received:true,ignored:true});
+  if(String(event.vendor_data||"")!==String(lookup.rows[0].member_id))return res.status(401).json({error:"Verification session owner mismatch."});
+  const decisionResponse=await fetch("https://verification.didit.me/v3/session/"+encodeURIComponent(event.session_id)+"/decision/",{headers:{"x-api-key":apiKey}});
+  if(!decisionResponse.ok)throw Error("Could not retrieve the current Didit decision ("+decisionResponse.status+").");
+  const decision=await decisionResponse.json();
+  const status=String(decision.status||event.status||"");
+  const liveness=Array.isArray(decision.liveness_checks)?decision.liveness_checks:[];
+  const matches=Array.isArray(decision.face_matches)?decision.face_matches:[];
+  const livenessPassed=liveness.length>0&&liveness.every(x=>String(x.status||"").toLowerCase()==="approved");
+  const faceMatchPassed=matches.length>0&&matches.every(x=>String(x.status||"").toLowerCase()==="approved");
+  const evidence=await pool.query("SELECT (SELECT COUNT(*) FROM verification_evidence_photos WHERE verification_request_id=$1)::int AS photos, EXISTS(SELECT 1 FROM verification_selfies s JOIN verification_requests v ON v.selfie_storage_key='db-selfie:'||s.id::text WHERE v.id=$1) AS selfie",[lookup.rows[0].id]);
+  let nextStatus="pending";
+  if(status==="Approved"&&livenessPassed&&faceMatchPassed&&evidence.rows[0].photos===4&&evidence.rows[0].selfie)nextStatus="approved";
+  else if(status==="Declined")nextStatus="rejected";
+  else if(status==="In Review"||status==="Awaiting User")nextStatus="reviewing";
+  const client=await pool.connect();
+  try{
+   await client.query("BEGIN");
+   const inserted=await client.query("INSERT INTO didit_webhook_events(event_id,session_id,status) VALUES($1,$2,$3) ON CONFLICT(event_id) DO NOTHING RETURNING event_id",[String(event.event_id),String(event.session_id),status]);
+   if(!inserted.rowCount){await client.query("COMMIT");return res.status(200).json({received:true,duplicate:true});}
+   await client.query("UPDATE verification_requests SET status=$1,face_match_passed=$2,liveness_passed=$3,review_method='didit',reviewed_at=CASE WHEN $1 IN ('approved','rejected') THEN NOW() ELSE reviewed_at END WHERE id=$4 AND didit_session_id=$5",[nextStatus,faceMatchPassed,livenessPassed,lookup.rows[0].id,String(event.session_id)]);
+   if(nextStatus==="approved")await client.query("INSERT INTO audit_events(actor_id,action,target_id,details) VALUES(NULL,'verification.didit.approved',$1,$2)",[String(lookup.rows[0].id),JSON.stringify({sessionId:event.session_id,faceMatchPassed,livenessPassed,profilePhotos:evidence.rows[0].photos})]);
+   await client.query("COMMIT");
+  }catch(e){await client.query("ROLLBACK");throw e;}finally{client.release();}
+  return res.status(200).json({received:true,status:nextStatus});
+ }catch(e){console.error("Didit webhook processing failed",e.message);return res.status(500).json({error:"Could not process verification decision."});}
+});
 app.get("/api/verification",requireAuth,async(req,res)=>{
  try{const r=await pool.query("SELECT id,status,review_method,face_match_passed,liveness_passed,created_at,reviewed_at FROM verification_requests WHERE member_id=$1 ORDER BY created_at DESC LIMIT 1",[req.member.id]);const v=r.rows[0]||null;res.json({verification:v,verified:!!(v?.status==="approved"&&(v.review_method==="manual"||(v.face_match_passed&&v.liveness_passed)))})}
  catch(e){res.status(500).json({error:"Could not load verification status."})}
@@ -1355,9 +1409,9 @@ app.get("/api/integrations/status",requireAuth,async(_req,res)=>{
  const paymentProviderConfigured=false;
  const livekit=!!(process.env.LIVEKIT_URL&&process.env.LIVEKIT_API_KEY&&process.env.LIVEKIT_API_SECRET);
  const openai=!!process.env.OPENAI_API_KEY;
- const didit=!!(process.env.DIDIT_API_KEY&&String(process.env.DIDIT_ENVIRONMENT||"").toLowerCase()==="production");
+ const didit=!!(process.env.DIDIT_API_KEY&&process.env.DIDIT_WORKFLOW_ID&&process.env.DIDIT_WEBHOOK_SECRET);
  res.set("Cache-Control","no-store");
- res.json({payments:{configured:paymentProviderConfigured,provider:"M-Pesa Till/Pochi instructions",mode:"instructions_only"},liveStreaming:{configured:livekit},aiSupport:{configured:openai},identityVerification:{configured:didit,provider:"Didit",faceMatchAndLiveness:didit}});
+ res.json({payments:{configured:paymentProviderConfigured,provider:"M-Pesa Till/Pochi instructions",mode:"instructions_only"},liveStreaming:{configured:livekit},aiSupport:{configured:openai},identityVerification:{configured:didit,provider:"Didit",mode:didit?"hosted_v3":"not_configured",faceMatchAndLiveness:didit}});
 });
 app.use((_req,res)=>res.status(404).json({error:"Not found"}));
 app.listen(PORT,"0.0.0.0",()=>console.log("Pata Mpenzi API listening on "+PORT));
