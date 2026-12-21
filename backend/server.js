@@ -106,6 +106,21 @@ await pool.query(`
 
 await pool.query("ALTER TABLE members ADD COLUMN IF NOT EXISTS token_version INTEGER NOT NULL DEFAULT 0");
 await pool.query("ALTER TABLE member_profiles ADD COLUMN IF NOT EXISTS looking_for VARCHAR(240) NOT NULL DEFAULT ''");
+await pool.query("ALTER TABLE member_profiles ADD COLUMN IF NOT EXISTS gender VARCHAR(40) NOT NULL DEFAULT ''");
+await pool.query("ALTER TABLE member_profiles ADD COLUMN IF NOT EXISTS country VARCHAR(60) NOT NULL DEFAULT ''");
+await pool.query("ALTER TABLE member_profiles ADD COLUMN IF NOT EXISTS region VARCHAR(60) NOT NULL DEFAULT ''");
+await pool.query("ALTER TABLE member_profiles ADD COLUMN IF NOT EXISTS relationship_intent VARCHAR(60) NOT NULL DEFAULT ''");
+await pool.query("ALTER TABLE member_profiles ADD COLUMN IF NOT EXISTS education VARCHAR(60) NOT NULL DEFAULT ''");
+await pool.query("ALTER TABLE member_profiles ADD COLUMN IF NOT EXISTS occupation VARCHAR(80) NOT NULL DEFAULT ''");
+await pool.query("ALTER TABLE member_profiles ADD COLUMN IF NOT EXISTS smoking VARCHAR(30) NOT NULL DEFAULT ''");
+await pool.query("ALTER TABLE member_profiles ADD COLUMN IF NOT EXISTS drinking VARCHAR(30) NOT NULL DEFAULT ''");
+await pool.query("ALTER TABLE member_profiles ADD COLUMN IF NOT EXISTS children VARCHAR(40) NOT NULL DEFAULT ''");
+await pool.query("ALTER TABLE member_profiles ADD COLUMN IF NOT EXISTS partner_age_min SMALLINT");
+await pool.query("ALTER TABLE member_profiles ADD COLUMN IF NOT EXISTS partner_age_max SMALLINT");
+await pool.query("ALTER TABLE member_profiles ADD COLUMN IF NOT EXISTS partner_location VARCHAR(100) NOT NULL DEFAULT ''");
+await pool.query("ALTER TABLE member_profiles ADD COLUMN IF NOT EXISTS partner_intent VARCHAR(60) NOT NULL DEFAULT ''");
+await pool.query("ALTER TABLE member_profiles ADD COLUMN IF NOT EXISTS public_consent BOOLEAN NOT NULL DEFAULT FALSE");
+await pool.query("ALTER TABLE member_profiles ADD COLUMN IF NOT EXISTS rules_consent BOOLEAN NOT NULL DEFAULT FALSE");
 await pool.query("ALTER TABLE members ADD COLUMN IF NOT EXISTS admin_totp_secret_enc TEXT");
 await pool.query("ALTER TABLE members ADD COLUMN IF NOT EXISTS admin_totp_enabled BOOLEAN NOT NULL DEFAULT FALSE");
 await pool.query(`CREATE TABLE IF NOT EXISTS auth_sessions (id UUID PRIMARY KEY, member_id UUID NOT NULL REFERENCES members(id) ON DELETE CASCADE, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), revoked_at TIMESTAMPTZ)`);
@@ -374,26 +389,27 @@ app.post("/api/security/alerts/read",requireAuth,async(req,res)=>{
  catch(e){res.status(500).json({error:"Could not mark alerts as read."})}
 });
 app.get("/api/profile", requireAuth, async (req,res) => {
-  try {
-    const result=await pool.query("SELECT display_name,age,city,about,looking_for,updated_at FROM member_profiles WHERE member_id=$1",[req.member.id]);
-    res.json({profile:result.rows[0] || {display_name:"",age:null,city:"",about:"",looking_for:""}});
-  } catch(e) { console.error("profile read failed",e.message); res.status(500).json({error:"Could not load your profile."}); }
+ try{const result=await pool.query("SELECT display_name,age,city,about,looking_for,gender,country,region,relationship_intent,education,occupation,smoking,drinking,children,partner_age_min,partner_age_max,partner_location,partner_intent,public_consent,rules_consent,updated_at FROM member_profiles WHERE member_id=$1",[req.member.id]);res.json({profile:result.rows[0]||{display_name:"",age:null,city:"",about:"",looking_for:""}});}
+ catch(e){console.error("profile read failed",e.message);res.status(500).json({error:"Could not load your profile."});}
 });
 app.put("/api/profile", requireAuth, async (req,res) => {
-  const displayName=String(req.body?.displayName||"").trim();
-  const city=String(req.body?.city||"").trim();
-  const about=String(req.body?.about||"").trim();
-  const lookingFor=String(req.body?.lookingFor||"").trim();
-  const age=req.body?.age==="" || req.body?.age==null ? null : Number(req.body.age);
-  if(displayName.length>40 || city.length>40 || about.length>240 || lookingFor.length>240) return res.status(400).json({error:"Please shorten one of the profile fields."});
-  if(age!==null && (!Number.isInteger(age) || age<18 || age>99)) return res.status(400).json({error:"Profile age must be between 18 and 99."});
-  try {
-    const result=await pool.query(
-      "INSERT INTO member_profiles(member_id,display_name,age,city,about,looking_for) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(member_id) DO UPDATE SET display_name=EXCLUDED.display_name,age=EXCLUDED.age,city=EXCLUDED.city,about=EXCLUDED.about,looking_for=EXCLUDED.looking_for,updated_at=NOW() RETURNING display_name,age,city,about,looking_for,updated_at",
-      [req.member.id,displayName,age,city,about,lookingFor]
-    );
-    res.json({profile:result.rows[0],message:"Profile saved online."});
-  } catch(e) { console.error("profile save failed",e.message); res.status(500).json({error:"Could not save your profile."}); }
+ const b=req.body||{};
+ const fields={display_name:String(b.displayName||"").trim(),city:String(b.city||"").trim(),about:String(b.about||"").trim(),looking_for:String(b.lookingFor||"").trim(),gender:String(b.gender||"").trim(),country:String(b.country||"").trim(),region:String(b.region||"").trim(),relationship_intent:String(b.relationshipIntent||"").trim(),education:String(b.education||"").trim(),occupation:String(b.occupation||"").trim(),smoking:String(b.smoking||"").trim(),drinking:String(b.drinking||"").trim(),children:String(b.children||"").trim(),partner_location:String(b.partnerLocation||"").trim(),partner_intent:String(b.partnerIntent||"").trim()};
+ const age=Number(b.age),min=Number(b.partnerAgeMin),max=Number(b.partnerAgeMax);
+ const limits={display_name:40,city:60,about:240,looking_for:240,gender:40,country:60,region:60,relationship_intent:60,education:60,occupation:80,smoking:30,drinking:30,children:40,partner_location:100,partner_intent:60};
+ if(Object.entries(fields).some(([k,v])=>v.length>limits[k]))return res.status(400).json({error:"Please shorten one of the profile fields."});
+ if(!Number.isInteger(age)||age<18||age>99)return res.status(400).json({error:"Member age must be between 18 and 99."});
+ if(!Number.isInteger(min)||!Number.isInteger(max)||min<18||max>99||max<min)return res.status(400).json({error:"Choose a valid partner age range between 18 and 99."});
+ if(!b.publicConsent||!b.rulesConsent)return res.status(400).json({error:"Both profile visibility and community rules consent are required."});
+ try{
+  const names=Object.keys(fields),values=[req.member.id,...names.map(k=>fields[k]),age,min,max,!!b.publicConsent,!!b.rulesConsent];
+  const insertCols=["member_id",...names,"age","partner_age_min","partner_age_max","public_consent","rules_consent"];
+  const placeholders=values.map((_,i)=>"$"+(i+1)).join(",");
+  const updates=[...names.map(k=>k+"=EXCLUDED."+k),"age=EXCLUDED.age","partner_age_min=EXCLUDED.partner_age_min","partner_age_max=EXCLUDED.partner_age_max","public_consent=EXCLUDED.public_consent","rules_consent=EXCLUDED.rules_consent","updated_at=NOW()"].join(",");
+  const result=await pool.query("INSERT INTO member_profiles("+insertCols.join(",")+") VALUES("+placeholders+") ON CONFLICT(member_id) DO UPDATE SET "+updates+" RETURNING *",values);
+  await pool.query("INSERT INTO audit_events(actor_id,action,target_id,details) VALUES($1,'member.profile.updated',$1,$2)",[req.member.id,JSON.stringify({profileFields:names.length+6,consentsAccepted:true})]);
+  res.json({profile:result.rows[0],message:"Profile saved online."});
+ }catch(e){console.error("profile save failed",e.message);res.status(500).json({error:"Could not save your profile."});}
 });
 app.get("/api/discovery", requireAuth, async (req,res) => {
   try {
