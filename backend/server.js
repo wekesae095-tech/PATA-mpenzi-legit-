@@ -992,6 +992,7 @@ app.get("/api/calls",requireAuth,requireMemberVerified,async(req,res)=>{
 app.post("/api/calls",requireAuth,requireMemberVerified,async(req,res)=>{
  const recipient=String(req.body?.recipientId||"");const mode=String(req.body?.mode||"");
  if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(recipient)||recipient===req.member.id||!["voice","video"].includes(mode))return res.status(400).json({error:"Choose a valid match and either voice or video."});
+ if(!liveCallService())return res.status(503).json({error:"Secure calling media is not configured. No call request or paid allowance was created."});
  const client=await pool.connect();
  try{
   const allowed=await client.query("SELECT EXISTS(SELECT 1 FROM member_likes a JOIN member_likes b ON b.from_member=a.to_member AND b.to_member=a.from_member WHERE a.from_member=$1 AND a.to_member=$2) AND NOT EXISTS(SELECT 1 FROM member_blocks bl WHERE (bl.blocker_id=$1 AND bl.blocked_id=$2) OR (bl.blocker_id=$2 AND bl.blocked_id=$1)) AS ok",[req.member.id,recipient]);
