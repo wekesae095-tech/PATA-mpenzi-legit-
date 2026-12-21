@@ -1,4 +1,4 @@
--- Profile photo gallery: require at least 8 photos before a profile appears in Discovery.
+-- Profile photo gallery: up to 6 member photos; the first uploaded photo is the main profile picture.
 create table if not exists public.member_photos (
  id uuid primary key default gen_random_uuid(),
  member_id uuid not null references auth.users(id) on delete cascade,
@@ -41,13 +41,13 @@ drop policy if exists "Members delete their own profile photos" on storage.objec
 create policy "Members delete their own profile photos" on storage.objects
  for delete to authenticated using (bucket_id='member-photos' and (storage.foldername(name))[1]=auth.uid()::text);
 
--- Keep a hard cap of 12 images per member, while Discovery requires at least 8.
+-- Enforce the same six-photo maximum as the app.
 create or replace function public.enforce_member_photo_limit()
 returns trigger language plpgsql set search_path=public as $$
 begin
  perform pg_advisory_xact_lock(hashtextextended(new.member_id::text,0));
- if (select count(*) from public.member_photos where member_id=new.member_id)>=12 then
-  raise exception 'A profile can contain at most 12 photos.';
+ if (select count(*) from public.member_photos where member_id=new.member_id) >=6 then
+  raise exception 'A profile can contain at most 6 photos.';
  end if;
  return new;
 end $$;
