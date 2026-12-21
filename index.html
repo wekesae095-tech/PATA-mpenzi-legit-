@@ -243,29 +243,29 @@ body.flow-mode.authenticated .app{padding-bottom:112px}
 <style>
 .feature-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin-top:14px}.field{width:100%;padding:12px;border-radius:12px;border:1px solid #553247;background:#0d0a10;color:white;margin:6px 0 12px}.action{background:#ff3385;color:white;border:0;border-radius:12px;padding:12px 16px;font-weight:700;cursor:pointer;margin:5px 5px 5px 0}.ghost{background:#2a1c29;border:1px solid #63334e;color:#fff}.mini-card{background:#211723;border:1px solid #493044;border-radius:15px;padding:15px}.chat-log{height:150px;overflow:auto;background:#0d0a10;border-radius:12px;padding:12px;margin:10px 0}.bubble{background:#392137;border-radius:12px;padding:8px 11px;margin:7px 0;max-width:90%;overflow-wrap:anywhere}.muted{color:#b8aab8;font-size:13px}
 
-/* Major navigation update: fixed vertical left-side member rail */
+/* Unified member navigation: all core destinations stay visible in a bottom dock. */
 @media(min-width:761px){
- body.flow-mode.authenticated .app{width:calc(100% - 112px);max-width:1240px;margin-left:112px;margin-right:0}
- body.flow-mode.authenticated .journey-nav{position:fixed;left:12px;top:50%;transform:translateY(-50%);width:82px;max-width:none;margin:0;padding:8px;display:grid;grid-template-columns:1fr;gap:7px;border-radius:22px;max-height:calc(100vh - 28px);overflow-y:auto}
- body.flow-mode.authenticated .journey-nav button{min-height:68px;width:100%;padding:8px 3px;gap:5px;white-space:normal}
- body.flow-mode.authenticated .journey-nav button span{font-size:21px}
- body.flow-mode.authenticated .journey-nav button b{font-size:10px;line-height:1.15;text-align:center;white-space:normal}
+ body.flow-mode.authenticated .journey-nav{position:fixed;left:50%;right:auto;top:auto;bottom:12px;transform:translateX(-50%);width:min(calc(100% - 32px),1120px);max-width:none;margin:0;padding:8px;display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:7px;z-index:100;border:1px solid #a94371;border-radius:20px;background:rgba(15,8,16,.97);backdrop-filter:blur(16px);box-shadow:0 10px 30px #000b}
+ body.flow-mode.authenticated .journey-nav button{min-width:0;min-height:60px;padding:7px 4px;gap:4px;white-space:normal;border-radius:12px}
+ body.flow-mode.authenticated .journey-nav button span{font-size:20px}
+ body.flow-mode.authenticated .journey-nav button b{font-size:11px;line-height:1.1;text-align:center}
+ body.flow-mode.authenticated .app{padding-bottom:112px}
  body.flow-mode.authenticated #interactive-dating,body.flow-mode.authenticated #live-demo,body.flow-mode.authenticated #member-hub{scroll-margin-top:18px}
 }
-/* Mobile navigation sits at the bottom edge, never as a left rail. */
+/* On phones, the eight destinations use a compact two-row dock. */
 @media(max-width:760px){
- body.flow-mode.authenticated .app{padding-left:10px;padding-bottom:100px}
- body.flow-mode.authenticated .journey-nav{position:fixed;left:8px;right:8px;bottom:8px;top:auto;transform:none;z-index:100;width:auto;max-width:none;max-height:none;margin:0;padding:7px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;overflow:visible;border:1px solid #a94371;border-radius:18px;background:rgba(15,8,16,.97);backdrop-filter:blur(16px);box-shadow:0 10px 30px #000b}
- body.flow-mode.authenticated .journey-nav button{width:100%;min-height:56px;padding:6px 3px;gap:4px;white-space:normal;border-radius:12px}
- body.flow-mode.authenticated .journey-nav button span{font-size:19px}
- body.flow-mode.authenticated .journey-nav button b{font-size:10px;line-height:1.1;text-align:center;white-space:normal}
+ body.flow-mode.authenticated .app{padding-left:10px;padding-bottom:154px}
+ body.flow-mode.authenticated .journey-nav{position:fixed;left:8px;right:8px;bottom:8px;top:auto;transform:none;z-index:100;width:auto;max-width:none;max-height:none;margin:0;padding:7px;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;overflow:visible;border:1px solid #a94371;border-radius:18px;background:rgba(15,8,16,.97);backdrop-filter:blur(16px);box-shadow:0 10px 30px #000b}
+ body.flow-mode.authenticated .journey-nav button{width:100%;min-width:0;min-height:54px;padding:5px 2px;gap:3px;white-space:normal;border-radius:11px}
+ body.flow-mode.authenticated .journey-nav button span{font-size:18px}
+ body.flow-mode.authenticated .journey-nav button b{font-size:10px;line-height:1.05;text-align:center;white-space:normal}
  body.flow-mode.authenticated .top{padding-left:3px}
  body.flow-mode.authenticated #interactive-dating,body.flow-mode.authenticated #live-demo,body.flow-mode.authenticated #member-hub{scroll-margin-top:10px}
 }
 @media(max-width:380px){
- body.flow-mode.authenticated .app{padding-left:8px;padding-right:8px;padding-bottom:96px}
+ body.flow-mode.authenticated .app{padding-left:8px;padding-right:8px;padding-bottom:148px}
  body.flow-mode.authenticated .journey-nav{left:5px;right:5px;bottom:5px;padding:5px;gap:4px}
- body.flow-mode.authenticated .journey-nav button{min-height:52px}
+ body.flow-mode.authenticated .journey-nav button{min-height:51px}
  body.flow-mode.authenticated .journey-nav button b{font-size:9px}
 }
 </style>
@@ -659,7 +659,7 @@ if(authPanel&&welcomePanel)mainApp.insertBefore(authPanel,welcomePanel);
 const journey=document.createElement("nav");
 journey.className="journey-nav";
 journey.setAttribute("aria-label","Main app pages");
-journey.innerHTML='<button type="button" data-page="discovery" class="active"><span>💞</span><b>Discovery</b></button><button type="button" data-page="live"><span>🔴</span><b>Live Streaming</b></button><button type="button" data-page="night"><span>🌙</span><b>Night Session</b></button>';
+journey.innerHTML='<button type="button" data-page="discovery" class="active"><span>💞</span><b>Dating</b></button><button type="button" data-page="chats"><span>💬</span><b>Messages</b></button><button type="button" data-page="live"><span>🔴</span><b>Live</b></button><button type="button" data-page="night"><span>🌙</span><b>Night</b></button><button type="button" data-page="gifts"><span>🎁</span><b>Gifts</b></button><button type="button" data-page="wallet"><span>👛</span><b>Wallet</b></button><button type="button" data-page="verification"><span>🛡️</span><b>Verify</b></button><button type="button" data-page="profile"><span>👤</span><b>Profile</b></button>';
 authPanel.insertAdjacentElement("afterend",journey);
 const memberHub=document.createElement("section");
 memberHub.id="member-hub";memberHub.className="room";memberHub.style.display="none";
