@@ -143,7 +143,7 @@ body.authenticated .account-menu{display:block}
 /* Discovery home: premium rose-gold member experience */
 body.flow-mode .app{max-width:1240px}
 body.flow-mode.authenticated .top{position:relative;margin:0 auto 12px;max-width:1180px;border-bottom:1px solid #e7bd6244}
-body.flow-mode .journey-nav{position:sticky;top:7px;z-index:25;display:none;grid-template-columns:repeat(8,minmax(0,1fr));gap:8px;width:100%;max-width:1180px;margin:10px auto 18px;padding:9px;border:1px solid #a9437166;border-radius:20px;background:rgba(15,8,16,.94);backdrop-filter:blur(16px);box-shadow:0 12px 32px #0008}
+body.flow-mode .journey-nav{position:sticky;top:7px;z-index:25;display:none;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;width:100%;max-width:1180px;margin:10px auto 18px;padding:9px;border:1px solid #a9437166;border-radius:20px;background:rgba(15,8,16,.94);backdrop-filter:blur(16px);box-shadow:0 12px 32px #0008}
 body.flow-mode.authenticated .journey-nav{display:grid}
 body.flow-mode .journey-nav button{min-width:0;min-height:66px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;padding:9px 5px;border:1px solid transparent;border-radius:14px;background:transparent;color:#d9c4d4;font-size:12px;white-space:nowrap}
 body.flow-mode .journey-nav button span{font-size:20px;line-height:1}
@@ -163,7 +163,7 @@ body.flow-mode #interactive-dating{padding:clamp(13px,2.4vw,28px);border:1px sol
 body.flow-mode #interactive-dating>.roadmap-wrap{display:none}
 body.flow-mode #interactive-dating>h2{margin:4px 0 5px;font:italic 27px Georgia,serif;color:#fff}
 body.flow-mode #interactive-dating>.muted{margin:0 0 16px;line-height:1.55}
-body.flow-mode #member-profile-card{order:3;border-color:#79506c;background:linear-gradient(145deg,#241725,#110d15);box-shadow:0 10px 30px #0005}
+body.flow-mode #member-profile-card{order:3;border-color:#79506c;background:linear-gradient(145deg,#241725,#110d15);box-shadow:0 10px 30px #0005}body.flow-mode.authenticated #member-profile-card{display:none}
 body.flow-mode #interactive-dating>.mini-card:not(#member-profile-card){border-color:#79506c;background:linear-gradient(145deg,#211522,#100b13);box-shadow:0 10px 30px #0005}
 body.flow-mode #discovery-list,.matches-list{gap:12px}
 body.flow-mode .member-card{border-color:#71425e;background:linear-gradient(145deg,#2a1928,#120e16);box-shadow:0 9px 24px #0005}
@@ -188,7 +188,7 @@ body.flow-mode .action{background:linear-gradient(120deg,#ff4b98,#bd155f);box-sh
 body.flow-mode .action.ghost{background:#211522;border:1px solid #a45a7d;box-shadow:none}
 @media(max-width:760px){
  body.flow-mode .app{padding:10px}
- body.flow-mode .journey-nav{display:none;grid-template-columns:repeat(8,minmax(76px,1fr));gap:5px;margin:8px 0 13px;padding:7px;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:thin}
+ body.flow-mode .journey-nav{display:none;grid-template-columns:repeat(3,minmax(76px,1fr));gap:5px;margin:8px 0 13px;padding:7px;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:thin}
  body.flow-mode.authenticated .journey-nav{display:grid}
  body.flow-mode .journey-nav button{min-height:60px;padding:7px 4px}
  body.flow-mode .journey-nav button b{font-size:10px}
@@ -202,7 +202,7 @@ body.flow-mode .action.ghost{background:#211522;border:1px solid #a45a7d;box-sha
 }
 </style></head>
 <body><main class="app">
-<header class="top"><div class="brand">Pata Mpenzi <span>Legit ❤️</span></div><details class="account-menu" id="account-menu"><summary aria-label="Account options" title="Account options">👤</summary><div class="account-menu-panel"><b id="auth-state">Not signed in</b><p class="muted">One account · Member + Admin access when authorized</p><a id="admin-dashboard-link" href="./admin.html" hidden style="display:block;margin:10px 0;padding:11px;border:1px solid #e7bd62;border-radius:11px;text-align:center;text-decoration:none;color:#ffe5b0">Open Admin Dashboard</a><button class="action ghost" id="logout-btn" disabled>Log out</button></div></details></header>
+<header class="top"><div class="brand">Pata Mpenzi <span>Legit ❤️</span></div><details class="account-menu" id="account-menu"><summary aria-label="Account options" title="Account options">👤</summary><div class="account-menu-panel"><b id="auth-state">Not signed in</b><p class="muted">One account · Member + Admin access when authorized</p><button type="button" class="action ghost" id="open-profile" style="width:100%">My Profile</button><button type="button" class="action ghost" id="open-wallet" style="width:100%">My Wallet</button><a id="admin-dashboard-link" href="./admin.html" hidden style="display:block;margin:10px 0;padding:11px;border:1px solid #e7bd62;border-radius:11px;text-align:center;text-decoration:none;color:#ffe5b0">Open Admin Dashboard</a><button class="action ghost" id="logout-btn" disabled>Log out</button></div></details></header>
 
 <section class="welcome-gate" aria-label="Welcome to Pata Mpenzi Legit">
 <div class="sunset-hero">
@@ -292,7 +292,7 @@ body.flow-mode .action.ghost{background:#211522;border:1px solid #a45a7d;box-sha
 <label>Display name<input class="field" id="p-name" maxlength="40" placeholder="Your display name"></label>
 <label>Age (18+)<input class="field" id="p-age" type="number" min="18" max="99" placeholder="Your age"></label>
 <label>City<input class="field" id="p-city" maxlength="40" placeholder="Your city"></label>
-<label>About you<textarea class="field" id="p-about" maxlength="240" rows="3" placeholder="A little about yourself"></textarea></label>
+<label>About you<textarea class="field" id="p-about" maxlength="240" rows="3" placeholder="A little about yourself"></textarea></label><label>What I’m looking for<textarea class="field" id="p-looking-for" maxlength="240" rows="3" placeholder="The qualities and kind of connection you want"></textarea></label>
 <label>Profile photos — minimum 8<input class="field" id="profile-photos" type="file" accept="image/jpeg,image/png,image/webp" multiple></label><p class="muted" id="photo-upload-status">Add at least 8 clear photos. Only your own photos; no private or locked pictures.</p><div id="my-photo-preview" class="my-photo-grid"></div>
 <button class="action" id="save-profile">Save profile online</button>
 <span id="profile-status" class="status" aria-live="polite"></span>
@@ -391,9 +391,9 @@ async function loadOnlineProfile(){
   if(supabaseReady){
    const {data:{user}}=await supa.auth.getUser();if(!user)throw new Error("Please sign in first.");
    const {data,error}=await supa.from("member_profiles").select("display_name,age,city,about").eq("member_id",user.id).maybeSingle();if(error)throw error;
-   const p=data||{};document.querySelector("#p-name").value=p.display_name||"";document.querySelector("#p-age").value=p.age||"";document.querySelector("#p-city").value=p.city||"";document.querySelector("#p-about").value=p.about||"";
+   const p=data||{};document.querySelector("#p-name").value=p.display_name||"";document.querySelector("#p-age").value=p.age||"";document.querySelector("#p-city").value=p.city||"";document.querySelector("#p-about").value=p.about||"";document.querySelector("#p-looking-for").value=p.looking_for||"";
   }else{
-   const {profile}=await apiRequest("/api/profile");document.querySelector("#p-name").value=profile.display_name||"";document.querySelector("#p-age").value=profile.age||"";document.querySelector("#p-city").value=profile.city||"";document.querySelector("#p-about").value=profile.about||"";
+   const {profile}=await apiRequest("/api/profile");document.querySelector("#p-name").value=profile.display_name||"";document.querySelector("#p-age").value=profile.age||"";document.querySelector("#p-city").value=profile.city||"";document.querySelector("#p-about").value=profile.about||"";document.querySelector("#p-looking-for").value=profile.looking_for||"";
   }
  }catch(e){document.querySelector("#profile-status").textContent=e.message}
 }
@@ -453,8 +453,8 @@ async function loadDiscovery(){
   const photoMap=await getDiscoveryPhotos(profiles.map(p=>p.id||p.member_id));
   profiles=profiles.filter(p=>(photoMap.get(p.id||p.member_id)||p.photos||[]).some(url=>typeof url==="string"&&/^https:\/\//i.test(url))||(typeof (p.photo_url||p.avatar_url||p.profile_photo_url||p.photo)==="string"&&/^https:\/\//i.test(p.photo_url||p.avatar_url||p.profile_photo_url||p.photo)));
   if(!profiles.length){status.textContent="No member photos are available yet. Real members appear here after adding at least one profile photo.";return}
-  profiles=profiles.slice(0,5);
-  status.textContent="Showing "+profiles.length+" of 5 people in Discovery. Only real eligible member profiles with photos are displayed.";
+  profiles=profiles.slice(0,6);
+  status.textContent="Showing "+profiles.length+" of up to 6 people in Discovery. Only real eligible member profiles with photos are displayed.";
   profiles.forEach(p=>{
    const card=document.createElement("article");card.className="member-card";
    const gallery=document.createElement("div");gallery.className="member-gallery";const galleryPhotos=photoMap.get(p.id||p.member_id)||p.photos||[];galleryPhotos.slice(0,12).forEach((url,i)=>{if(typeof url!=="string"||!/^https:\/\//i.test(url))return;const img=document.createElement("img");img.src=url;img.alt=(p.display_name||"Member")+" photo "+(i+1);img.loading="lazy";gallery.append(img)});const count=document.createElement("span");count.className="member-gallery-count";count.textContent=galleryPhotos.length+" profile photos";gallery.append(count);card.append(gallery);const photo=document.createElement("img");photo.className="member-photo";photo.alt="Profile photo for "+(p.display_name||"member");photo.loading="lazy";
@@ -465,7 +465,7 @@ async function loadDiscovery(){
    const body=document.createElement("div");body.className="member-card-body";
    const name=document.createElement("h4");name.textContent=p.display_name||"Pata Mpenzi member";body.append(name);
    const details=document.createElement("p");details.className="member-meta";details.textContent=[p.age?p.age+" years":"Age not shared",p.city||"Location not shared"].join(" · ");body.append(details);
-   const about=document.createElement("p");about.textContent=p.about||"Open to making a genuine connection.";body.append(about);
+   const about=document.createElement("p");about.textContent=p.about||"Open to making a genuine connection.";body.append(about);const looking=document.createElement("p");looking.className="member-meta";looking.textContent="Looking for: "+(p.looking_for||p.lookingFor||"A genuine, respectful connection.");body.append(looking);
    if(p.liked_you){const mutual=document.createElement("p");mutual.textContent="💗 This member has liked you — like back to create a match.";body.append(mutual)}
    const actions=document.createElement("div");actions.className="member-card-actions";
    const like=document.createElement("button");like.className="action";like.type="button";like.dataset.like=p.id;like.textContent=p.liked_you?"💞 Like back & match":"💗 Like profile";actions.append(like);
@@ -590,7 +590,7 @@ document.querySelector("#login-btn").addEventListener("click",async()=>{
   if(supabaseReady){const {data,error}=await supa.auth.signInWithPassword({email,password});if(error)throw error;ownerLogin=ownerLogin||String(data.user?.email||"").toLowerCase()===ownerEmail;renderAuth(data.user);authMsg("Signed in to your permanent online account.");await loadOnlineProfile();await loadMyPhotos();}
   else{const data=await apiRequest("/api/auth/login",{email,password,totpCode});ownerLogin=ownerLogin||data.member?.is_admin===true||data.member?.is_owner===true||["owner","super_admin"].includes(String(data.member?.admin_role||"").toLowerCase());renderAuth(data.member);authMsg("Signed in to your permanent online account.");await loadOnlineProfile();}
   document.querySelector("#login-pass").value="";document.querySelector("#login-totp").value="";
-  if(ownerLogin){window.location.replace("./admin.html");return;}
+
   enterMemberApp();
  }catch(e){authMsg(e.message)}finally{b.disabled=false;b.textContent="Login"}
 });
@@ -599,11 +599,11 @@ document.querySelector("#logout-btn").addEventListener("click",async()=>{
  catch(e){authMsg(e.message)}
 });
 document.querySelector("#save-profile").addEventListener("click",async()=>{
- const profile={display_name:document.querySelector("#p-name").value.trim(),age:document.querySelector("#p-age").value?Number(document.querySelector("#p-age").value):null,city:document.querySelector("#p-city").value.trim(),about:document.querySelector("#p-about").value.trim()};
+ const profile={display_name:document.querySelector("#p-name").value.trim(),age:document.querySelector("#p-age").value?Number(document.querySelector("#p-age").value):null,city:document.querySelector("#p-city").value.trim(),about:document.querySelector("#p-about").value.trim(),looking_for:document.querySelector("#p-looking-for").value.trim()};
  if(profile.age!==null&&profile.age<18){document.querySelector("#profile-status").textContent="This app is for adults 18+.";return}
  try{
   if(supabaseReady){const {data:{user}}=await supa.auth.getUser();if(!user)throw new Error("Please sign in first.");const {error}=await supa.from("member_profiles").upsert({member_id:user.id,...profile},{onConflict:"member_id"});if(error)throw error;}
-  else await apiRequest("/api/profile",{displayName:profile.display_name,age:profile.age,city:profile.city,about:profile.about});
+  else await apiRequest("/api/profile",{displayName:profile.display_name,age:profile.age,city:profile.city,about:profile.about,lookingFor:profile.looking_for});
   document.querySelector("#profile-status").textContent="Saved to your online account ✓";
  }catch(e){document.querySelector("#profile-status").textContent=e.message}
 });
@@ -629,7 +629,7 @@ if(authPanel&&welcomePanel)mainApp.insertBefore(authPanel,welcomePanel);
 const journey=document.createElement("nav");
 journey.className="journey-nav";
 journey.setAttribute("aria-label","Main app pages");
-journey.innerHTML='<button type="button" data-page="discovery" class="active"><span>💞</span><b>Discovery</b></button><button type="button" data-page="chats"><span>💬</span><b>Chats</b></button><button type="button" data-page="live"><span>🔴</span><b>Live</b></button><button type="button" data-page="night"><span>🌙</span><b>Night Session</b></button><button type="button" data-page="wallet"><span>👛</span><b>Wallet</b></button><button type="button" data-page="gifts"><span>🎁</span><b>Gifts</b></button><button type="button" data-page="verification"><span>🛡️</span><b>Verify</b></button><button type="button" data-page="profile"><span>👤</span><b>Profile</b></button>';
+journey.innerHTML='<button type="button" data-page="discovery" class="active"><span>💞</span><b>Discovery</b></button><button type="button" data-page="live"><span>🔴</span><b>Live Streaming</b></button><button type="button" data-page="night"><span>🌙</span><b>Night Session</b></button>';
 authPanel.insertAdjacentElement("afterend",journey);
 const memberHub=document.createElement("section");
 memberHub.id="member-hub";memberHub.className="room";memberHub.style.display="none";
@@ -736,9 +736,11 @@ function showJourneyPage(page){
  journey.querySelectorAll("button").forEach(b=>b.classList.toggle("active",b.dataset.page===page));
  if(page==="discovery")discoveryPanel.scrollIntoView({behavior:"smooth",block:"start"});
  else if(page==="live")livePanel.scrollIntoView({behavior:"smooth",block:"start"});
- else{renderHubPage(page);memberHub.scrollIntoView({behavior:"smooth",block:"start"});}
+ else{renderHubPage(page);if(page==="profile"){const editor=document.querySelector("#member-profile-card");if(editor)memberHub.querySelector("#hub-content").append(editor);}memberHub.scrollIntoView({behavior:"smooth",block:"start"});}
 }
 journey.querySelectorAll("button").forEach(b=>b.addEventListener("click",()=>showJourneyPage(b.dataset.page)));
+document.querySelector("#open-profile").addEventListener("click",()=>{document.querySelector("#account-menu").open=false;showJourneyPage("profile")});
+document.querySelector("#open-wallet").addEventListener("click",()=>{document.querySelector("#account-menu").open=false;showJourneyPage("wallet")});
 let safetyReminderTimer=null;
 async function checkSafetyReminder(){
  if(!document.body.classList.contains("authenticated")||supabaseReady)return;
