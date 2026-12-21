@@ -64,7 +64,7 @@ jobs:
           grep -q 'api/security/alerts' backend/server.js
           grep -q 'account-export' index.html
           grep -q 'staff-save' admin.html
-          grep -q 'Your profile meets the photo requirement' index.html
+          grep -q 'Your first photo is your permanent main profile picture' index.html
           grep -q 'myPhotoRows.length+files.length>6' index.html
           grep -q 'Profile photos — upload up to 6 clear photos' index.html
           grep -q 'api/support/tickets' backend/server.js
