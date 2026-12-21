@@ -798,6 +798,8 @@ app.post("/api/live/rooms/:id/end",requireAuth,async(req,res)=>{
 });
 
 app.post("/api/verification/selfie",requireAuth,express.raw({type:["image/jpeg","image/png","image/webp"],limit:"8mb"}),async(req,res)=>{
+ const photoCheck=await pool.query("SELECT COUNT(*)::int AS total,MAX(created_at) AS latest_photo_at FROM member_profile_photos WHERE member_id=$1",[req.member.id]);
+ if(photoCheck.rows[0].total<4)return res.status(403).json({error:"Upload at least four profile photos before camera verification.",requiredPhotos:4,uploadedPhotos:photoCheck.rows[0].total});
  const contentType=String(req.get("content-type")||"").split(";")[0].toLowerCase();
  if(!["image/jpeg","image/png","image/webp"].includes(contentType)||!Buffer.isBuffer(req.body)||!req.body.length)return res.status(400).json({error:"Capture a valid JPG, PNG or WebP selfie."});
  const validSignature=contentType==="image/jpeg"?req.body[0]===0xff&&req.body[1]===0xd8&&req.body[2]===0xff:contentType==="image/png"?req.body.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])):req.body.subarray(0,4).toString("ascii")==="RIFF"&&req.body.subarray(8,12).toString("ascii")==="WEBP";
@@ -806,8 +808,8 @@ app.post("/api/verification/selfie",requireAuth,express.raw({type:["image/jpeg",
  try{
   const saved=await pool.query("INSERT INTO verification_selfies(member_id,content_type,image_data) VALUES($1,$2,$3) RETURNING id,created_at",[req.member.id,contentType,req.body]);
   const request=await pool.query("INSERT INTO verification_requests(member_id,selfie_storage_key) VALUES($1,$2) RETURNING id,status,created_at",[req.member.id,"db-selfie:"+saved.rows[0].id]);
-  await audit(req.member.id,"verification.selfie.uploaded",String(request.rows[0].id),{bytes:req.body.length,providerReviewPending:true});
-  res.status(201).json({verification:request.rows[0],message:"Your selfie is stored privately and your request is queued. Face matching and liveness still require a trusted verification provider; no badge is issued yet."});
+  await audit(req.member.id,"verification.selfie.uploaded",String(request.rows[0].id),{bytes:req.body.length,profilePhotoCount:photoCheck.rows[0].total,providerReviewPending:true});
+  res.status(201).json({verification:request.rows[0],requiredPhotos:4,uploadedPhotos:photoCheck.rows[0].total,providerConfigured:!!(process.env.SMILE_ID_PARTNER_ID&&process.env.SMILE_ID_API_KEY),message:"Your selfie is stored privately. Verification remains pending until trusted face-match, liveness and required review pass; no badge is issued yet."});
  }catch(e){console.error("verification selfie upload failed",e.message);res.status(500).json({error:"Could not securely save your verification selfie."})}
 });
 
