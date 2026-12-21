@@ -8,7 +8,7 @@ import jwt from "jsonwebtoken";
 import pg from "pg";
 import crypto from "node:crypto";
 import { base32Encode, verifyTotp } from "./security.js";
-import { AccessToken } from "livekit-server-sdk";
+import { AccessToken, RoomServiceClient } from "livekit-server-sdk";
 
 const app = express();
 const { Pool } = pg;
@@ -954,6 +954,39 @@ app.post("/api/safety/acknowledge",requireAuth,async(req,res)=>{
  try{const now=new Date();await pool.query("INSERT INTO safety_acknowledgements(member_id,reminder_due_at) VALUES($1,$2) ON CONFLICT DO NOTHING",[req.member.id,now]);await audit(req.member.id,"safety.reminder.acknowledged");res.json({acknowledged:true,nextReminderAt:new Date(now.getTime()+24*60*60*1000)})}
  catch(e){res.status(500).json({error:"Could not save safety acknowledgement."})}
 });
+function liveCallRoom(id){return "pata-call-"+String(id).replace(/[^a-zA-Z0-9-]/g,"");}
+function liveCallService(){
+ const {LIVEKIT_URL,LIVEKIT_API_KEY,LIVEKIT_API_SECRET}=process.env;
+ if(!LIVEKIT_URL||!LIVEKIT_API_KEY||!LIVEKIT_API_SECRET)return null;
+ return new RoomServiceClient(LIVEKIT_URL,LIVEKIT_API_KEY,LIVEKIT_API_SECRET);
+}
+async function closeLiveCall(id){
+ const service=liveCallService();if(!service)return;
+ try{await service.deleteRoom(liveCallRoom(id));}catch(e){if(!/not found|does not exist/i.test(String(e.message||e)))console.error("LiveKit call cleanup failed",e.message);}
+}
+async function expireLiveCall(id){
+ try{
+  const ended=await pool.query("UPDATE call_sessions SET status='ended',ended_at=LEAST(NOW(),started_at+INTERVAL '45 seconds') WHERE id=$1 AND status='accepted' AND started_at<=NOW()-INTERVAL '45 seconds' RETURNING id",[id]);
+  if(ended.rowCount)await closeLiveCall(id);
+ }catch(e){console.error("45-second call expiry failed",e.message);}
+}
+app.get("/api/calls",requireAuth,requireMemberVerified,async(req,res)=>{
+ try{
+  const r=await pool.query(`
+   SELECT c.id,c.caller_id,c.recipient_id,c.mode,c.status,c.requested_at,c.started_at,
+    COALESCE(cp.display_name,'Member') AS caller_name,
+    COALESCE(rp.display_name,'Member') AS recipient_name
+   FROM call_sessions c
+   LEFT JOIN member_profiles cp ON cp.member_id=c.caller_id
+   LEFT JOIN member_profiles rp ON rp.member_id=c.recipient_id
+   WHERE (c.caller_id=$1 OR c.recipient_id=$1)
+    AND c.status IN ('requested','accepted')
+    AND c.requested_at>NOW()-INTERVAL '3 minutes'
+   ORDER BY c.requested_at DESC LIMIT 20
+  `,[req.member.id]);
+  res.set("Cache-Control","no-store");res.json({calls:r.rows});
+ }catch(e){res.status(500).json({error:"Could not load call requests."});}
+});
 app.post("/api/calls",requireAuth,requireMemberVerified,async(req,res)=>{
  const recipient=String(req.body?.recipientId||"");const mode=String(req.body?.mode||"");
  if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(recipient)||recipient===req.member.id||!["voice","video"].includes(mode))return res.status(400).json({error:"Choose a valid match and either voice or video."});
@@ -971,6 +1004,7 @@ app.post("/api/calls",requireAuth,requireMemberVerified,async(req,res)=>{
 });
 
 app.post("/api/calls/:id/accept",requireAuth,requireMemberVerified,async(req,res)=>{
+ if(!liveCallService())return res.status(503).json({error:"Calling media is not configured. No call allowance has been consumed."});
  const client=await pool.connect();
  try{
   await client.query("BEGIN");
@@ -982,15 +1016,30 @@ app.post("/api/calls/:id/accept",requireAuth,requireMemberVerified,async(req,res
   const r=await client.query("UPDATE call_sessions SET status='accepted',started_at=NOW() WHERE id=$1 RETURNING id,mode,started_at",[c.id]);
   await client.query("COMMIT");
   await audit(req.member.id,"call.accepted",req.params.id,{maxSeconds:45,callerAllowanceConsumed:1});
-  res.json({call:r.rows[0],maxDurationSeconds:45,message:"Accepted. Call ends after 45 seconds; a real-time media provider is still required."});
+  const timer=setTimeout(()=>{expireLiveCall(req.params.id);},45000);timer.unref?.();
+  res.json({call:r.rows[0],maxDurationSeconds:45,roomName:liveCallRoom(req.params.id),message:"Call connected securely. The server will end the media room after 45 seconds."});
  }catch(e){await client.query("ROLLBACK").catch(()=>{});res.status(500).json({error:"Could not accept call."})}
  finally{client.release()}
+});
+app.get("/api/calls/:id/token",requireAuth,requireMemberVerified,async(req,res)=>{
+ try{
+  const r=await pool.query("SELECT id,caller_id,recipient_id,mode,status,started_at FROM call_sessions WHERE id=$1 AND (caller_id=$2 OR recipient_id=$2) AND status='accepted'",[req.params.id,req.member.id]);
+  if(!r.rowCount)return res.status(404).json({error:"This call is not accepted or is no longer available."});
+  const call=r.rows[0],remaining=45-Math.floor((Date.now()-new Date(call.started_at).getTime())/1000);
+  if(remaining<=0){await expireLiveCall(call.id);return res.status(410).json({error:"The 45-second call has ended."});}
+  const {LIVEKIT_URL,LIVEKIT_API_KEY,LIVEKIT_API_SECRET}=process.env;
+  if(!LIVEKIT_URL||!LIVEKIT_API_KEY||!LIVEKIT_API_SECRET)return res.status(503).json({error:"Calling media is not configured."});
+  const roomName=liveCallRoom(call.id),token=new AccessToken(LIVEKIT_API_KEY,LIVEKIT_API_SECRET,{identity:req.member.id,ttl:"60s"});
+  token.addGrant({roomJoin:true,room:roomName,canPublish:true,canSubscribe:true});
+  res.set("Cache-Control","no-store");
+  res.json({url:LIVEKIT_URL,token:await token.toJwt(),roomName,mode:call.mode,secondsRemaining:remaining});
+ }catch(e){console.error("call token failed",e.message);res.status(500).json({error:"Could not authorize this call."});}
 });
 app.post("/api/calls/:id/end",requireAuth,requireMemberVerified,async(req,res)=>{
  try{
   const r=await pool.query("UPDATE call_sessions SET status='ended',ended_at=CASE WHEN started_at IS NULL THEN NOW() ELSE LEAST(NOW(),started_at+INTERVAL '45 seconds') END WHERE id=$1 AND (caller_id=$2 OR recipient_id=$2) AND status IN ('requested','accepted') RETURNING id,status,started_at,ended_at",[req.params.id,req.member.id]);
   if(!r.rowCount)return res.status(404).json({error:"Call session not found."});
-  await audit(req.member.id,"call.ended",req.params.id,{hardLimitSeconds:45});res.json({call:r.rows[0],maxDurationSeconds:45});
+  await closeLiveCall(req.params.id);await audit(req.member.id,"call.ended",req.params.id,{hardLimitSeconds:45});res.json({call:r.rows[0],maxDurationSeconds:45});
  }catch(e){res.status(500).json({error:"Could not end call."})}
 });
 app.get("/api/gifts",requireAuth,requireMemberVerified,async(_req,res)=>{
