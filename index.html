@@ -320,7 +320,7 @@ body.flow-mode.authenticated .app{padding-bottom:112px}
 <label>Age (18+)<input class="field" id="p-age" type="number" min="18" max="99" placeholder="Your age"></label>
 <label>City<input class="field" id="p-city" maxlength="40" placeholder="Your city"></label>
 <label>About you<textarea class="field" id="p-about" maxlength="240" rows="3" placeholder="A little about yourself"></textarea></label><label>What I’m looking for<textarea class="field" id="p-looking-for" maxlength="240" rows="3" placeholder="The qualities and kind of connection you want"></textarea></label>
-<label>Profile photos — minimum 8<input class="field" id="profile-photos" type="file" accept="image/jpeg,image/png,image/webp" multiple></label><p class="muted" id="photo-upload-status">Add at least 8 clear photos. Only your own photos; no private or locked pictures.</p><div id="my-photo-preview" class="my-photo-grid"></div>
+<label>Profile photos — upload up to 6 clear photos<input class="field" id="profile-photos" type="file" accept="image/jpeg,image/png,image/webp" multiple></label><p class="muted" id="photo-upload-status">Your first photo is your permanent main profile picture. Add up to 5 more recent photos. Your face must be clearly visible in every photo. Face matching and liveness must be approved before a verification badge is shown. Only your own photos; no private or locked pictures.</p><div id="my-photo-preview" class="my-photo-grid"></div>
 <button class="action" id="save-profile">Save profile online</button>
 <span id="profile-status" class="status" aria-live="polite"></span>
 </div>
@@ -390,14 +390,14 @@ async function loadMyPhotos(){
   const {data,error}=await supa.from("member_photos").select("id,storage_path,sort_order").eq("member_id",currentMemberId).order("sort_order");
   if(error)throw error;myPhotoRows=data||[];preview.replaceChildren();
   for(const row of myPhotoRows){const {data:signed,error:signError}=await supa.storage.from("member-photos").createSignedUrl(row.storage_path,3600);if(signError)throw signError;const wrap=document.createElement("div");wrap.className="my-photo-item";const img=document.createElement("img");img.src=signed.signedUrl;img.alt="Your profile photo";img.loading="lazy";const remove=document.createElement("button");remove.type="button";remove.className="action ghost";remove.textContent="Remove";remove.addEventListener("click",()=>removeMyPhoto(row));wrap.append(img,remove);preview.append(wrap)}
-  status.textContent=myPhotoRows.length+"/8 photos saved. "+(myPhotoRows.length>=8?"Your profile meets the photo requirement.":"Add "+(8-myPhotoRows.length)+" more photo(s) to appear in Discovery.");
+  status.textContent=myPhotoRows.length+"/6 photos saved. "+(myPhotoRows.length>=1?"Your first photo is the main profile picture.":"Upload your first photo to establish your permanent profile picture.");
  }catch(e){status.textContent="Photo gallery: "+e.message}
 }
 document.querySelector("#profile-photos").addEventListener("change",async e=>{
  const files=[...(e.target.files||[])];if(!files.length)return;
  const status=document.querySelector("#photo-upload-status");
  if(!supabaseReady||!currentMemberId){status.textContent="Sign in with the connected photo storage account to upload photos.";return}
- if(myPhotoRows.length+files.length>12){status.textContent="You can keep up to 12 profile photos.";e.target.value="";return}
+ if(myPhotoRows.length+files.length>6){status.textContent="You can keep up to 6 profile photos. Your first uploaded photo is the main profile picture.";e.target.value="";return}
  if(files.some(x=>!/^image\/(jpeg|png|webp)$/.test(x.type)||x.size>8*1024*1024)){status.textContent="Use JPG, PNG or WebP photos up to 8 MB each.";e.target.value="";return}
  try{
   for(const file of files){
@@ -409,7 +409,7 @@ document.querySelector("#profile-photos").addEventListener("change",async e=>{
    if(rowErr){await supa.storage.from("member-photos").remove([path]);throw rowErr}
    myPhotoRows.push({storage_path:path,sort_order:myPhotoRows.length});
   }
-  status.textContent="Photos uploaded successfully.";await loadMyPhotos();await loadDiscovery();
+  status.textContent="Photos saved to your account. The first photo is your main profile picture; face matching still requires trusted review.";await loadMyPhotos();await loadDiscovery();
  }catch(err){status.textContent="Upload stopped: "+err.message}
  e.target.value="";
 });
@@ -452,7 +452,7 @@ async function getDiscoveryPhotos(memberIds){
  const {data,error}=await supa.from("member_photos").select("member_id,storage_path,sort_order").in("member_id",memberIds).order("sort_order");
  if(error)throw error;
  const map=new Map();
- for(const row of data||[]){if(!map.has(row.member_id))map.set(row.member_id,[]);if(map.get(row.member_id).length>=12)continue;const {data:signed,error:signError}=await supa.storage.from("member-photos").createSignedUrl(row.storage_path,3600);if(signError)throw signError;map.get(row.member_id).push(signed.signedUrl)}
+ for(const row of data||[]){if(!map.has(row.member_id))map.set(row.member_id,[]);if(map.get(row.member_id).length>=6)continue;const {data:signed,error:signError}=await supa.storage.from("member-photos").createSignedUrl(row.storage_path,3600);if(signError)throw signError;map.get(row.member_id).push(signed.signedUrl)}
  return map;
 }
 async function loadDiscovery(){
@@ -484,7 +484,7 @@ async function loadDiscovery(){
   status.textContent="Showing "+profiles.length+" of up to 6 people in Discovery. Only real eligible member profiles with photos are displayed.";
   profiles.forEach(p=>{
    const card=document.createElement("article");card.className="member-card";
-   const gallery=document.createElement("div");gallery.className="member-gallery";const galleryPhotos=photoMap.get(p.id||p.member_id)||p.photos||[];galleryPhotos.slice(0,12).forEach((url,i)=>{if(typeof url!=="string"||!/^https:\/\//i.test(url))return;const img=document.createElement("img");img.src=url;img.alt=(p.display_name||"Member")+" photo "+(i+1);img.loading="lazy";gallery.append(img)});const count=document.createElement("span");count.className="member-gallery-count";count.textContent=galleryPhotos.length+" profile photos";gallery.append(count);card.append(gallery);const photo=document.createElement("img");photo.className="member-photo";photo.alt="Profile photo for "+(p.display_name||"member");photo.loading="lazy";
+   const gallery=document.createElement("div");gallery.className="member-gallery";const galleryPhotos=photoMap.get(p.id||p.member_id)||p.photos||[];galleryPhotos.slice(0,6).forEach((url,i)=>{if(typeof url!=="string"||!/^https:\/\//i.test(url))return;const img=document.createElement("img");img.src=url;img.alt=(p.display_name||"Member")+" photo "+(i+1);img.loading="lazy";gallery.append(img)});const count=document.createElement("span");count.className="member-gallery-count";count.textContent=galleryPhotos.length+" profile photos";gallery.append(count);card.append(gallery);const photo=document.createElement("img");photo.className="member-photo";photo.alt="Profile photo for "+(p.display_name||"member");photo.loading="lazy";
    const photoUrl=p.photo_url||p.avatar_url||p.profile_photo_url||p.photo||"";
    if(typeof photoUrl==="string"&&/^https:\/\//i.test(photoUrl)){photo.src=photoUrl;photo.onerror=()=>{photo.removeAttribute("src");photo.alt="No profile photo uploaded";photo.style.display="none"}}
    else{photo.alt="No profile photo uploaded";photo.style.display="none"}
