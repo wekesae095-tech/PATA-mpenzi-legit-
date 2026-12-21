@@ -10,6 +10,7 @@ import crypto from "node:crypto";
 import { base32Encode, verifyTotp } from "./security.js";
 import { CALL_MAX_SECONDS, callRoomName, callSecondsRemaining } from "./call-policy.js";
 import { AccessToken, RoomServiceClient } from "livekit-server-sdk";
+import { normalizeMpesaPhone } from "./mpesa.js";
 
 const app = express();
 const { Pool } = pg;
@@ -351,9 +352,10 @@ app.get("/healthz", async (_req,res) => {
       database:"connected",
       version:process.env.RENDER_GIT_COMMIT||"unknown",
       integrations:{
-        didit:!!(process.env.DIDIT_API_KEY&&String(process.env.DIDIT_ENVIRONMENT||"").toLowerCase()==="production"),
+        didit:!!(process.env.DIDIT_API_KEY&&process.env.DIDIT_WORKFLOW_ID&&process.env.DIDIT_WEBHOOK_SECRET),
         livekit:!!(process.env.LIVEKIT_URL&&process.env.LIVEKIT_API_KEY&&process.env.LIVEKIT_API_SECRET),
-        paymentConfirmation:false,
+        mpesaStkPush:!!(process.env.MPESA_CONSUMER_KEY&&process.env.MPESA_CONSUMER_SECRET&&process.env.MPESA_PASSKEY&&process.env.MPESA_SHORTCODE&&process.env.MPESA_CALLBACK_URL),
+        mpesaEnvironment:String(process.env.MPESA_ENVIRONMENT||"sandbox").toLowerCase(),
         aiSupport:!!process.env.OPENAI_API_KEY
       }
     });
@@ -780,12 +782,7 @@ function mpesaTimestamp(){
  const v=Object.fromEntries(parts.map(x=>[x.type,x.value]));
  return v.year+v.month+v.day+v.hour+v.minute+v.second;
 }
-function normalizeMpesaPhone(value){
- let digits=String(value||"").replace(/\\D/g,"");
- if(digits.startsWith("0"))digits="254"+digits.slice(1);
- if(digits.startsWith("7")||digits.startsWith("1"))digits="254"+digits;
- return /^254[17]\\d{8}$/.test(digits)?digits:null;
-}
+
 app.post("/api/payments/mpesa/stk-push",requireAuth,requireMemberVerified,async(req,res)=>{
  const phone=normalizeMpesaPhone(req.body?.phoneNumber),planKey=String(req.body?.planKey||""),plan=PLAN_RULES[planKey];
  if(!phone)return res.status(400).json({error:"Enter a valid Kenyan Safaricom number, for example 0712345678."});
