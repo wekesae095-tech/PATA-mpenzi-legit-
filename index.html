@@ -213,9 +213,12 @@ button,.journey-nav button,.tile{min-height:44px}
 .member-card:focus-visible,button:focus-visible,a:focus-visible,[role="button"]:focus-visible{outline:2px solid #ff8fbd;outline-offset:3px}
 .member-card img{pointer-events:none}
 .member-profile-viewer{touch-action:pan-y}
+/* Access is the first screen: do not show the old marketing/welcome splash. */
+.welcome-gate{display:none!important}
+body.flow-mode .welcome-gate{display:none!important}
 </style>
 </head>
-<body><main class="app">
+<body class="flow-mode"><main class="app">
 <header class="top"><div class="brand">Pata Mpenzi <span>Legit ❤️</span></div><details class="account-menu" id="account-menu"><summary aria-label="Account options" title="Account options">👤</summary><div class="account-menu-panel"><b id="auth-state">Not signed in</b><p class="muted">One account · Member + Admin access when authorized</p><button type="button" class="action ghost" id="open-profile" style="width:100%">My Profile</button><button type="button" class="action ghost" id="open-wallet" style="width:100%">My Wallet</button><a id="admin-dashboard-link" href="./admin.html" hidden style="display:block;margin:10px 0;padding:11px;border:1px solid #e7bd62;border-radius:11px;text-align:center;text-decoration:none;color:#ffe5b0">Open Admin Dashboard</a><button class="action ghost" id="logout-btn" disabled>Log out</button></div></details></header>
 
 <section class="welcome-gate" aria-label="Welcome to Pata Mpenzi Legit">
@@ -731,7 +734,7 @@ const authPanel=document.querySelector("#auth-panel");
 const discoveryPanel=document.querySelector("#interactive-dating");
 const livePanel=document.querySelector("#live-demo");
 const welcomePanel=document.querySelector(".welcome-gate");
-if(authPanel&&welcomePanel)mainApp.insertBefore(authPanel,welcomePanel);
+if(authPanel&&welcomePanel){mainApp.insertBefore(authPanel,welcomePanel);welcomePanel.remove();}
 const journey=document.createElement("nav");
 journey.className="journey-nav";
 journey.setAttribute("aria-label","Main app pages");
@@ -981,6 +984,6 @@ document.querySelector("#back-to-discovery").addEventListener("click",()=>showJo
 
 // First-time visitors land directly on Register; returning signed-in members are routed to Discovery by session restore.
 if(!document.body.classList.contains("authenticated")) openAccessForm("register");
-if("serviceWorker" in navigator && location.protocol.startsWith("http")) navigator.serviceWorker.register("./sw.js").catch(()=>{});
+if("serviceWorker" in navigator && location.protocol.startsWith("http")) navigator.serviceWorker.register("./sw.js",{updateViaCache:"none"}).catch(()=>{});
 </script><!-- Render sync: publish the latest tested profile and mobile touch updates. -->
 </body></html>
