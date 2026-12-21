@@ -1244,7 +1244,7 @@ app.get("/api/admin/live",requireAuth,requireAdmin,requireAdminRoles("finance"),
    pool.query("SELECT COALESCE(SUM(available_kes),0)::bigint AS outstanding_kes,COUNT(*)::int AS creators FROM creator_balances WHERE available_kes>0"),
    pool.query("SELECT COUNT(*)::int AS active FROM member_live_passes WHERE ends_at>NOW()")
   ]);
-  res.json({rooms:rooms.rows,gifts:gifts.rows[0],creatorEarnings:earnings.rows[0],activePasses:passes.rows[0].active,integrations:{livekit:!!(process.env.LIVEKIT_URL&&process.env.LIVEKIT_API_KEY&&process.env.LIVEKIT_API_SECRET),paymentWebhook:false}});
+  res.json({rooms:rooms.rows,gifts:gifts.rows[0],creatorEarnings:earnings.rows[0],activePasses:passes.rows[0].active,integrations:{livekit:!!(process.env.LIVEKIT_URL&&process.env.LIVEKIT_API_KEY&&process.env.LIVEKIT_API_SECRET),paymentWebhook:!!(process.env.MPESA_CONSUMER_KEY&&process.env.MPESA_CONSUMER_SECRET&&process.env.MPESA_PASSKEY&&process.env.MPESA_SHORTCODE)}});
  }catch(e){console.error("admin live overview failed",e.message);res.status(500).json({error:"Could not load Live/Night Session overview."})}
 });
 app.get("/api/admin/reports",requireAuth,requireAdmin,requireAdminRoles("safety"),async(req,res)=>{
@@ -1500,7 +1500,7 @@ app.post("/api/admin/support/:id/resolve",requireAuth,requireSupportOwner,async(
 });
 
 app.get("/api/integrations/status",requireAuth,async(_req,res)=>{
- const paymentProviderConfigured=false;
+ const paymentProviderConfigured=!!(process.env.MPESA_CONSUMER_KEY&&process.env.MPESA_CONSUMER_SECRET&&process.env.MPESA_PASSKEY&&process.env.MPESA_SHORTCODE);
  const livekit=!!(process.env.LIVEKIT_URL&&process.env.LIVEKIT_API_KEY&&process.env.LIVEKIT_API_SECRET);
  const openai=!!process.env.OPENAI_API_KEY;
  const didit=!!(process.env.DIDIT_API_KEY&&process.env.DIDIT_WORKFLOW_ID&&process.env.DIDIT_WEBHOOK_SECRET);
