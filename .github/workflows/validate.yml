@@ -47,6 +47,9 @@ jobs:
           grep -q 'gift.received' backend/server.js
           test -s backend/security.js
           test -s backend/test/security.test.js
+          grep -q 'express.raw({type:["image/jpeg"],limit:"8mb"})' backend/server.js
+          grep -q 'Exactly four profile photos are required' backend/server.js
+          grep -q 'submittedComparisons:4' backend/server.js
           grep -q 'api/gifts/send' backend/server.js
           grep -q 'api/account/export' backend/server.js
           grep -q 'api/account/close' backend/server.js
