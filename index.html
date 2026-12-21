@@ -84,7 +84,7 @@ body.flow-mode .journey-next button{border:0;border-radius:24px;padding:13px 20p
 .roadmap-items li{padding-left:2px}
 .roadmap-note{font-size:11px;color:#9f8d9d;margin:12px 2px 0}
 @media(max-width:480px){.roadmap-wrap{padding:13px}.roadmap-phase summary{gap:8px;padding:11px}.roadmap-title{font-size:13px}.roadmap-state{font-size:9px;padding:4px 6px}.roadmap-items{padding-left:48px}}
-.member-card{background:#211725;border:1px solid #563149;border-radius:14px;padding:14px;min-width:0}.member-card h4{margin:0 0 7px;color:#ffd5e6;font-size:18px}.member-card p{margin:5px 0;color:#d8cbd7;overflow-wrap:anywhere}.member-card .action{margin-top:10px;width:100%}.member-card .muted{font-size:13px}
+.member-profile-viewer{position:fixed;inset:0;z-index:1000;background:#09060beF;display:grid;place-items:center;padding:14px;overflow:auto}.member-profile-viewer[hidden]{display:none}.member-profile-sheet{width:min(760px,100%);max-height:92vh;overflow:auto;background:linear-gradient(145deg,#2a1928,#100b13);border:1px solid #d8ae63;border-radius:20px;padding:18px;box-shadow:0 20px 70px #000b}.member-profile-head{display:flex;align-items:center;justify-content:space-between;gap:12px;position:sticky;top:-18px;background:#211522;padding:8px 0;z-index:2}.member-profile-photos{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin:14px 0}.member-profile-photos img{width:100%;max-height:420px;aspect-ratio:4/5;object-fit:cover;border-radius:12px}.member-card{cursor:pointer;}.member-card{background:#211725;border:1px solid #563149;border-radius:14px;padding:14px;min-width:0}.member-card h4{margin:0 0 7px;color:#ffd5e6;font-size:18px}.member-card p{margin:5px 0;color:#d8cbd7;overflow-wrap:anywhere}.member-card .action{margin-top:10px;width:100%}.member-card .muted{font-size:13px}
 
 /* Premium romantic visual refresh */
 :root{--gold:#e7bd62;--rose:#ff8fbd;--glass:rgba(18,10,18,.78)}
@@ -332,6 +332,14 @@ body.flow-mode.authenticated .app{padding-bottom:112px}
 <p class="muted">Real adult member profiles from the database. Like someone to save your interest; mutual likes become matches.</p>
 <div id="discovery-status" class="status" aria-live="polite">Loading member profiles…</div>
 <div id="discovery-list" class="feature-grid" style="margin-top:12px"></div>
+<div id="member-profile-viewer" class="member-profile-viewer" hidden aria-modal="true" role="dialog" aria-label="Member profile">
+ <section class="member-profile-sheet">
+  <div class="member-profile-head"><h2 id="member-view-name">Member profile</h2><button type="button" class="action ghost" id="close-member-profile">Close ✕</button></div>
+  <div id="member-view-photos" class="member-profile-photos"></div>
+  <div id="member-view-details"></div>
+  <div class="member-card-actions"><button type="button" class="action" id="member-view-like">💗 Like profile</button><button type="button" class="action ghost" id="member-view-chat" hidden>💬 Open chat</button></div>
+ </section>
+</div>
 <h3 style="margin-top:20px">💗 Your matches</h3>
 <div id="matches-status" class="status" aria-live="polite">Loading matches…</div>
 <div id="matches-list" class="feature-grid" style="margin-top:10px"></div>
@@ -507,13 +515,13 @@ async function loadDiscovery(){
    ({profiles=[]}=await apiRequest("/api/discovery"));
   }
   if(!profiles.length){status.textContent="No other complete member profiles are available yet. Complete your profile and invite members to join.";return}
-  const photoMap=await getDiscoveryPhotos(profiles);
+  const photoMap=await getDiscoveryPhotos(profiles);window.__pataDiscoveryProfiles=profiles;window.__pataDiscoveryPhotoMap=photoMap;
   profiles=profiles.filter(p=>(photoMap.get(p.id||p.member_id)||p.photos||[]).some(url=>typeof url==="string"&&/^(https:\/\/|blob:)/i.test(url))||(typeof (p.photo_url||p.avatar_url||p.profile_photo_url||p.photo)==="string"&&/^https:\/\//i.test(p.photo_url||p.avatar_url||p.profile_photo_url||p.photo)));
   if(!profiles.length){status.textContent="No member photos are available yet. Real members appear here after adding at least one profile photo.";return}
   profiles=profiles.slice(0,6);
   status.textContent="Showing "+profiles.length+" of up to 6 people in Discovery. Only real eligible member profiles with photos are displayed.";
   profiles.forEach(p=>{
-   const card=document.createElement("article");card.className="member-card";
+   const card=document.createElement("article");card.className="member-card";card.dataset.memberProfile=p.id||p.member_id;card.setAttribute("tabindex","0");card.setAttribute("role","button");card.setAttribute("aria-label","Open profile for "+(p.display_name||"member"));
    const gallery=document.createElement("div");gallery.className="member-gallery";const galleryPhotos=photoMap.get(p.id||p.member_id)||p.photos||[];galleryPhotos.slice(0,6).forEach((url,i)=>{if(typeof url!=="string"||!/^(https:\/\/|blob:)/i.test(url))return;const img=document.createElement("img");img.src=url;img.alt=(p.display_name||"Member")+" photo "+(i+1);img.loading="lazy";gallery.append(img)});const count=document.createElement("span");count.className="member-gallery-count";count.textContent=galleryPhotos.length+" profile photos";gallery.append(count);card.append(gallery);const photo=document.createElement("img");photo.className="member-photo";photo.alt="Profile photo for "+(p.display_name||"member");photo.loading="lazy";
    const photoUrl=p.photo_url||p.avatar_url||p.profile_photo_url||p.photo||"";
    if(typeof photoUrl==="string"&&/^https:\/\//i.test(photoUrl)){photo.src=photoUrl;photo.onerror=()=>{photo.removeAttribute("src");photo.alt="No profile photo uploaded";photo.style.display="none"}}
@@ -607,6 +615,31 @@ document.querySelector("#send-message").addEventListener("click",async()=>{
  catch(e){document.querySelector("#chat-status").textContent=e.message}
  finally{button.disabled=false}
 });
+
+let activeViewedProfile=null;
+function closeMemberProfile(){document.querySelector("#member-profile-viewer").hidden=true;activeViewedProfile=null;}
+document.querySelector("#close-member-profile").addEventListener("click",closeMemberProfile);
+document.querySelector("#member-profile-viewer").addEventListener("click",e=>{if(e.target.id==="member-profile-viewer")closeMemberProfile()});
+async function openMemberProfile(profile,photos){
+ activeViewedProfile=profile;
+ const modal=document.querySelector("#member-profile-viewer"),photoBox=document.querySelector("#member-view-photos"),details=document.querySelector("#member-view-details");
+ document.querySelector("#member-view-name").textContent=profile.display_name||"Member profile";
+ photoBox.replaceChildren();details.replaceChildren();
+ (photos||[]).forEach((url,i)=>{if(typeof url!=="string"||! /^(https:\/\/|blob:)/i.test(url))return;const img=document.createElement("img");img.src=url;img.alt=(profile.display_name||"Member")+" photo "+(i+1);img.loading="lazy";photoBox.append(img)});
+ const fields=[["Age",profile.age?profile.age+" years":"Not shared"],["Location",[profile.city,profile.region,profile.country].filter(Boolean).join(", ")||"Not shared"],["Relationship intention",profile.relationship_intent||"Not shared"],["Looking for",profile.looking_for||"Not shared"],["About",profile.about||"Not shared"],["Education",profile.education||"Not shared"],["Occupation",profile.occupation||"Not shared"],["Lifestyle",[profile.smoking&&("Smoking: "+profile.smoking),profile.drinking&&("Drinking: "+profile.drinking),profile.children&&("Children: "+profile.children)].filter(Boolean).join(" · ")||"Not shared"]];
+ fields.forEach(([label,value])=>{const p=document.createElement("p");const strong=document.createElement("strong");strong.textContent=label+": ";p.append(strong,document.createTextNode(value));details.append(p)});
+ const like=document.querySelector("#member-view-like");like.dataset.like=profile.id||profile.member_id;like.textContent=profile.liked_you?"💞 Like back & match":"💗 Like profile";
+ const chat=document.querySelector("#member-view-chat");chat.hidden=!profile.is_match;chat.onclick=()=>openChat(profile.id||profile.member_id,profile.display_name||"member");
+ modal.hidden=false;modal.scrollTop=0;
+}
+document.querySelector("#discovery-list").addEventListener("click",e=>{
+ if(e.target.closest("button"))return;
+ const card=e.target.closest(".member-card");if(!card)return;
+ const profile=window.__pataDiscoveryProfiles?.find(p=>(p.id||p.member_id)===card.dataset.memberProfile);if(!profile)return;
+ openMemberProfile(profile,window.__pataDiscoveryPhotoMap?.get(profile.id||profile.member_id)||profile.photos||[]);
+});
+document.querySelector("#discovery-list").addEventListener("keydown",e=>{if(e.key!=="Enter"&&e.key!==" ")return;const card=e.target.closest(".member-card");if(!card)return;e.preventDefault();card.click()});
+document.querySelector("#member-view-like").addEventListener("click",()=>{const id=document.querySelector("#member-view-like").dataset.like;if(!id)return;const card=[...document.querySelectorAll("#discovery-list .member-card")].find(x=>x.dataset.memberProfile===id);const button=card?.querySelector("button[data-like]");if(button){closeMemberProfile();button.click()}});
 document.querySelector("#discovery-list").addEventListener("click",async e=>{
  const button=e.target.closest("button[data-like]");if(!button)return;
  button.disabled=true;button.textContent="Saving…";
