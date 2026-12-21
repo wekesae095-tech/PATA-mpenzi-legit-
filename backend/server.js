@@ -1047,6 +1047,54 @@ app.post("/api/admin/verification/:id/review",requireAuth,requireAdmin,requireAd
   res.json({verification:r.rows[0]});
  }catch(e){res.status(500).json({error:"Could not review verification."})}
 });
+
+// IntaSend Kenya M-Pesa STK Push. A prompt is never treated as a successful payment.
+app.post("/api/payments/intasend/stk-push",requireAuth,async(req,res)=>{
+ const secret=process.env.INTASEND_SECRET_KEY;
+ if(!secret)return res.status(503).json({error:"IntaSend is not configured. Add INTASEND_SECRET_KEY in the backend service environment."});
+ const transactionId=Number(req.body?.transactionId);
+ const phone=String(req.body?.phoneNumber||"").replace(/[^0-9]/g,"");
+ if(!Number.isSafeInteger(transactionId)||transactionId<1||!/^254(?:7|1)\\d{8}$/.test(phone))return res.status(400).json({error:"Enter a valid Kenyan mobile number starting 254 and a valid payment reference."});
+ try{
+  const tx=await pool.query("SELECT id,amount_kes,status,kind,metadata FROM wallet_transactions WHERE id=$1 AND member_id=$2 AND kind IN ('subscription','live_pass')",[transactionId,req.member.id]);
+  if(!tx.rowCount)return res.status(404).json({error:"Payment request not found."});
+  if(tx.rows[0].status!=="pending")return res.status(409).json({error:"This payment request is no longer pending."});
+  const apiRef="pata-tx-"+transactionId;
+  const response=await fetch("https://api.intasend.com/api/v1/payment/mpesa-stk-push/",{method:"POST",headers:{Authorization:"Bearer "+secret,"Content-Type":"application/json"},body:JSON.stringify({amount:Number(tx.rows[0].amount_kes),phone_number:phone,api_ref:apiRef}),signal:AbortSignal.timeout(20000)});
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok||!data.invoice?.invoice_id) {console.error("IntaSend STK request rejected",response.status);return res.status(502).json({error:data.detail||data.errors?.[0]?.detail||"IntaSend could not start the M-Pesa prompt. No payment was activated."});}
+  await pool.query("UPDATE wallet_transactions SET provider='intasend',metadata=metadata||$1::jsonb WHERE id=$2 AND status='pending'",[JSON.stringify({intasend_invoice_id:data.invoice.invoice_id,intasend_api_ref:apiRef,phone_number:phone}),transactionId]);
+  await audit(req.member.id,"payment.intasend.stk_started",String(transactionId),{invoiceId:data.invoice.invoice_id});
+  res.status(202).json({started:true,invoiceId:data.invoice.invoice_id,state:data.invoice.state,transactionId,message:"M-Pesa prompt sent. Enter your PIN on your phone; access activates only after IntaSend confirms COMPLETE."});
+ }catch(e){console.error("IntaSend STK initiation failed",e.message);res.status(502).json({error:"Could not reach IntaSend. Your payment request remains pending."})}
+});
+
+// IntaSend webhooks are challenge-checked AND independently verified against the provider API.
+app.post("/api/payments/intasend/webhook",async(req,res)=>{
+ const challenge=process.env.INTASEND_WEBHOOK_CHALLENGE;
+ if(!challenge||req.body?.challenge!==challenge)return res.status(401).json({error:"Webhook challenge rejected."});
+ if(req.body?.topic!=="collection_event"||!req.body?.invoice_id)return res.json({received:true,ignored:true});
+ const secret=process.env.INTASEND_SECRET_KEY,internalSecret=process.env.PAYMENT_WEBHOOK_SECRET;
+ if(!secret||!internalSecret)return res.status(503).json({error:"Payment confirmation services are not configured."});
+ try{
+  const verifiedResponse=await fetch("https://api.intasend.com/api/v1/payment/status/",{method:"POST",headers:{Authorization:"Bearer "+secret,"Content-Type":"application/json"},body:JSON.stringify({invoice_id:String(req.body.invoice_id)}),signal:AbortSignal.timeout(15000)});
+  const verifiedData=await verifiedResponse.json().catch(()=>({})),invoice=verifiedData.invoice;
+  if(!verifiedResponse.ok||!invoice)return res.status(502).json({error:"Could not verify invoice with IntaSend."});
+  if(invoice.state!=="COMPLETE")return res.json({received:true,state:invoice.state,activated:false});
+  if(invoice.currency!=="KES"||!invoice.api_ref||!invoice.provider_ref)return res.status(409).json({error:"Completed invoice is missing required payment details."});
+  const match=String(invoice.api_ref).match(/^pata-tx-(\\d+)$/);
+  if(!match)return res.status(404).json({error:"Invoice does not match a Pata Mpenzi payment."});
+  const transactionId=Number(match[1]);
+  const tx=await pool.query("SELECT id,amount_kes,metadata FROM wallet_transactions WHERE id=$1 AND status='pending' AND provider='intasend'",[transactionId]);
+  if(!tx.rowCount)return res.json({received:true,activated:false,reason:"No matching pending payment."});
+  if(String(tx.rows[0].metadata?.intasend_invoice_id)!==String(invoice.invoice_id)||Number(invoice.value)!==Number(tx.rows[0].amount_kes))return res.status(409).json({error:"Invoice ID or amount does not match the payment request."});
+  const confirmation=await fetch("http://127.0.0.1:"+PORT+"/api/payments/provider-confirmation",{method:"POST",headers:{"Content-Type":"application/json","x-pata-webhook-secret":internalSecret},body:JSON.stringify({provider:"intasend",providerReference:String(invoice.provider_ref),transactionId,amountKes:Number(invoice.value)}),signal:AbortSignal.timeout(15000)});
+  const result=await confirmation.json().catch(()=>({}));
+  if(!confirmation.ok)return res.status(confirmation.status).json({error:result.error||"Verified payment could not be applied."});
+  res.json({received:true,confirmed:true});
+ }catch(e){console.error("IntaSend webhook processing failed",e.message);res.status(502).json({error:"Could not process IntaSend payment event."})}
+});
+
 app.post("/api/payments/provider-confirmation",async(req,res)=>{
  const secret=process.env.PAYMENT_WEBHOOK_SECRET;
  if(!secret||req.get("x-pata-webhook-secret")!==secret)return res.status(401).json({error:"Payment provider authentication failed."});
