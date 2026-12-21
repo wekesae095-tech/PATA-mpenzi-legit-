@@ -820,7 +820,8 @@ app.post("/api/payments/mpesa/stk-push",requireAuth,async(req,res)=>{
  if(!phone)return res.status(400).json({error:"Enter a valid Kenyan Safaricom number, for example 0712345678."});
  if(!plan)return res.status(400).json({error:"Choose a valid subscription plan."});
  const shortcode=process.env.MPESA_SHORTCODE||"1951587",passkey=process.env.MPESA_PASSKEY,callback=process.env.MPESA_CALLBACK_URL||API_ORIGIN+"/api/webhooks/mpesa/stk";
- if(!passkey)return res.status(503).json({error:"Safaricom STK Push is not configured yet. Existing Till/Pochi payment instructions remain available."});
+ const productionReady=String(process.env.MPESA_ENVIRONMENT||"sandbox").toLowerCase()==="production"&&!!process.env.MPESA_CONSUMER_KEY&&!!process.env.MPESA_CONSUMER_SECRET&&!!passkey&&!!process.env.MPESA_SHORTCODE&&!!process.env.MPESA_CALLBACK_URL;
+ if(!productionReady)return res.status(503).json({error:"Automatic M-Pesa payments are not enabled yet. Safaricom Daraja production approval, credentials, shortcode and callback URL must all be configured. No payment request was created."});
  const db=await pool.connect();let tx;
  try{
   await db.query("BEGIN");
