@@ -330,7 +330,7 @@ button,.journey-nav button,.tile{min-height:44px}
 <div id="profile-progress" role="status" aria-live="polite" style="padding:12px;border:1px solid #80506c;border-radius:12px;margin:12px 0;color:#ffe1a1">0 of 10 objectives complete</div>
 <details open class="profile-step"><summary><b>1. Personal information</b></summary><label>Display name<input class="field" id="p-name" maxlength="40" required></label><label>Age (18+)<input class="field" id="p-age" type="number" min="18" max="99" required></label><label>Gender<select class="field" id="p-gender"><option value="">Choose</option><option>Woman</option><option>Man</option><option>Non-binary</option><option>Prefer to self-describe</option><option>Prefer not to say</option></select></label></details>
 <details class="profile-step"><summary><b>2. Location</b></summary><label>Country<input class="field" id="p-country" maxlength="60"></label><label>County / State / Region<input class="field" id="p-region" maxlength="60"></label><label>City / Town<input class="field" id="p-city" maxlength="60"></label></details>
-<details open class="profile-step"><summary><b>3. Four different profile photographs (required)</b></summary><label>Upload 4 clear photos of yourself (up to 6 allowed)<input class="field" id="profile-photos" type="file" accept="image/jpeg,image/png,image/webp" multiple></label><p class="muted" id="photo-upload-status">Your first photo is your main profile picture. Four photos are compulsory. All four must match your live camera selfie before other sections unlock.</p><div id="my-photo-preview" class="my-photo-grid"></div></details>
+<details open class="profile-step"><summary><b>3. Four different profile photographs (required)</b></summary><label>Upload four different clear photos of yourself<input class="field" id="profile-photos" type="file" accept="image/jpeg,image/png,image/webp" multiple></label><p class="muted" id="photo-upload-status">Your first photo is your main profile picture. Four photos are compulsory. All four must match your live camera selfie before other sections unlock.</p><div id="my-photo-preview" class="my-photo-grid"></div></details>
 <details class="profile-step"><summary><b>4. Identity check</b></summary><p class="muted">The live camera selfie is requested immediately after login. Four different profile photos are then compared against it. All four must match and liveness must pass before the app unlocks.</p></details>
 <details class="profile-step"><summary><b>5. Relationship intention</b></summary><label>What relationship are you seeking?<select class="field" id="p-intent"><option value="">Choose</option><option>Marriage</option><option>Long-term relationship</option><option>Serious dating</option><option>Friendship first</option><option>Casual dating</option></select></label><label>What I’m looking for<textarea class="field" id="p-looking-for" maxlength="240" rows="3"></textarea></label></details>
 <details class="profile-step"><summary><b>6. About yourself</b></summary><label>Your introduction<textarea class="field" id="p-about" maxlength="240" rows="4" placeholder="Personality, interests and hobbies"></textarea></label></details>
@@ -432,7 +432,7 @@ async function loadMyPhotos(){
    const remove=document.createElement("button");remove.type="button";remove.className="action ghost";remove.textContent="Remove";remove.addEventListener("click",()=>removeMyPhoto(row));
    wrap.append(img,remove);preview.append(wrap);
   }
-  status.textContent=myPhotoRows.length+"/6 photos saved securely · "+(myPhotoRows.length>=4?"Four-photo requirement met.":"Need "+(4-myPhotoRows.length)+" more photo(s).");
+  status.textContent=myPhotoRows.length+"/4 required photos saved securely · "+(myPhotoRows.length>=4?"Four-photo requirement met.":"Need "+(4-myPhotoRows.length)+" more photo(s).");
   if(typeof paintProfileProgress==="function")paintProfileProgress(readMemberProfile());
   await refreshOnboardingGate();
   if(myPhotoRows.length>=4&&!onboardingVerified)showJourneyPage("verification");
@@ -442,7 +442,7 @@ document.querySelector("#profile-photos").addEventListener("change",async e=>{
  const files=[...(e.target.files||[])];if(!files.length)return;
  const status=document.querySelector("#photo-upload-status");
  if(!currentMemberId){status.textContent="Sign in before uploading profile photos.";e.target.value="";return}
- if(myPhotoRows.length+files.length>6){status.textContent="You can keep up to 6 profile photos. Your first uploaded photo is the main profile picture.";e.target.value="";return}
+ if(myPhotoRows.length+files.length>4){status.textContent="Exactly four profile photos are required for onboarding. Remove a photo before replacing it.";e.target.value="";return}
  if(files.some(x=>!/^image\/(jpeg|png|webp)$/.test(x.type)||x.size>8*1024*1024)){status.textContent="Use JPG, PNG or WebP photos up to 8 MB each.";e.target.value="";return}
  try{
   for(const file of files){
@@ -715,8 +715,8 @@ document.querySelector("#save-profile").addEventListener("click",async()=>{
 });
 (async()=>{
  try{
-  if(supabaseReady){const {data:{session},error}=await supa.auth.getSession();if(error)throw error;renderAuth(session?.user||null);authMsg(session?.user?"Your Supabase session is active.":"Create an account or sign in.");if(session?.user)await loadOnlineProfile();}
-  else{const data=await apiRequest("/api/auth/me");renderAuth(data.member);authMsg("Signed in through the current online service. Your existing session is active; use Admin Dashboard from your account menu whenever you want to return to administration.");await loadOnlineProfile();}
+  if(supabaseReady){const {data:{session},error}=await supa.auth.getSession();if(error)throw error;renderAuth(session?.user||null);authMsg(session?.user?"Your Supabase session is active.":"Create an account or sign in.");if(session?.user){await loadOnlineProfile();await loadMyPhotos();await refreshOnboardingGate();if(!onboardingVerified)showJourneyPage("verification");else showJourneyPage("discovery");}}
+  else{const data=await apiRequest("/api/auth/me");renderAuth(data.member);authMsg("Signed in through the current online service. Your existing session is active; use Admin Dashboard from your account menu whenever you want to return to administration.");await loadOnlineProfile();await loadMyPhotos();await refreshOnboardingGate();if(!onboardingVerified)showJourneyPage("verification");else showJourneyPage("discovery");}
  }catch{renderAuth(null);authMsg(supabaseReady?"Create an account or sign in to your Supabase account.":"Supabase setup is prepared; the existing account service remains active until its credentials are added.");}
 })();
 const copy={Dating:"The Dating room is reserved for profiles, discovery, likes and matches.",Chats:"The Chats room is reserved for matched conversations. Message limit target: 105 characters.", "Live Streaming":"The Live Streaming room is reserved for creator and viewer broadcasts.", "Night Session":"The Night Session room is reserved for the paid 23:55–03:55 experience.",Wallet:"The Wallet room is reserved for deposits, payment history and balances.",Gifts:"The Gifts room is reserved for sending and receiving virtual gifts.",Profile:"The Profile room is reserved for your personal details and account settings."};
