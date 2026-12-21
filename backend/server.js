@@ -186,6 +186,18 @@ await pool.query(`
   );
   CREATE INDEX IF NOT EXISTS verification_queue_idx ON verification_requests(status,created_at);
   CREATE TABLE IF NOT EXISTS smileid_verification_jobs(id BIGSERIAL PRIMARY KEY,verification_request_id BIGINT NOT NULL REFERENCES verification_requests(id) ON DELETE CASCADE,photo_id UUID NOT NULL REFERENCES member_profile_photos(id) ON DELETE CASCADE,reference_key UUID NOT NULL UNIQUE,provider_job_id TEXT UNIQUE,status TEXT NOT NULL DEFAULT 'submitted',result JSONB NOT NULL DEFAULT '{}'::jsonb,created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),completed_at TIMESTAMPTZ,UNIQUE(verification_request_id,photo_id));
+  CREATE TABLE IF NOT EXISTS didit_verification_jobs (
+    id BIGSERIAL PRIMARY KEY,
+    verification_request_id BIGINT NOT NULL REFERENCES verification_requests(id) ON DELETE CASCADE,
+    photo_id UUID NOT NULL REFERENCES member_profile_photos(id) ON DELETE CASCADE,
+    reference_key UUID NOT NULL UNIQUE,
+    provider_request_id TEXT UNIQUE,
+    status TEXT NOT NULL DEFAULT 'submitted',
+    result JSONB NOT NULL DEFAULT '{}'::jsonb,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    completed_at TIMESTAMPTZ,
+    UNIQUE(verification_request_id,photo_id)
+  );
   CREATE TABLE IF NOT EXISTS call_sessions (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(), caller_id UUID NOT NULL REFERENCES members(id), recipient_id UUID NOT NULL REFERENCES members(id),
     mode TEXT NOT NULL CHECK(mode IN ('voice','video')), status TEXT NOT NULL DEFAULT 'requested' CHECK(status IN ('requested','accepted','ended','declined','expired')),
@@ -818,9 +830,77 @@ app.post("/api/live/rooms/:id/end",requireAuth,requireMemberVerified,async(req,r
  }catch(e){console.error("live room end failed",e.message);res.status(500).json({error:"Could not end the live room."})}
 });
 
-async function smileToken(partner,key,base){const form=new FormData();form.append("product","smart_selfie_compare");const r=await fetch(base+"/v3/token",{method:"POST",headers:{"SmileID-Partner-ID":partner,"SmileID-API-Key":key},body:form}),d=await r.json().catch(()=>({}));if(!r.ok||!d.token)throw Error(d.message||"Smile ID token request failed");return d.token;}
-app.post("/api/webhooks/smileid",async(req,res)=>{const partner=String(process.env.SMILE_ID_PARTNER_ID||"").replace(/^0+/,""),key=String(process.env.SMILE_ID_API_KEY||""),ts=String(req.get("Response-Timestamp")||""),sig=String(req.get("Response-Signature")||"");const parsedTimestamp=Date.parse(ts);if(!partner||!key||!ts||!sig||!Number.isFinite(parsedTimestamp)||Math.abs(Date.now()-parsedTimestamp)>300000)return res.status(401).json({error:"Invalid or expired callback"});const expected=crypto.createHmac("sha256",key).update(ts+partner+"sid_request").digest(),got=Buffer.from(sig,"base64");if(got.length!==expected.length||!crypto.timingSafeEqual(got,expected))return res.status(401).json({error:"Invalid callback signature"});const pp=req.body?.partner_params||req.body?.PartnerParams||{},ref=String(pp.pata_reference_key||""),status=String(req.body?.status||"").toLowerCase();if(!ref||!["clear","attention","block","error"].includes(status))return res.status(400).json({error:"Unknown result"});try{const j=await pool.query("UPDATE smileid_verification_jobs SET status=$1,result=$2::jsonb,completed_at=NOW() WHERE reference_key=$3 AND status='submitted' RETURNING verification_request_id",[status,JSON.stringify({status,reason:req.body?.reason||null}),ref]);if(!j.rowCount)return res.json({received:true,duplicate:true});const id=j.rows[0].verification_request_id,n=(await pool.query("SELECT COUNT(*)::int total,COUNT(*) FILTER(WHERE status='clear')::int cleared,COUNT(*) FILTER(WHERE status='block')::int blocked FROM smileid_verification_jobs WHERE verification_request_id=$1",[id])).rows[0];if(n.blocked)await pool.query("UPDATE verification_requests SET status='rejected',face_match_passed=FALSE,liveness_passed=FALSE WHERE id=$1",[id]);else if(n.total===4&&n.cleared===4)await pool.query("UPDATE verification_requests SET status='reviewing',face_match_passed=TRUE,liveness_passed=TRUE WHERE id=$1",[id]);res.json({received:true});}catch(e){console.error("Smile ID callback failed",e.message);res.status(500).json({error:"Callback processing failed"});}});
-app.post("/api/verification/selfie",requireAuth,express.raw({type:["image/jpeg","image/png","image/webp"],limit:"8mb"}),async(req,res)=>{if(req.get("X-Biometric-Consent")!=="granted")return res.status(400).json({error:"Biometric consent is required"});if(!(process.env.SMILE_ID_PARTNER_ID&&process.env.SMILE_ID_API_KEY))return res.status(503).json({error:"Smile ID credentials are not configured"});const selfie=req.body,ct=String(req.get("content-type")||"").split(";")[0].toLowerCase();if(ct!=="image/jpeg"||!Buffer.isBuffer(selfie)||selfie[0]!==255||selfie[1]!==216||selfie[2]!==255)return res.status(415).json({error:"Capture a JPEG selfie"});const db=await pool.connect();try{await db.query("BEGIN");const photos=await db.query("SELECT id,content_type,image_data FROM member_profile_photos WHERE member_id=$1 ORDER BY sort_order,created_at LIMIT 4 FOR UPDATE",[req.member.id]);if(photos.rowCount!==4){await db.query("ROLLBACK");return res.status(403).json({error:"Exactly four profile photos are required",uploadedPhotos:photos.rowCount});}if(photos.rows.some(x=>x.content_type!=="image/jpeg"||x.image_data[0]!==255||x.image_data[1]!==216||x.image_data[2]!==255)){await db.query("ROLLBACK");return res.status(415).json({error:"Replace older profile photos with newly uploaded JPEG photos so Smile ID can compare them."});}const p=await db.query("SELECT p.display_name,m.email FROM member_profiles p JOIN members m ON m.id=p.member_id WHERE p.member_id=$1",[req.member.id]);if(!p.rowCount){await db.query("ROLLBACK");return res.status(400).json({error:"Complete your profile first"});}const saved=await db.query("INSERT INTO verification_selfies(member_id,content_type,image_data) VALUES($1,'image/jpeg',$2) RETURNING id",[req.member.id,selfie]),vr=await db.query("INSERT INTO verification_requests(member_id,selfie_storage_key) VALUES($1,$2) RETURNING id",[req.member.id,"db-selfie:"+saved.rows[0].id]),jobs=[];for(const photo of photos.rows){const ref=crypto.randomUUID();await db.query("INSERT INTO smileid_verification_jobs(verification_request_id,photo_id,reference_key) VALUES($1,$2,$3)",[vr.rows[0].id,photo.id,ref]);jobs.push({photo,ref});}await db.query("COMMIT");const partner=String(process.env.SMILE_ID_PARTNER_ID).replace(/^0+/,""),base=String(process.env.SMILE_ID_ENVIRONMENT||"sandbox")==="production"?"https://api.smileidentity.com":"https://api.sandbox.smileidentity.com",token=await smileToken(partner,process.env.SMILE_ID_API_KEY,base),names=String(p.rows[0].display_name||"").trim().split(/\s+/),user={given_names:names.shift()||"Member",last_name:names.join(" ")||"Member",email:p.rows[0].email};for(const j of jobs){if(j.photo.content_type!=="image/jpeg"||j.photo.image_data[0]!==255||j.photo.image_data[1]!==216||j.photo.image_data[2]!==255){await pool.query("UPDATE smileid_verification_jobs SET status='error' WHERE reference_key=$1",[j.ref]);continue;}const form=new FormData();form.append("selfie_image",new Blob([selfie],{type:"image/jpeg"}),"selfie.jpg");form.append("comparison_image",new Blob([j.photo.image_data],{type:"image/jpeg"}),"portrait.jpg");form.append("comparison_image_type","PORTRAIT");form.append("consent",JSON.stringify({granted:true,granted_at:new Date().toISOString(),notice_language:"EN",notice_privacy_policy_url:APP_ORIGIN+"/privacy.html"}));form.append("user_details",JSON.stringify(user));form.append("callback_url",API_ORIGIN+"/api/webhooks/smileid");form.append("partner_params",JSON.stringify({pata_reference_key:j.ref}));const r=await fetch(base+"/v3/compare",{method:"POST",headers:{"SmileID-Token":token},body:form}),d=await r.json().catch(()=>({}));if(!r.ok||!d.job_id)throw Error(d.message||"Smile ID comparison failed");await pool.query("UPDATE smileid_verification_jobs SET provider_job_id=$1 WHERE reference_key=$2",[d.job_id,j.ref]);}await audit(req.member.id,"verification.smileid.submitted",String(vr.rows[0].id),{comparisonCount:4});res.status(202).json({verification:{id:vr.rows[0].id,status:"pending"},submittedComparisons:4,message:"Four profile photos submitted to Smile ID. Account stays locked until all checks pass and review is approved."});}catch(e){await db.query("ROLLBACK").catch(()=>{});console.error("Smile ID submit failed",e.message);res.status(502).json({error:"Smile ID could not complete submission. Account remains unverified."});}finally{db.release();}});
+async function diditPost(path,parts,apiKey){
+ const form=new FormData();
+ for(const part of parts){
+  if(Buffer.isBuffer(part.value))form.append(part.name,new Blob([part.value],{type:part.type||"image/jpeg"}),part.filename||"capture.jpg");
+  else form.append(part.name,String(part.value));
+ }
+ const response=await fetch("https://verification.didit.me/v3/"+path+"/",{method:"POST",headers:{"x-api-key":apiKey},body:form});
+ const data=await response.json().catch(()=>({}));
+ if(!response.ok)throw Error(data.detail||data.message||("Didit "+path+" request failed ("+response.status+")"));
+ return data;
+}
+app.post("/api/verification/selfie",requireAuth,express.raw({type:["image/jpeg","image/png","image/webp"],limit:"8mb"}),async(req,res)=>{
+ if(req.get("X-Biometric-Consent")!=="granted")return res.status(400).json({error:"Biometric consent is required"});
+ const apiKey=String(process.env.DIDIT_API_KEY||"");
+ if(!apiKey)return res.status(503).json({error:"Didit verification is not configured yet"});
+ const selfie=req.body,ct=String(req.get("content-type")||"").split(";")[0].toLowerCase();
+ if(ct!=="image/jpeg"||!Buffer.isBuffer(selfie)||selfie.length>5*1024*1024||selfie[0]!==255||selfie[1]!==216||selfie[2]!==255)return res.status(415).json({error:"Capture a JPEG selfie smaller than 5 MB"});
+ const db=await pool.connect();let verificationId=null;
+ try{
+  await db.query("BEGIN");
+  const photos=await db.query("SELECT id,content_type,image_data FROM member_profile_photos WHERE member_id=$1 ORDER BY sort_order,created_at LIMIT 4 FOR UPDATE",[req.member.id]);
+  if(photos.rowCount!==4){await db.query("ROLLBACK");return res.status(403).json({error:"Exactly four profile photos are required",uploadedPhotos:photos.rowCount});}
+  if(photos.rows.some(x=>x.content_type!=="image/jpeg"||x.image_data[0]!==255||x.image_data[1]!==216||x.image_data[2]!==255||x.image_data.length>5*1024*1024)){await db.query("ROLLBACK");return res.status(415).json({error:"All four profile photos must be valid JPEG images under 5 MB. Replace any unsupported photo."});}
+  const saved=await db.query("INSERT INTO verification_selfies(member_id,content_type,image_data) VALUES($1,'image/jpeg',$2) RETURNING id",[req.member.id,selfie]);
+  const vr=await db.query("INSERT INTO verification_requests(member_id,selfie_storage_key) VALUES($1,$2) RETURNING id",[req.member.id,"db-selfie:"+saved.rows[0].id]);
+  verificationId=vr.rows[0].id;
+  const jobs=[];
+  for(const photo of photos.rows){const ref=crypto.randomUUID();await db.query("INSERT INTO didit_verification_jobs(verification_request_id,photo_id,reference_key) VALUES($1,$2,$3)",[verificationId,photo.id,ref]);jobs.push({photo,ref});}
+  await db.query("COMMIT");
+  const vendorData="pata-"+req.member.id+"-"+verificationId;
+  const live=await diditPost("passive-liveness",[
+   {name:"user_image",value:selfie,filename:"live-selfie.jpg"},
+   {name:"save_api_request",value:"true"},{name:"vendor_data",value:vendorData}
+  ],apiKey);
+  const liveness=String(live.passive_liveness?.status||live.liveness?.status||"").toLowerCase();
+  const livenessPassed=liveness==="approved";
+  await pool.query("UPDATE verification_requests SET liveness_passed=$1 WHERE id=$2",[livenessPassed,verificationId]);
+  if(!livenessPassed){
+   await pool.query("UPDATE didit_verification_jobs SET status='blocked',result=$1::jsonb,completed_at=NOW() WHERE verification_request_id=$2",[JSON.stringify({reason:"Liveness was not approved"}),verificationId]);
+   await pool.query("UPDATE verification_requests SET status='rejected',face_match_passed=FALSE WHERE id=$1",[verificationId]);
+   await audit(req.member.id,"verification.didit.liveness_denied",String(verificationId),{providerRequestId:live.request_id||null});
+   return res.status(422).json({verification:{id:verificationId,status:"rejected"},message:"The live selfie did not pass liveness. Please try again in good lighting."});
+  }
+  let passed=0;
+  for(const job of jobs){
+   const match=await diditPost("face-match",[
+    {name:"user_image",value:selfie,filename:"live-selfie.jpg"},
+    {name:"ref_image",value:job.photo.image_data,filename:"profile-photo.jpg"},
+    {name:"save_api_request",value:"true"},{name:"vendor_data",value:vendorData+"-"+job.ref}
+   ],apiKey);
+   const result=match.face_match||{};
+   const approved=String(result.status||"").toLowerCase()==="approved";
+   if(approved)passed++;
+   await pool.query("UPDATE didit_verification_jobs SET provider_request_id=$1,status=$2,result=$3::jsonb,completed_at=NOW() WHERE reference_key=$4",[
+    match.request_id||null,approved?"approved":"declined",JSON.stringify({status:result.status||"unknown",score:result.score??null,warnings:result.warnings||[]}),job.ref
+   ]);
+  }
+  const allPassed=passed===4;
+  await pool.query("UPDATE verification_requests SET status=$1,face_match_passed=$2,liveness_passed=TRUE WHERE id=$3",[allPassed?"reviewing":"rejected",allPassed,verificationId]);
+  await audit(req.member.id,allPassed?"verification.didit.submitted":"verification.didit.denied",String(verificationId),{comparisonCount:4,passed,livenessPassed:true});
+  return res.status(allPassed?202:422).json({verification:{id:verificationId,status:allPassed?"reviewing":"rejected"},submittedComparisons:4,passedComparisons:passed,message:allPassed?"All four profile photos passed Didit face matching and selfie liveness. Your account remains locked until an authorized reviewer approves it.":"One or more profile photos did not match your live selfie. Replace the mismatched photos and try again."});
+ }catch(e){
+  if(verificationId){
+   await pool.query("UPDATE didit_verification_jobs SET status='error',result=$1::jsonb,completed_at=NOW() WHERE verification_request_id=$2 AND status='submitted'",[JSON.stringify({error:"Provider request failed"}),verificationId]).catch(()=>{});
+   await pool.query("UPDATE verification_requests SET status='rejected',face_match_passed=FALSE,liveness_passed=FALSE WHERE id=$1",[verificationId]).catch(()=>{});
+  }
+  await db.query("ROLLBACK").catch(()=>{});
+  console.error("Didit verification failed",e.message);
+  return res.status(502).json({error:"Didit could not complete verification. Your account remains locked; please retry later."});
+ }finally{db.release();}
+});
 app.get("/api/verification",requireAuth,async(req,res)=>{
  try{const r=await pool.query("SELECT id,status,face_match_passed,liveness_passed,created_at,reviewed_at FROM verification_requests WHERE member_id=$1 ORDER BY created_at DESC LIMIT 1",[req.member.id]);res.json({verification:r.rows[0]||null,verified:!!(r.rows[0]?.status==="approved"&&r.rows[0]?.face_match_passed&&r.rows[0]?.liveness_passed)})}
  catch(e){res.status(500).json({error:"Could not load verification status."})}
@@ -1051,9 +1131,9 @@ app.post("/api/admin/verification/:id/review",requireAuth,requireAdmin,requireAd
  if(!["approved","rejected","reviewing"].includes(req.body?.status))return res.status(400).json({error:"Choose a valid review status."});
 
  try{
-  const prior=await pool.query("SELECT face_match_passed,liveness_passed,(SELECT COUNT(*) FROM smileid_verification_jobs j WHERE j.verification_request_id=verification_requests.id AND j.status='clear')::int AS cleared FROM verification_requests WHERE id=$1",[req.params.id]);
+  const prior=await pool.query("SELECT face_match_passed,liveness_passed,(SELECT COUNT(*) FROM didit_verification_jobs j WHERE j.verification_request_id=verification_requests.id AND j.status='approved')::int AS cleared FROM verification_requests WHERE id=$1",[req.params.id]);
   if(!prior.rowCount)return res.status(404).json({error:"Verification request not found."});
-  if(req.body.status==="approved"&&(prior.rows[0].face_match_passed!==true||prior.rows[0].liveness_passed!==true||prior.rows[0].cleared!==4))return res.status(400).json({error:"All four Smile ID face and liveness checks must pass before approval."});
+  if(req.body.status==="approved"&&(prior.rows[0].face_match_passed!==true||prior.rows[0].liveness_passed!==true||prior.rows[0].cleared!==4))return res.status(400).json({error:"All four Didit face-match checks and selfie liveness must pass before approval."});
   const r=await pool.query("UPDATE verification_requests SET status=$1,reviewer_id=$2,reviewer_note=$3,reviewed_at=NOW() WHERE id=$4 RETURNING id,member_id,status",[req.body.status,req.member.id,String(req.body.note||"").slice(0,500),req.params.id]);
   if(!r.rowCount)return res.status(404).json({error:"Verification request not found."});
   await audit(req.member.id,"verification.reviewed",String(req.params.id),{status:req.body.status});
@@ -1259,9 +1339,9 @@ app.get("/api/integrations/status",requireAuth,async(_req,res)=>{
  const intasend=!!(process.env.INTASEND_SECRET_KEY&&process.env.INTASEND_WEBHOOK_CHALLENGE);
  const livekit=!!(process.env.LIVEKIT_URL&&process.env.LIVEKIT_API_KEY&&process.env.LIVEKIT_API_SECRET);
  const openai=!!process.env.OPENAI_API_KEY;
- const smileId=!!(process.env.SMILE_ID_PARTNER_ID&&process.env.SMILE_ID_API_KEY);
+ const didit=!!process.env.DIDIT_API_KEY;
  res.set("Cache-Control","no-store");
- res.json({payments:{configured:intasend,mode:process.env.INTASEND_SECRET_KEY?.includes("_test_")?"sandbox":process.env.INTASEND_SECRET_KEY?.includes("_live_")?"live":"unknown"},liveStreaming:{configured:livekit},aiSupport:{configured:openai},identityVerification:{configured:smileId,faceMatchAndLiveness:smileId}});
+ res.json({payments:{configured:intasend,mode:process.env.INTASEND_SECRET_KEY?.includes("_test_")?"sandbox":process.env.INTASEND_SECRET_KEY?.includes("_live_")?"live":"unknown"},liveStreaming:{configured:livekit},aiSupport:{configured:openai},identityVerification:{configured:didit,provider:"Didit",faceMatchAndLiveness:didit}});
 });
 app.use((_req,res)=>res.status(404).json({error:"Not found"}));
 app.listen(PORT,"0.0.0.0",()=>console.log("Pata Mpenzi API listening on "+PORT));
