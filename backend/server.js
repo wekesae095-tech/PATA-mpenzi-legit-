@@ -899,9 +899,9 @@ app.post("/api/verification/selfie",requireAuth,express.raw({type:["image/jpeg",
    await audit(req.member.id,"verification.didit.sandbox_test",String(verificationId),{comparisonCount:4,passed,livenessPassed:true,noApproval:true});
    return res.status(202).json({verification:{id:verificationId,status:"pending"},submittedComparisons:4,passedComparisons:passed,sandbox:true,message:"Didit sandbox request flow tested. Sandbox results are simulated and cannot verify or unlock an account. Live verification requires the production API key and DIDIT_ENVIRONMENT=production."});
   }
-  await pool.query("UPDATE verification_requests SET status=$1,face_match_passed=$2,liveness_passed=TRUE WHERE id=$3",[allPassed?"reviewing":"rejected",allPassed,verificationId]);
-  await audit(req.member.id,allPassed?"verification.didit.submitted":"verification.didit.denied",String(verificationId),{comparisonCount:4,passed,livenessPassed:true});
-  return res.status(allPassed?202:422).json({verification:{id:verificationId,status:allPassed?"reviewing":"rejected"},submittedComparisons:4,passedComparisons:passed,message:allPassed?"All four profile photos matched your live selfie and liveness passed. Your verification is submitted in the app for authorized review; your account stays locked until approval.":"One or more profile photos did not match your live selfie. Replace the mismatched photos and try again."});
+  await pool.query("UPDATE verification_requests SET status=$1,face_match_passed=$2,liveness_passed=TRUE,reviewed_at=NOW() WHERE id=$3",[allPassed?"approved":"rejected",allPassed,verificationId]);
+  await audit(req.member.id,allPassed?"verification.didit.auto_approved":"verification.didit.denied",String(verificationId),{comparisonCount:4,passed,livenessPassed:true,automaticBadge:allPassed});
+  return res.status(allPassed?200:422).json({verification:{id:verificationId,status:allPassed?"approved":"rejected"},verified:allPassed,verifiedBadge:allPassed,submittedComparisons:4,passedComparisons:passed,message:allPassed?"All four profile photos matched your live selfie and liveness passed. Your verified badge is now active and member sections are unlocked.":"One or more profile photos did not match your live selfie. Replace the mismatched photos and try again."});
  }catch(e){
   if(verificationId){
    await pool.query("UPDATE didit_verification_jobs SET status='error',result=$1::jsonb,completed_at=NOW() WHERE verification_request_id=$2 AND status='submitted'",[JSON.stringify({error:"Provider request failed"}),verificationId]).catch(()=>{});
