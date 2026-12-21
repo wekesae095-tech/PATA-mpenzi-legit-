@@ -23,7 +23,9 @@ jobs:
         run: |
           curl --fail --silent --show-error --retry 12 --retry-delay 10 --retry-all-errors https://pata-mpenzi-legit.onrender.com/ -o /tmp/member.html
           curl --fail --silent --show-error --retry 12 --retry-delay 10 --retry-all-errors https://pata-mpenzi-legit.onrender.com/admin.html -o /tmp/admin.html
+          curl --fail --silent --show-error --retry 12 --retry-delay 10 --retry-all-errors https://pata-mpenzi-legit.onrender.com/calls.html -o /tmp/calls.html
           grep -qi 'Pata Mpenzi' /tmp/member.html
+          grep -qi 'Private voice & video calls' /tmp/calls.html
           test -s /tmp/admin.html
       - name: Wait for backend and verify database health
         run: |
@@ -34,9 +36,12 @@ jobs:
             fi
             sleep 10
           done
-          jq -e '.ok == true and .database == "connected" and (.version | type == "string")' /tmp/health.json
+          jq -e '.ok == true and .database == "connected" and .integrations.livekit == true and .integrations.paymentConfirmation == false and (.version | type == "string")' /tmp/health.json
       - name: Verify protected API rejects anonymous access
         run: |
           code=$(curl --silent --output /tmp/auth.json --write-out '%{http_code}' --max-time 20 https://pata-mpenzi-api.onrender.com/api/auth/me || true)
           test "$code" = "401"
           jq -e '.error | type == "string"' /tmp/auth.json
+          call_code=$(curl --silent --output /tmp/calls-auth.json --write-out '%{http_code}' --max-time 20 https://pata-mpenzi-api.onrender.com/api/calls || true)
+          test "$call_code" = "401"
+          jq -e '.error | type == "string"' /tmp/calls-auth.json
