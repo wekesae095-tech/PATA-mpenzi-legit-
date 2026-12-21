@@ -64,8 +64,12 @@ jobs:
           grep -q 'api/security/alerts' backend/server.js
           grep -q 'account-export' index.html
           grep -q 'staff-save' admin.html
-          grep -q 'Your first photo is your permanent main profile picture' index.html
+          grep -q 'First photo is your main profile picture' index.html
           grep -q 'myPhotoRows.length+files.length>6' index.html
-          grep -q 'Profile photos — upload up to 6 clear photos' index.html
+          grep -q 'Upload up to 6 clear photos' index.html
           grep -q 'api/support/tickets' backend/server.js
+          grep -q 'Complete your member profile' index.html
+          grep -q 'p-partner-age-min' index.html || grep -q 'p-partner-min' index.html
+          grep -q 'partner_age_min' backend/server.js
+          test -s supabase/member-profile-objectives.sql
           grep -q 'support-admin.html' index.html
