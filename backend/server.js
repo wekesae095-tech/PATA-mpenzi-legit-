@@ -128,6 +128,11 @@ await pool.query(`
 `);
 
 await pool.query("ALTER TABLE verification_requests ADD COLUMN IF NOT EXISTS review_method TEXT NOT NULL DEFAULT 'didit'");
+await pool.query("ALTER TABLE wallet_transactions ADD COLUMN IF NOT EXISTS mpesa_checkout_request_id TEXT");
+await pool.query("ALTER TABLE wallet_transactions ADD COLUMN IF NOT EXISTS mpesa_merchant_request_id TEXT");
+await pool.query("ALTER TABLE wallet_transactions ADD COLUMN IF NOT EXISTS mpesa_phone_number TEXT");
+await pool.query("CREATE UNIQUE INDEX IF NOT EXISTS wallet_transactions_mpesa_checkout_idx ON wallet_transactions(mpesa_checkout_request_id) WHERE mpesa_checkout_request_id IS NOT NULL");
+
 await pool.query("ALTER TABLE verification_requests ADD COLUMN IF NOT EXISTS didit_session_id TEXT");
 await pool.query("CREATE UNIQUE INDEX IF NOT EXISTS verification_requests_didit_session_idx ON verification_requests(didit_session_id) WHERE didit_session_id IS NOT NULL");
 await pool.query("CREATE TABLE IF NOT EXISTS didit_webhook_events (event_id TEXT PRIMARY KEY, session_id TEXT NOT NULL, status TEXT NOT NULL, received_at TIMESTAMPTZ NOT NULL DEFAULT NOW())");
@@ -759,6 +764,95 @@ app.post("/api/subscriptions/intent",requireAuth,requireMemberVerified,async(req
     res.status(201).json({transaction:tx.rows[0],plan:{planKey,priceKes:plan.price,hours:plan.hours,messageLimit:plan.messages,voiceMinutes:plan.voice,videoMinutes:plan.video},message:"Payment intent created. Your subscription remains locked until a verified provider payment confirmation arrives."});
   }catch(e){await client.query("ROLLBACK").catch(()=>{});console.error("subscription intent failed",e.message);res.status(500).json({error:"Could not start subscription purchase."})}
   finally{client.release()}
+});
+async function mpesaAccessToken(){
+ const key=process.env.MPESA_CONSUMER_KEY,secret=process.env.MPESA_CONSUMER_SECRET;
+ if(!key||!secret)throw Error("Safaricom Daraja credentials are not configured.");
+ const base=String(process.env.MPESA_ENVIRONMENT||"sandbox").toLowerCase()==="production"?"https://api.safaricom.co.ke":"https://sandbox.safaricom.co.ke";
+ const response=await fetch(base+"/oauth/v1/generate?grant_type=client_credentials",{headers:{Authorization:"Basic "+Buffer.from(key+":"+secret).toString("base64")}});
+ const data=await response.json().catch(()=>({}));
+ if(!response.ok||!data.access_token)throw Error("Could not authenticate with Safaricom Daraja.");
+ return {token:data.access_token,base};
+}
+function mpesaTimestamp(){
+ const parts=new Intl.DateTimeFormat("en-GB",{timeZone:"Africa/Nairobi",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23"}).formatToParts(new Date());
+ const v=Object.fromEntries(parts.map(x=>[x.type,x.value]));
+ return v.year+v.month+v.day+v.hour+v.minute+v.second;
+}
+function normalizeMpesaPhone(value){
+ let digits=String(value||"").replace(/\\D/g,"");
+ if(digits.startsWith("0"))digits="254"+digits.slice(1);
+ if(digits.startsWith("7")||digits.startsWith("1"))digits="254"+digits;
+ return /^254[17]\\d{8}$/.test(digits)?digits:null;
+}
+app.post("/api/payments/mpesa/stk-push",requireAuth,requireMemberVerified,async(req,res)=>{
+ const phone=normalizeMpesaPhone(req.body?.phoneNumber),planKey=String(req.body?.planKey||""),plan=PLAN_RULES[planKey];
+ if(!phone)return res.status(400).json({error:"Enter a valid Kenyan Safaricom number, for example 0712345678."});
+ if(!plan)return res.status(400).json({error:"Choose a valid subscription plan."});
+ const shortcode=process.env.MPESA_SHORTCODE||"1951587",passkey=process.env.MPESA_PASSKEY,callback=process.env.MPESA_CALLBACK_URL||API_ORIGIN+"/api/webhooks/mpesa/stk";
+ if(!passkey)return res.status(503).json({error:"Safaricom STK Push is not configured yet. Existing Till/Pochi payment instructions remain available."});
+ const db=await pool.connect();let tx;
+ try{
+  await db.query("BEGIN");
+  await db.query("SELECT id FROM members WHERE id=$1 FOR UPDATE",[req.member.id]);
+  const recent=await db.query("SELECT id FROM wallet_transactions WHERE member_id=$1 AND kind='subscription' AND created_at>NOW()-INTERVAL '20 minutes' ORDER BY created_at DESC LIMIT 1",[req.member.id]);
+  if(recent.rowCount){await db.query("ROLLBACK");return res.status(429).json({error:"Please wait 20 minutes between subscription purchase attempts."});}
+  tx=await db.query("INSERT INTO wallet_transactions(member_id,kind,amount_kes,status,description,metadata,mpesa_phone_number) VALUES($1,'subscription',$2,'pending',$3,$4,$5) RETURNING id,amount_kes,status,created_at",[req.member.id,plan.price,"Subscription: "+planKey,JSON.stringify({planKey,provider:"safaricom_stk"}),phone]);
+  await db.query("INSERT INTO subscriptions(member_id,plan_key,status,message_limit,voice_minutes,video_minutes,payment_transaction_id) VALUES($1,$2,'pending',$3,$4,$5,$6)",[req.member.id,planKey,plan.messages,plan.voice,plan.video,tx.rows[0].id]);
+  await db.query("COMMIT");
+ }catch(e){await db.query("ROLLBACK").catch(()=>{});console.error("M-Pesa payment intent failed",e.message);return res.status(500).json({error:"Could not create M-Pesa payment request."});}finally{db.release();}
+ try{
+  const {token,base}=await mpesaAccessToken(),timestamp=mpesaTimestamp(),password=Buffer.from(shortcode+passkey+timestamp).toString("base64");
+  const response=await fetch(base+"/mpesa/stkpush/v1/processrequest",{method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},body:JSON.stringify({BusinessShortCode:shortcode,Password:password,Timestamp:timestamp,TransactionType:"CustomerBuyGoodsOnline",Amount:Number(tx.rows[0].amount_kes),PartyA:phone,PartyB:shortcode,PhoneNumber:phone,CallBackURL:callback,AccountReference:"PATA"+tx.rows[0].id,TransactionDesc:"Pata Mpenzi subscription"})});
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok||data.ResponseCode!=="0"||!data.CheckoutRequestID)throw Error(data.errorMessage||data.ResponseDescription||"Safaricom did not accept the STK Push request.");
+  await pool.query("UPDATE wallet_transactions SET mpesa_checkout_request_id=$1,mpesa_merchant_request_id=$2 WHERE id=$3",[data.CheckoutRequestID,data.MerchantRequestID,tx.rows[0].id]);
+  await audit(req.member.id,"payment.mpesa.stk_requested",String(tx.rows[0].id),{checkoutRequestId:data.CheckoutRequestID,phoneLast4:phone.slice(-4)});
+  return res.status(201).json({transactionId:tx.rows[0].id,checkoutRequestId:data.CheckoutRequestID,message:"M-Pesa STK Push sent. Enter your M-Pesa PIN on your phone. Your plan activates only after Safaricom confirms payment."});
+ }catch(e){
+  await pool.query("UPDATE wallet_transactions SET status='failed',description=description||' · STK initiation failed' WHERE id=$1 AND status='pending'",[tx.rows[0].id]).catch(()=>{});
+  await pool.query("UPDATE subscriptions SET status='failed' WHERE payment_transaction_id=$1 AND status='pending'",[tx.rows[0].id]).catch(()=>{});
+  console.error("M-Pesa STK initiation failed",e.message);
+  return res.status(502).json({error:"Safaricom could not start the payment request. No subscription was activated."});
+ }
+});
+app.post("/api/webhooks/mpesa/stk",async(req,res)=>{
+ const callback=req.body?.Body?.stkCallback;
+ if(!callback?.CheckoutRequestID)return res.status(400).json({error:"Invalid Safaricom callback."});
+ try{
+  const tx=await pool.query("SELECT * FROM wallet_transactions WHERE mpesa_checkout_request_id=$1",[String(callback.CheckoutRequestID)]);
+  if(!tx.rowCount)return res.status(200).json({ResultCode:0,ResultDesc:"Unknown or already processed checkout."});
+  if(Number(callback.ResultCode)!==0){
+   await pool.query("UPDATE wallet_transactions SET status='failed' WHERE id=$1 AND status='pending'",[tx.rows[0].id]);
+   await pool.query("UPDATE subscriptions SET status='failed' WHERE payment_transaction_id=$1 AND status='pending'",[tx.rows[0].id]);
+   return res.status(200).json({ResultCode:0,ResultDesc:"Payment not completed."});
+  }
+  const metadata=callback.CallbackMetadata?.Item||[];
+  const item=name=>metadata.find(x=>x.Name===name)?.Value;
+  const amount=Number(item("Amount")),receipt=String(item("MpesaReceiptNumber")||"");
+  if(amount!==Number(tx.rows[0].amount_kes)||!receipt)return res.status(400).json({error:"M-Pesa callback amount or receipt does not match the payment intent."});
+  const {token,base}=await mpesaAccessToken(),timestamp=mpesaTimestamp(),shortcode=process.env.MPESA_SHORTCODE||"1951587",passkey=process.env.MPESA_PASSKEY;
+  const password=Buffer.from(shortcode+passkey+timestamp).toString("base64");
+  const query=await fetch(base+"/mpesa/stkpushquery/v1/query",{method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},body:JSON.stringify({BusinessShortCode:shortcode,Password:password,Timestamp:timestamp,CheckoutRequestID:String(callback.CheckoutRequestID)})});
+  const verified=await query.json().catch(()=>({}));
+  if(!query.ok||String(verified.ResultCode)!=="0")throw Error("Safaricom transaction status query did not confirm a successful payment.");
+  const client=await pool.connect();
+  try{
+   await client.query("BEGIN");
+   const locked=await client.query("SELECT * FROM wallet_transactions WHERE id=$1 FOR UPDATE",[tx.rows[0].id]);
+   if(locked.rows[0].status==="confirmed"){await client.query("COMMIT");return res.status(200).json({ResultCode:0,ResultDesc:"Already confirmed."});}
+   if(locked.rows[0].status!=="pending"){await client.query("ROLLBACK");return res.status(200).json({ResultCode:0,ResultDesc:"Payment is no longer pending."});}
+   const sub=await client.query("SELECT id,member_id,plan_key FROM subscriptions WHERE payment_transaction_id=$1 AND status='pending' FOR UPDATE",[tx.rows[0].id]);
+   if(!sub.rowCount){await client.query("ROLLBACK");return res.status(200).json({ResultCode:0,ResultDesc:"No pending subscription found."});}
+   await client.query("UPDATE wallet_transactions SET status='confirmed',provider='Safaricom Daraja STK Push',provider_reference=$1,confirmed_at=NOW() WHERE id=$2",[receipt,tx.rows[0].id]);
+   const activated=await client.query("UPDATE subscriptions AS target SET status='active',starts_at=GREATEST(NOW(),COALESCE((SELECT MAX(s.ends_at) FROM subscriptions s WHERE s.member_id=target.member_id AND s.status='active' AND s.ends_at>NOW()),NOW())),ends_at=GREATEST(NOW(),COALESCE((SELECT MAX(s.ends_at) FROM subscriptions s WHERE s.member_id=target.member_id AND s.status='active' AND s.ends_at>NOW()),NOW()))+(CASE target.plan_key WHEN 'africa_6h' THEN 6 WHEN 'africa_24h' THEN 24 WHEN 'africa_weekly' THEN 168 WHEN 'africa_vip_weekly' THEN 168 WHEN 'africa_monthly' THEN 720 WHEN 'international_6h' THEN 6 WHEN 'international_24h' THEN 24 WHEN 'international_weekly' THEN 168 WHEN 'international_vip_weekly' THEN 168 WHEN 'international_monthly' THEN 720 ELSE 0 END)*INTERVAL '1 hour' WHERE target.payment_transaction_id=$1 AND target.status='pending' RETURNING id",[tx.rows[0].id]);
+   if(!activated.rowCount){await client.query("ROLLBACK");return res.status(200).json({ResultCode:0,ResultDesc:"Subscription activation was not applicable."});}
+   await client.query("INSERT INTO audit_events(actor_id,action,target_id,details) VALUES(NULL,'payment.mpesa.stk.confirmed',$1,$2)",[String(tx.rows[0].id),JSON.stringify({receipt,amountKes:amount,checkoutRequestId:callback.CheckoutRequestID})]);
+   await client.query("INSERT INTO security_notifications(member_id,event_type,details) VALUES($1,'subscription.activated',$2)",[sub.rows[0].member_id,JSON.stringify({planKey:sub.rows[0].plan_key,receipt})]);
+   await client.query("COMMIT");
+  }catch(e){await client.query("ROLLBACK");throw e;}finally{client.release();}
+  return res.status(200).json({ResultCode:0,ResultDesc:"Payment confirmed and subscription activated."});
+ }catch(e){console.error("Safaricom STK callback processing failed",e.message);return res.status(500).json({error:"Could not verify the Safaricom payment yet."});}
 });
 const LIVE_PASS_RULES={
  live_creator_50m:{room:"live",role:"creator",seconds:3000,price:169},live_creator_90m:{room:"live",role:"creator",seconds:5400,price:349},
