@@ -105,6 +105,7 @@ await pool.query(`
 `);
 
 await pool.query("ALTER TABLE members ADD COLUMN IF NOT EXISTS token_version INTEGER NOT NULL DEFAULT 0");
+await pool.query("ALTER TABLE member_profiles ADD COLUMN IF NOT EXISTS looking_for VARCHAR(240) NOT NULL DEFAULT ''");
 await pool.query("ALTER TABLE members ADD COLUMN IF NOT EXISTS admin_totp_secret_enc TEXT");
 await pool.query("ALTER TABLE members ADD COLUMN IF NOT EXISTS admin_totp_enabled BOOLEAN NOT NULL DEFAULT FALSE");
 await pool.query(`CREATE TABLE IF NOT EXISTS auth_sessions (id UUID PRIMARY KEY, member_id UUID NOT NULL REFERENCES members(id) ON DELETE CASCADE, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), revoked_at TIMESTAMPTZ)`);
@@ -357,21 +358,22 @@ app.post("/api/security/alerts/read",requireAuth,async(req,res)=>{
 });
 app.get("/api/profile", requireAuth, async (req,res) => {
   try {
-    const result=await pool.query("SELECT display_name,age,city,about,updated_at FROM member_profiles WHERE member_id=$1",[req.member.id]);
-    res.json({profile:result.rows[0] || {display_name:"",age:null,city:"",about:""}});
+    const result=await pool.query("SELECT display_name,age,city,about,looking_for,updated_at FROM member_profiles WHERE member_id=$1",[req.member.id]);
+    res.json({profile:result.rows[0] || {display_name:"",age:null,city:"",about:"",looking_for:""}});
   } catch(e) { console.error("profile read failed",e.message); res.status(500).json({error:"Could not load your profile."}); }
 });
 app.put("/api/profile", requireAuth, async (req,res) => {
   const displayName=String(req.body?.displayName||"").trim();
   const city=String(req.body?.city||"").trim();
   const about=String(req.body?.about||"").trim();
+  const lookingFor=String(req.body?.lookingFor||"").trim();
   const age=req.body?.age==="" || req.body?.age==null ? null : Number(req.body.age);
-  if(displayName.length>40 || city.length>40 || about.length>240) return res.status(400).json({error:"Please shorten one of the profile fields."});
+  if(displayName.length>40 || city.length>40 || about.length>240 || lookingFor.length>240) return res.status(400).json({error:"Please shorten one of the profile fields."});
   if(age!==null && (!Number.isInteger(age) || age<18 || age>99)) return res.status(400).json({error:"Profile age must be between 18 and 99."});
   try {
     const result=await pool.query(
-      "INSERT INTO member_profiles(member_id,display_name,age,city,about) VALUES($1,$2,$3,$4,$5) ON CONFLICT(member_id) DO UPDATE SET display_name=EXCLUDED.display_name,age=EXCLUDED.age,city=EXCLUDED.city,about=EXCLUDED.about,updated_at=NOW() RETURNING display_name,age,city,about,updated_at",
-      [req.member.id,displayName,age,city,about]
+      "INSERT INTO member_profiles(member_id,display_name,age,city,about,looking_for) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(member_id) DO UPDATE SET display_name=EXCLUDED.display_name,age=EXCLUDED.age,city=EXCLUDED.city,about=EXCLUDED.about,looking_for=EXCLUDED.looking_for,updated_at=NOW() RETURNING display_name,age,city,about,looking_for,updated_at",
+      [req.member.id,displayName,age,city,about,lookingFor]
     );
     res.json({profile:result.rows[0],message:"Profile saved online."});
   } catch(e) { console.error("profile save failed",e.message); res.status(500).json({error:"Could not save your profile."}); }
@@ -379,7 +381,7 @@ app.put("/api/profile", requireAuth, async (req,res) => {
 app.get("/api/discovery", requireAuth, async (req,res) => {
   try {
     const result = await pool.query(`
-      SELECT p.member_id AS id,p.display_name,p.age,p.city,p.about,
+      SELECT p.member_id AS id,p.display_name,p.age,p.city,p.about,p.looking_for,
         EXISTS(SELECT 1 FROM member_likes back WHERE back.from_member=p.member_id AND back.to_member=$1) AS liked_you
       FROM member_profiles p
       JOIN members m ON m.id=p.member_id
