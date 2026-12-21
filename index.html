@@ -416,7 +416,7 @@ document.querySelector("#profile-photos").addEventListener("change",async e=>{
  }catch(err){status.textContent="Upload stopped: "+err.message}
  e.target.value="";
 });
-async function loadOnlineProfile(){try{let p={};if(supabaseReady){const {data:{user}}=await supa.auth.getUser();if(!user)throw new Error("Please sign in first.");const {data,error}=await supa.from("member_profiles").select("*").eq("member_id",user.id).maybeSingle();if(error)throw error;p=data||{};}else{const r=await apiRequest("/api/profile");p=r.profile||{};}
+async function loadOnlineProfile(){try{const r=await apiRequest("/api/profile");const p=r.profile||{};
 const map={"p-name":"display_name","p-age":"age","p-gender":"gender","p-country":"country","p-region":"region","p-city":"city","p-intent":"relationship_intent","p-about":"about","p-looking-for":"looking_for","p-education":"education","p-occupation":"occupation","p-smoking":"smoking","p-drinking":"drinking","p-children":"children","p-partner-min":"partner_age_min","p-partner-max":"partner_age_max","p-partner-location":"partner_location","p-partner-intent":"partner_intent"};for(const [id,key] of Object.entries(map)){const el=document.getElementById(id);if(el)el.value=p[key]??"";}document.querySelector("#p-public-consent").checked=!!p.public_consent;document.querySelector("#p-rules-consent").checked=!!p.rules_consent;paintProfileProgress(readMemberProfile());}catch(e){document.querySelector("#profile-status").textContent=e.message;}}
 
 async function reportMember(memberId){
@@ -631,8 +631,7 @@ document.querySelector("#save-profile").addEventListener("click",async()=>{
  if(p.partner_age_min<18||p.partner_age_max>99||p.partner_age_max<p.partner_age_min){document.querySelector("#profile-status").textContent="Check your preferred partner age range.";return;}
  const b=document.querySelector("#save-profile");b.disabled=true;b.textContent="Saving…";
  try{const payload={displayName:p.display_name,age:p.age,gender:p.gender,country:p.country,region:p.region,city:p.city,relationshipIntent:p.relationship_intent,about:p.about,lookingFor:p.looking_for,education:p.education,occupation:p.occupation,smoking:p.smoking,drinking:p.drinking,children:p.children,partnerAgeMin:p.partner_age_min,partnerAgeMax:p.partner_age_max,partnerLocation:p.partner_location,partnerIntent:p.partner_intent,publicConsent:p.public_consent,rulesConsent:p.rules_consent};
- if(supabaseReady){const {data:{user}}=await supa.auth.getUser();if(!user)throw new Error("Please sign in first.");const {error}=await supa.from("member_profiles").upsert({member_id:user.id,...p},{onConflict:"member_id"});if(error)throw error;}
- else await apiRequest("/api/profile",payload);
+ await apiRequest("/api/profile",payload);
  document.querySelector("#profile-status").textContent="Your profile details are saved online ✓";paintProfileProgress(p);
  }catch(e){document.querySelector("#profile-status").textContent=e.message;}finally{b.disabled=false;b.textContent="Save all 10 objectives";}
 });
