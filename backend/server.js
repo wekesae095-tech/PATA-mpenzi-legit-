@@ -209,6 +209,23 @@ await pool.query(`
     ('leopard','Leopard',600,400,FALSE),('gun','Gun',400,200,FALSE),('flower','Flower',200,90,FALSE)
     ON CONFLICT(gift_key) DO NOTHING;
 `);
+
+await pool.query(`
+ CREATE TABLE IF NOT EXISTS support_tickets (
+  id UUID PRIMARY KEY, member_id UUID NOT NULL REFERENCES members(id), subject VARCHAR(160) NOT NULL DEFAULT 'Member support',
+  category VARCHAR(40) NOT NULL DEFAULT 'general', priority VARCHAR(20) NOT NULL DEFAULT 'normal' CHECK(priority IN ('normal','high','urgent')),
+  status VARCHAR(24) NOT NULL DEFAULT 'open' CHECK(status IN ('open','awaiting_member','escalated','resolved')),
+  escalation_reason VARCHAR(240) NOT NULL DEFAULT '', assigned_to UUID REFERENCES members(id), created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+ );
+ CREATE INDEX IF NOT EXISTS support_tickets_member_idx ON support_tickets(member_id,updated_at DESC);
+ CREATE INDEX IF NOT EXISTS support_tickets_queue_idx ON support_tickets(status,priority,updated_at DESC);
+ CREATE TABLE IF NOT EXISTS support_messages (
+  id BIGSERIAL PRIMARY KEY, ticket_id UUID NOT NULL REFERENCES support_tickets(id), sender_type VARCHAR(16) NOT NULL CHECK(sender_type IN ('member','assistant','owner')),
+  sender_id UUID REFERENCES members(id), body TEXT NOT NULL CHECK(char_length(body) BETWEEN 1 AND 4000), metadata JSONB NOT NULL DEFAULT '{}'::jsonb, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+ );
+ CREATE INDEX IF NOT EXISTS support_messages_ticket_idx ON support_messages(ticket_id,created_at);
+`);
+
 function totpEncryptionKey(){return crypto.createHash("sha256").update(JWT_SECRET+"|pata-admin-totp-v1").digest()}
 function encryptTotpSecret(secret){
  const iv=crypto.randomBytes(12),cipher=crypto.createCipheriv("aes-256-gcm",totpEncryptionKey(),iv),encrypted=Buffer.concat([cipher.update(secret,"utf8"),cipher.final()]);
@@ -959,6 +976,100 @@ app.post("/api/payments/provider-confirmation",async(req,res)=>{
   await client.query("COMMIT");res.json({confirmed:true});
  }catch(e){await client.query("ROLLBACK");console.error("payment confirmation failed",e.message);res.status(500).json({error:"Could not confirm payment."})}
  finally{client.release()}
+});
+
+
+const requireSupportOwner=(req,res,next)=>{
+ const ownerEmail=(process.env.OWNER_EMAIL||"").trim().toLowerCase();
+ if(!ownerEmail||req.member.email.toLowerCase()!==ownerEmail)return res.status(403).json({error:"Owner access required."});
+ next();
+};
+const supportRisk=(text)=>{
+ const t=String(text||"").toLowerCase();
+ if(/suicid|self[- ]harm|kill myself|rape|sexual assault|underage|child abuse|immediate danger|threaten to kill|blackmail/.test(t))return {priority:"urgent",category:"safety",reason:"Urgent safety concern"};
+ if(/harass|stalk|threat|abuse|unsafe|scam|fraud|stolen|hacked|unauthori[sz]ed|payment|paid|mpesa|m-pesa|refund|missing subscription|verification|identity|face match|liveness/.test(t)){
+  const category=/payment|paid|mpesa|m-pesa|refund|subscription/.test(t)?"payment":(/verif|identity|face match|liveness/.test(t)?"verification":(/hack|unauthori[sz]ed/.test(t)?"security":"safety"));
+  return {priority:"high",category,reason:"Requires human review"};
+ }
+ if(/human|owner|admin|speak to (a )?person|talk to (a )?person|you are not helping|not resolved/.test(t))return {priority:"high",category:"general",reason:"Member requested human support"};
+ return null;
+};
+async function supportAssistantReply(ticketId,memberMessage,history){
+ const key=process.env.OPENAI_API_KEY;
+ if(!key)return {text:"Thanks for telling me. I’m the Pata Mpenzi support assistant. I can record your complaint and help with general app guidance, but the live AI service is not connected yet. Please share what happened, when it happened, and any transaction/reference number (never send your PIN or password). If this is urgent or involves safety, payments, fraud or account security, I’ll pass it to the owner.",provider:"fallback"};
+ const transcript=history.slice(-12).map(m=>({role:m.sender_type==="assistant"?"assistant":"user",content:m.body}));
+ const response=await fetch("https://api.openai.com/v1/chat/completions",{method:"POST",headers:{"Authorization":"Bearer "+key,"Content-Type":"application/json"},body:JSON.stringify({model:process.env.OPENAI_MODEL||"gpt-4o-mini",temperature:0.2,max_tokens:450,messages:[{role:"system",content:"You are Pata Mpenzi Legit's first-line member support assistant. Be warm, concise and factual. Help with navigation and explain published app rules only. Never claim you performed an action unless a trusted tool confirms it. Never ask for passwords, OTPs, M-Pesa PINs, full card numbers or private intimate images. Do not approve refunds, payment disputes, identity verification, bans or sanctions. Escalate safety, harassment, threats, fraud, payment, verification, account-security issues, unresolved complaints, and any request for the owner to a human owner. Tell the member clearly when a case is escalated. Do not invent policies, transaction status or account details."},...transcript,{role:"user",content:memberMessage}]})});
+ if(!response.ok)throw new Error("AI provider request failed");
+ const data=await response.json();return {text:String(data.choices?.[0]?.message?.content||"I could not prepare a reply. I’m passing this to the owner.").slice(0,4000),provider:"openai"};
+}
+app.get("/api/support/tickets",requireAuth,async(req,res)=>{
+ try{const r=await pool.query("SELECT id,subject,category,priority,status,escalation_reason,created_at,updated_at FROM support_tickets WHERE member_id=$1 ORDER BY updated_at DESC LIMIT 30",[req.member.id]);res.json({tickets:r.rows,aiConfigured:!!process.env.OPENAI_API_KEY});}
+ catch(e){res.status(500).json({error:"Could not load support cases."});}
+});
+app.post("/api/support/tickets",requireAuth,async(req,res)=>{
+ const first=String(req.body?.message||"").trim();if(first.length<3||first.length>4000)return res.status(400).json({error:"Describe your complaint in 3–4000 characters."});
+ const subject=String(req.body?.subject||"Member support").trim().slice(0,160)||"Member support";
+ const risk=supportRisk(first),id=crypto.randomUUID(),priority=risk?.priority||"normal",category=risk?.category||"general";
+ const client=await pool.connect();
+ try{
+  await client.query("BEGIN");
+  await client.query("INSERT INTO support_tickets(id,member_id,subject,category,priority,status,escalation_reason) VALUES($1,$2,$3,$4,$5,$6,$7)",[id,req.member.id,subject,category,priority,risk?"escalated":"open",risk?.reason||""]);
+  await client.query("INSERT INTO support_messages(ticket_id,sender_type,sender_id,body) VALUES($1,'member',$2,$3)",[id,req.member.id,first]);
+  await client.query("INSERT INTO audit_events(actor_id,action,target_id,details) VALUES($1,'support.ticket.created',$2,$3)",[req.member.id,id,JSON.stringify({category,priority,escalated:!!risk})]);
+  await client.query("COMMIT");
+  let answer;
+  if(risk)answer="I’m sorry this happened. I’ve sent your complaint to the Pata Mpenzi owner for personal review. Your case is marked "+priority+" priority. Please keep any evidence; never share your password, OTP or M-Pesa PIN here.";
+  else{
+   try{const ai=await supportAssistantReply(id,first,[]);answer=ai.text;if(ai.provider==="fallback")answer+=" A support case has been saved so the owner can review it if needed.";}
+   catch{answer="I’ve saved your complaint, but the assistant service is temporarily unavailable. I’m forwarding this case to the owner for follow-up.";await pool.query("UPDATE support_tickets SET status='escalated',priority='high',escalation_reason='AI assistant unavailable',updated_at=NOW() WHERE id=$1",[id]);}
+  }
+  await pool.query("INSERT INTO support_messages(ticket_id,sender_type,body,metadata) VALUES($1,'assistant',$2,$3)",[id,answer,JSON.stringify({provider:process.env.OPENAI_API_KEY?"openai":"fallback",escalated:!!risk})]);
+  res.status(201).json({ticket:{id,status:risk?"escalated":"open",priority,category},reply:answer,escalated:!!risk,aiConfigured:!!process.env.OPENAI_API_KEY});
+ }catch(e){await client.query("ROLLBACK").catch(()=>{});console.error("support ticket create failed",e.message);res.status(500).json({error:"Could not save your complaint."});}
+ finally{client.release();}
+});
+app.get("/api/support/tickets/:id/messages",requireAuth,async(req,res)=>{
+ try{const own=await pool.query("SELECT id FROM support_tickets WHERE id=$1 AND member_id=$2",[req.params.id,req.member.id]);if(!own.rowCount)return res.status(404).json({error:"Support case not found."});const r=await pool.query("SELECT id,sender_type,body,created_at FROM support_messages WHERE ticket_id=$1 ORDER BY created_at",[req.params.id]);res.json({messages:r.rows});}
+ catch(e){res.status(500).json({error:"Could not load this support conversation."});}
+});
+app.post("/api/support/tickets/:id/messages",requireAuth,async(req,res)=>{
+ const message=String(req.body?.message||"").trim();if(message.length<1||message.length>4000)return res.status(400).json({error:"Message must be 1–4000 characters."});
+ const client=await pool.connect();
+ try{
+  await client.query("BEGIN");const t=await client.query("SELECT * FROM support_tickets WHERE id=$1 AND member_id=$2 FOR UPDATE",[req.params.id,req.member.id]);if(!t.rowCount){await client.query("ROLLBACK");return res.status(404).json({error:"Support case not found."});}
+  if(t.rows[0].status==="resolved"){await client.query("ROLLBACK");return res.status(409).json({error:"This case is closed. Open a new support case if you still need help."});}
+  await client.query("INSERT INTO support_messages(ticket_id,sender_type,sender_id,body) VALUES($1,'member',$2,$3)",[req.params.id,req.member.id,message]);
+  const risk=supportRisk(message);const history=await client.query("SELECT sender_type,body FROM support_messages WHERE ticket_id=$1 ORDER BY created_at DESC LIMIT 12",[req.params.id]);
+  if(risk){await client.query("UPDATE support_tickets SET status='escalated',priority=$1,category=$2,escalation_reason=$3,updated_at=NOW() WHERE id=$4",[risk.priority,risk.category,risk.reason,req.params.id]);}
+  await client.query("COMMIT");
+  let answer,provider="openai";
+  if(risk)answer="I understand. I’m escalating this case to the owner now so a person can take over. Your complaint and conversation are saved for review. Please do not share passwords, OTPs or payment PINs.";
+  else{
+   try{const ai=await supportAssistantReply(req.params.id,message,history.rows.reverse());answer=ai.text;provider=ai.provider;}
+   catch{answer="I’m unable to resolve this right now, so I’ve passed your case to the owner. You can continue adding details here.";provider="unavailable";await pool.query("UPDATE support_tickets SET status='escalated',priority='high',escalation_reason='AI assistant unavailable',updated_at=NOW() WHERE id=$1",[req.params.id]);}
+  }
+  await pool.query("INSERT INTO support_messages(ticket_id,sender_type,body,metadata) VALUES($1,'assistant',$2,$3)",[req.params.id,answer,JSON.stringify({provider,escalated:!!risk||provider==="unavailable"})]);
+  const updated=await pool.query("SELECT status,priority FROM support_tickets WHERE id=$1",[req.params.id]);
+  res.json({reply:answer,status:updated.rows[0].status,priority:updated.rows[0].priority,escalated:updated.rows[0].status==="escalated"});
+ }catch(e){await client.query("ROLLBACK").catch(()=>{});console.error("support message failed",e.message);res.status(500).json({error:"Could not send your support message."});}
+ finally{client.release();}
+});
+app.get("/api/admin/support",requireAuth,requireSupportOwner,async(_req,res)=>{
+ try{const r=await pool.query("SELECT t.id,t.subject,t.category,t.priority,t.status,t.escalation_reason,t.created_at,t.updated_at,m.email FROM support_tickets t JOIN members m ON m.id=t.member_id WHERE t.status<>'resolved' ORDER BY CASE t.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 ELSE 2 END,t.updated_at DESC LIMIT 200");res.json({tickets:r.rows});}
+ catch(e){res.status(500).json({error:"Could not load the owner support queue."});}
+});
+app.get("/api/admin/support/:id/messages",requireAuth,requireSupportOwner,async(req,res)=>{
+ try{const r=await pool.query("SELECT sm.id,sm.sender_type,sm.body,sm.created_at,m.email FROM support_messages sm JOIN support_tickets t ON t.id=sm.ticket_id LEFT JOIN members m ON m.id=sm.sender_id WHERE sm.ticket_id=$1 ORDER BY sm.created_at",[req.params.id]);res.json({messages:r.rows});}
+ catch(e){res.status(500).json({error:"Could not load support conversation."});}
+});
+app.post("/api/admin/support/:id/reply",requireAuth,requireSupportOwner,async(req,res)=>{
+ const body=String(req.body?.message||"").trim();if(!body||body.length>4000)return res.status(400).json({error:"Reply must be 1–4000 characters."});
+ try{const t=await pool.query("UPDATE support_tickets SET status='escalated',assigned_to=$1,updated_at=NOW() WHERE id=$2 AND status<>'resolved' RETURNING id",[req.member.id,req.params.id]);if(!t.rowCount)return res.status(404).json({error:"Open support case not found."});await pool.query("INSERT INTO support_messages(ticket_id,sender_type,sender_id,body) VALUES($1,'owner',$2,$3)",[req.params.id,req.member.id,body]);await pool.query("INSERT INTO audit_events(actor_id,action,target_id,details) VALUES($1,'support.owner.replied',$2,'{}')",[req.member.id,req.params.id]);res.json({sent:true});}
+ catch(e){res.status(500).json({error:"Could not send owner reply."});}
+});
+app.post("/api/admin/support/:id/resolve",requireAuth,requireSupportOwner,async(req,res)=>{
+ try{const r=await pool.query("UPDATE support_tickets SET status='resolved',assigned_to=$1,updated_at=NOW() WHERE id=$2 AND status<>'resolved' RETURNING id",[req.member.id,req.params.id]);if(!r.rowCount)return res.status(404).json({error:"Open support case not found."});await pool.query("INSERT INTO audit_events(actor_id,action,target_id,details) VALUES($1,'support.owner.resolved',$2,'{}')",[req.member.id,req.params.id]);res.json({resolved:true});}
+ catch(e){res.status(500).json({error:"Could not close support case."});}
 });
 
 app.use((_req,res)=>res.status(404).json({error:"Not found"}));
