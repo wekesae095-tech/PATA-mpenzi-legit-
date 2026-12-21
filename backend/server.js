@@ -829,6 +829,17 @@ app.get("/api/admin/overview",requireAuth,requireAdmin,async(req,res)=>{
   res.json({role:req.adminRole,members:members.rows[0].count,openReports:reports.rows[0].count,pendingVerifications:verifications.rows[0].count,pendingPayments:payments.rows[0].count,activeSubscriptions:subs.rows[0].count});
  }catch(e){res.status(500).json({error:"Could not load admin overview."})}
 });
+app.get("/api/admin/live",requireAuth,requireAdmin,requireAdminRoles("finance"),async(_req,res)=>{
+ try{
+  const [rooms,gifts,earnings,passes]=await Promise.all([
+   pool.query("SELECT s.id,s.creator_id,m.email,s.room_type,s.status,s.created_at,s.ends_at FROM live_sessions s JOIN members m ON m.id=s.creator_id ORDER BY s.created_at DESC LIMIT 100"),
+   pool.query("SELECT COUNT(*)::int AS count,COALESCE(SUM(price_kes),0)::bigint AS gross_kes,COALESCE(SUM(creator_share_kes),0)::bigint AS creator_share_kes FROM gift_events"),
+   pool.query("SELECT COALESCE(SUM(available_kes),0)::bigint AS outstanding_kes,COUNT(*)::int AS creators FROM creator_balances WHERE available_kes>0"),
+   pool.query("SELECT COUNT(*)::int AS active FROM member_live_passes WHERE ends_at>NOW()")
+  ]);
+  res.json({rooms:rooms.rows,gifts:gifts.rows[0],creatorEarnings:earnings.rows[0],activePasses:passes.rows[0].active,integrations:{livekit:!!(process.env.LIVEKIT_URL&&process.env.LIVEKIT_API_KEY&&process.env.LIVEKIT_API_SECRET),paymentWebhook:!!process.env.PAYMENT_WEBHOOK_SECRET}});
+ }catch(e){console.error("admin live overview failed",e.message);res.status(500).json({error:"Could not load Live/Night Session overview."})}
+});
 app.get("/api/admin/reports",requireAuth,requireAdmin,requireAdminRoles("safety"),async(req,res)=>{
  const r=await pool.query("SELECT id,reporter_id,reported_id,reason,details,status,created_at FROM member_reports ORDER BY created_at DESC LIMIT 200");res.json({reports:r.rows});
 });
