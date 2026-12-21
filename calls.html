@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#09070b"><title>Secure Calls · Pata Mpenzi Legit ❤️</title>
+<style>
+:root{color-scheme:dark;--pink:#ff3385;--gold:#e7bd62;--bg:#09070b;--panel:#17121b;--muted:#c7b5c5}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 50% -10%,#6c2847,#1b101b 42%,var(--bg) 100%);color:#fff;font:16px system-ui,sans-serif;min-height:100vh}
+main{max-width:760px;margin:auto;padding:18px 14px 40px}.top{display:flex;justify-content:space-between;align-items:center;gap:10px}.brand{font:italic 22px Georgia,serif}.brand span{color:#ff9bc4}a,.link{color:#ffd0e2}.card{margin:16px 0;padding:17px;border:1px solid #70405c;border-radius:18px;background:linear-gradient(145deg,#211723,#100c13);box-shadow:0 8px 25px #0004}
+h1{font:italic 32px Georgia,serif;margin:20px 0 6px}h2{font-size:18px;margin:0 0 12px}.muted{color:var(--muted);line-height:1.5}.status{color:#ffb5d2;white-space:pre-wrap;min-height:24px}
+button,select{font:inherit;border-radius:12px;padding:11px 13px;border:1px solid #75415f;background:#120d16;color:#fff}button{cursor:pointer}button.primary{background:linear-gradient(120deg,#ff3d91,#c9005a);border-color:#ff8cbb;font-weight:800}button:disabled{opacity:.5;cursor:not-allowed}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.row select{flex:1;min-width:160px}.call{border:1px solid #553047;border-radius:13px;padding:12px;margin:9px 0;background:#0f0b12}.call b{display:block;margin-bottom:5px}.call small{color:var(--muted)}.actions{display:flex;gap:8px;margin-top:9px;flex-wrap:wrap}
+#stage{display:none;min-height:220px;background:#070609;border-radius:14px;overflow:hidden;padding:8px;gap:8px;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));align-items:center}
+#stage video{width:100%;max-height:380px;object-fit:cover;border-radius:10px;background:#17121b}#timer{font-size:32px;font-weight:800;color:#ffd36f;text-align:center}
+@media(max-width:480px){main{padding:12px}h1{font-size:28px}.card{padding:14px}}
+</style>
+</head>
+<body><main>
+<header class="top"><div class="brand">Pata Mpenzi <span>Legit ❤️</span></div><a href="./index.html">Back to app</a></header>
+<h1>Private voice & video calls</h1>
+<p class="muted">Calls are available between verified mutual matches with an active paid call allowance. Every accepted call is limited to 45 seconds.</p>
+<section class="card"><h2>Start a call</h2><div class="row"><select id="match"><option value="">Loading your matches…</option></select><select id="mode" aria-label="Call type"><option value="voice">Voice call</option><option value="video">Video call</option></select><button id="start" class="primary" disabled>Call</button></div><p id="status" class="status" aria-live="polite">Checking your secure session…</p></section>
+<section class="card"><div class="row" style="justify-content:space-between"><h2>Incoming & active calls</h2><button id="refresh">Refresh</button></div><div id="calls"><p class="muted">Loading calls…</p></div></section>
+<section class="card"><h2 id="stage-title">Call stage</h2><div id="timer">00:45</div><div id="stage"></div><div class="row" style="justify-content:center;margin-top:12px"><button id="end" disabled>End call</button></div><p id="media-status" class="status">No active call.</p></section>
+</main>
+<script type="module">
+import {Room,RoomEvent,createLocalTracks} from "https://esm.sh/livekit-client@2.13.3";
+const API="https://pata-mpenzi-api.onrender.com", $=id=>document.getElementById(id);
+let matches=[],activeRoom=null,activeCallId=null,activeRole=null,localTracks=[],activeMode="voice",pollHandle=null,timerHandle=null;
+async function api(path,method="GET",body){
+ const r=await fetch(API+path,{method,credentials:"include",headers:body?{"Content-Type":"application/json"}:{},body:body?JSON.stringify(body):undefined});
+ const data=await r.json().catch(()=>({}));
+ if(!r.ok)throw new Error(data.error||"Request failed ("+r.status+").");
+ return data;
+}
+function show(text){$("status").textContent=text}
+async function loadMatches(){
+ const data=await api("/api/matches");matches=data.matches||[];const select=$("match");select.replaceChildren();
+ if(!matches.length){const o=document.createElement("option");o.value="";o.textContent="No mutual matches yet";select.append(o);$("start").disabled=true;return;}
+ for(const m of matches){const o=document.createElement("option");o.value=m.id;o.textContent=(m.display_name||"Member")+(m.age?", "+m.age:"")+(m.city?" · "+m.city:"");select.append(o)}
+ $("start").disabled=false;
+}
+function stopTimer(){if(timerHandle)clearInterval(timerHandle);timerHandle=null}
+async function disconnect(){
+ stopTimer();
+ if(activeRoom){try{await activeRoom.disconnect()}catch{}activeRoom=null}
+ for(const t of localTracks){try{t.stop();t.detach().forEach(e=>e.remove())}catch{}}
+ localTracks=[];activeCallId=null;activeRole=null;$("stage").replaceChildren();$("stage").style.display="none";$("end").disabled=true;
+}
+async function endCall(){
+ const id=activeCallId;if(id){try{await api("/api/calls/"+encodeURIComponent(id)+"/end","POST",{})}catch(e){$("media-status").textContent=e.message}}
+ await disconnect();$("media-status").textContent="Call ended.";await refreshCalls();
+}
+function attach(track,muted=false){const el=track.attach();el.autoplay=true;el.playsInline=true;el.muted=muted;$("stage").append(el)}
+async function connectCall(call){
+ if(activeCallId===call.id)return;
+ await disconnect();activeCallId=call.id;activeMode=call.mode;activeRole=call.caller_id===window.memberId?"caller":"recipient";
+ try{
+  const grant=await api("/api/calls/"+encodeURIComponent(call.id)+"/token");
+  const room=new Room({adaptiveStream:true,dynacast:true});activeRoom=room;
+  room.on(RoomEvent.TrackSubscribed,track=>attach(track,false));
+  room.on(RoomEvent.TrackUnsubscribed,track=>track.detach().forEach(e=>e.remove()));
+  room.on(RoomEvent.Disconnected,()=>{$("media-status").textContent="Media connection ended.";});
+  await room.connect(grant.url,grant.token);
+  localTracks=await createLocalTracks({audio:true,video:call.mode==="video"?{facingMode:"user"}:false});
+  for(const t of localTracks){await room.localParticipant.publishTrack(t);if(t.kind==="video")attach(t,true)}
+  $("stage").style.display="grid";$("end").disabled=false;$("stage-title").textContent=call.mode==="video"?"Video call":"Voice call";
+  $("media-status").textContent="Connected securely. Keep this screen open; the server ends the call at 45 seconds.";
+  let left=grant.secondsRemaining;$("timer").textContent="00:"+String(left).padStart(2,"0");
+  stopTimer();timerHandle=setInterval(()=>{left--;if(left<=0){stopTimer();$("timer").textContent="00:00";disconnect().then(()=>{$("media-status").textContent="The 45-second call has ended.";refreshCalls()});return}$("timer").textContent="00:"+String(left).padStart(2,"0")},1000);
+ }catch(e){await disconnect();$("media-status").textContent=e.message}
+}
+async function refreshCalls(){
+ try{
+  const data=await api("/api/calls"),root=$("calls");root.replaceChildren();
+  const list=data.calls||[];
+  if(!list.length){const p=document.createElement("p");p.className="muted";p.textContent="No incoming or active calls.";root.append(p);return}
+  for(const c of list){
+   const incoming=c.recipient_id===window.memberId&&c.status==="requested";
+   const other=incoming?c.caller_name:(c.caller_id===window.memberId?c.recipient_name:c.caller_name);
+   const box=document.createElement("div");box.className="call";
+   const b=document.createElement("b");b.textContent=(incoming?"Incoming":c.status==="accepted"?"Active":"Outgoing")+" "+c.mode+" call · "+other;
+   const small=document.createElement("small");small.textContent="Status: "+c.status;box.append(b,small);
+   const actions=document.createElement("div");actions.className="actions";
+   if(incoming){const accept=document.createElement("button");accept.className="primary";accept.textContent="Accept";accept.onclick=async()=>{accept.disabled=true;try{await api("/api/calls/"+encodeURIComponent(c.id)+"/accept","POST",{});await refreshCalls()}catch(e){show(e.message);accept.disabled=false}};actions.append(accept)}
+   if(c.status==="accepted"){const join=document.createElement("button");join.className="primary";join.textContent="Join call";join.onclick=()=>connectCall(c);actions.append(join)}
+   if(c.status==="requested"&&c.caller_id===window.memberId){const wait=document.createElement("span");wait.className="muted";wait.textContent="Waiting for the other member to accept…";actions.append(wait)}
+   box.append(actions);root.append(box);
+  }
+ }catch(e){$("calls").textContent=e.message}
+}
+$("start").onclick=async()=>{const id=$("match").value;if(!id)return;const b=$("start");b.disabled=true;show("Calling your match…");try{const r=await api("/api/calls","POST",{recipientId:id,mode:$("mode").value});show(r.message||"Call request sent.");await refreshCalls()}catch(e){show(e.message)}finally{b.disabled=false}};
+$("end").onclick=endCall;$("refresh").onclick=async()=>{await refreshCalls();show("Calls refreshed.")};
+async function init(){
+ try{const me=await api("/api/auth/me");window.memberId=me.member.id;await loadMatches();await refreshCalls();show("Signed in. Calls are ready for your verified matches.")}catch(e){show(e.message+" Sign in through the main app, then return here.")}
+ pollHandle=setInterval(refreshCalls,2500);
+}
+window.addEventListener("beforeunload",()=>{if(pollHandle)clearInterval(pollHandle);if(activeRoom)activeRoom.disconnect();stopTimer()});
+init();
+</script></body></html>
