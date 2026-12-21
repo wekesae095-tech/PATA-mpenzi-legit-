@@ -71,6 +71,7 @@ jobs:
           NODE
           grep -Fq 'express.raw({type:["image/jpeg"],limit:"8mb"})' backend/server.js
           grep -q 'Exactly four profile photos are required' backend/server.js
+          grep -q 'This exact photo is already uploaded' backend/server.js
           grep -q 'submittedComparisons:4' backend/server.js
           grep -q 'api/gifts/send' backend/server.js
           grep -q 'api/account/export' backend/server.js
