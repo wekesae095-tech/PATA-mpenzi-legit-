@@ -36,7 +36,7 @@ jobs:
             fi
             sleep 10
           done
-          jq -e '.ok == true and .database == "connected" and (.integrations.livekit | type == "boolean") and .integrations.paymentConfirmation == false and (.version | type == "string")' /tmp/health.json
+          jq -e '.ok == true and .database == "connected" and (.integrations.livekit | type == "boolean") and (.integrations.mpesaStkPush | type == "boolean") and (.integrations.mpesaEnvironment | type == "string") and (.version | type == "string")' /tmp/health.json
       - name: Verify protected API rejects anonymous access
         run: |
           code=$(curl --silent --output /tmp/auth.json --write-out '%{http_code}' --max-time 20 https://pata-mpenzi-api.onrender.com/api/auth/me || true)
