@@ -145,7 +145,8 @@ BEGIN
     SELECT conname FROM pg_constraint
     WHERE conrelid = 'call_sessions'::regclass
       AND contype = 'c'
-      AND pg_get_constraintdef(oid) ILIKE '%45 seconds%'
+      AND pg_get_constraintdef(oid) ILIKE '%ended_at%'
+      AND pg_get_constraintdef(oid) ILIKE '%started_at%'
   LOOP
     EXECUTE format('ALTER TABLE call_sessions DROP CONSTRAINT %I', old_constraint);
   END LOOP;
