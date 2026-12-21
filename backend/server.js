@@ -633,7 +633,7 @@ app.get("/api/live/passes",requireAuth,async(req,res)=>{
 app.get("/api/live/rooms",requireAuth,async(_req,res)=>{
  try{
   await pool.query("UPDATE live_sessions s SET status='ended',ends_at=NOW() WHERE s.status='live' AND NOT EXISTS(SELECT 1 FROM member_live_passes p WHERE p.member_id=s.creator_id AND p.room_type=s.room_type AND p.pass_role='creator' AND p.ends_at>NOW())");
-  const r=await pool.query("SELECT s.id,s.room_type,s.status,s.created_at,COALESCE(NULLIF(p.display_name,''),'Creator') AS creator_name FROM live_sessions s LEFT JOIN member_profiles p ON p.member_id=s.creator_id WHERE s.status='live' AND (s.room_type='live' OR (NOW() AT TIME ZONE 'Africa/Nairobi')::time >= TIME '23:55' OR (NOW() AT TIME ZONE 'Africa/Nairobi')::time < TIME '03:55') ORDER BY s.created_at DESC LIMIT 50");
+  const r=await pool.query("SELECT s.id,s.creator_id,s.room_type,s.status,s.created_at,COALESCE(NULLIF(p.display_name,''),'Creator') AS creator_name FROM live_sessions s LEFT JOIN member_profiles p ON p.member_id=s.creator_id WHERE s.status='live' AND (s.room_type='live' OR (NOW() AT TIME ZONE 'Africa/Nairobi')::time >= TIME '23:55' OR (NOW() AT TIME ZONE 'Africa/Nairobi')::time < TIME '03:55') ORDER BY s.created_at DESC LIMIT 50");
   res.json({rooms:r.rows,mediaConfigured:!!(process.env.LIVEKIT_URL&&process.env.LIVEKIT_API_KEY&&process.env.LIVEKIT_API_SECRET)});
  }catch(e){console.error("live rooms list failed",e.message);res.status(500).json({error:"Could not load live rooms."})}
 });
