@@ -41,7 +41,7 @@ app.use(cors({ origin(origin, callback) {
 app.use(express.json({ limit: "20kb" }));
 app.use((req,res,next)=>{
   if (["POST","PUT","PATCH","DELETE"].includes(req.method)) {
-    if (!isAllowedOrigin(req.get("origin"))) return res.status(403).json({error:"Request origin not allowed."});
+    const providerCallback=!req.get("origin")&&["/api/webhooks/didit","/api/webhooks/mpesa/stk"].includes(req.path);\n    if (!providerCallback&&!isAllowedOrigin(req.get("origin"))) return res.status(403).json({error:"Request origin not allowed."});
   }
   next();
 });
