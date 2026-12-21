@@ -19,7 +19,7 @@ This repository is the single application line for Pata Mpenzi Legit. Do not cre
 ## Paid entitlements and money
 - Entitlements activate only after a verified provider webhook; never activate from a client success screen or manual pending state.
 - Enforce 20-minute purchase cooldown and idempotent provider references.
-- Wallet ledger, M-Pesa, bank/card/IntaSend provider adapters, transaction history and PIN controls.
+- Wallet ledger, M-Pesa Till 1951587 and Pochi la Biashara 0743188689 payment instructions, transaction history and PIN controls. IntaSend, bank and card adapters are excluded.
 - Subscription catalogue and regional/USD pricing must be server-configured and auditable.
 - Live creator/viewer passes, Night Session passes, gifts, creator balances and withdrawals use ledger-backed transactions.
 - Never ship payment credentials or admin secrets in source control.
@@ -62,7 +62,7 @@ Verification:
 
 Still blocked or not production-verified:
 - Supabase project URL/anon key and execution of `supabase/schema.sql` plus `supabase/member-photos.sql`; private photo storage cannot work until the migration and storage policies are applied.
-- Payment provider checkout and credentials (M-Pesa Daraja or IntaSend); the Till number alone cannot confirm payment. Bank/card adapters are not connected.
+- Trusted M-Pesa payment confirmation is not connected. Till/Pochi instructions may be shown, but subscriptions and passes must remain locked until an authentic provider confirmation mechanism is implemented and tested. IntaSend is removed; bank/card adapters are excluded.
 - Trusted face-match/liveness provider and private verification storage.
 - Real-time voice/video and live streaming provider, room-token issuance, timed room enforcement and Night Session commerce.
 - Wallet deposits, withdrawals/payout settlement and provider reconciliation beyond the verified subscription webhook.
@@ -77,4 +77,4 @@ No production deployment or public launch has been performed for these latest ch
 - Duplicate provider callbacks are idempotent for both subscription and Live/Night pass purchases.
 - Login, password/session security changes, safety reports, incoming gifts, staff role changes, and confirmed Live/Night passes create in-app security notifications.
 - TOTP functions are isolated in `backend/security.js` and covered by Node's built-in test runner, including the RFC 6238 SHA-1 test vector and malformed-code rejection. CI runs `npm test`.
-- These API changes do not connect a payment provider, start real-time media, or create a finished Live/Night interface. A provider webhook secret and real provider checkout are still required; database-backed integration and device tests remain outstanding.
+- These API changes do not connect trusted M-Pesa payment confirmation, start real-time media, or complete the Live/Night interface. Database-backed integration and device tests remain outstanding.
