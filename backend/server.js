@@ -1059,6 +1059,8 @@ app.post("/api/payments/intasend/stk-push",requireAuth,async(req,res)=>{
   const tx=await pool.query("SELECT id,amount_kes,status,kind,metadata FROM wallet_transactions WHERE id=$1 AND member_id=$2 AND kind IN ('subscription','live_pass')",[transactionId,req.member.id]);
   if(!tx.rowCount)return res.status(404).json({error:"Payment request not found."});
   if(tx.rows[0].status!=="pending")return res.status(409).json({error:"This payment request is no longer pending."});
+  const priorInvoice=tx.rows[0].metadata?.intasend_invoice_id;
+  if(priorInvoice)return res.status(202).json({started:true,alreadyStarted:true,invoiceId:String(priorInvoice),transactionId,message:"A payment prompt was already created for this request. Check your phone and complete it; do not start another prompt."});
   const apiRef="pata-tx-"+transactionId;
   const response=await fetch("https://api.intasend.com/api/v1/payment/mpesa-stk-push/",{method:"POST",headers:{Authorization:"Bearer "+secret,"Content-Type":"application/json"},body:JSON.stringify({amount:Number(tx.rows[0].amount_kes),phone_number:phone,api_ref:apiRef}),signal:AbortSignal.timeout(20000)});
   const data=await response.json().catch(()=>({}));
@@ -1087,8 +1089,11 @@ app.post("/api/payments/intasend/webhook",async(req,res)=>{
   const transactionId=Number(match[1]);
   const tx=await pool.query("SELECT id,amount_kes,metadata FROM wallet_transactions WHERE id=$1 AND status='pending' AND provider='intasend'",[transactionId]);
   if(!tx.rowCount)return res.json({received:true,activated:false,reason:"No matching pending payment."});
-  if(String(tx.rows[0].metadata?.intasend_invoice_id)!==String(invoice.invoice_id)||Number(invoice.value)!==Number(tx.rows[0].amount_kes))return res.status(409).json({error:"Invoice ID or amount does not match the payment request."});
-  const confirmation=await fetch("http://127.0.0.1:"+PORT+"/api/payments/provider-confirmation",{method:"POST",headers:{"Content-Type":"application/json","x-pata-webhook-secret":internalSecret},body:JSON.stringify({provider:"intasend",providerReference:String(invoice.provider_ref),transactionId,amountKes:Number(invoice.value)}),signal:AbortSignal.timeout(15000)});
+  const valueMatch=String(invoice.value??"").match(/^(\d+)(?:\.(\d{1,2}))?$/);
+  const invoiceCents=valueMatch?BigInt(valueMatch[1])*100n+BigInt((valueMatch[2]||"").padEnd(2,"0")||"0"):null;
+  const expectedCents=BigInt(tx.rows[0].amount_kes)*100n;
+  if(String(tx.rows[0].metadata?.intasend_invoice_id)!==String(invoice.invoice_id)||invoiceCents===null||invoiceCents!==expectedCents)return res.status(409).json({error:"Invoice ID or amount does not match the payment request."});
+  const confirmation=await fetch("http://127.0.0.1:"+PORT+"/api/payments/provider-confirmation",{method:"POST",headers:{"Content-Type":"application/json","x-pata-webhook-secret":internalSecret},body:JSON.stringify({provider:"intasend",providerReference:String(invoice.provider_ref),transactionId,amountKes:Number(tx.rows[0].amount_kes)}),signal:AbortSignal.timeout(15000)});
   const result=await confirmation.json().catch(()=>({}));
   if(!confirmation.ok)return res.status(confirmation.status).json({error:result.error||"Verified payment could not be applied."});
   res.json({received:true,confirmed:true});
