@@ -740,7 +740,7 @@ app.get("/api/wallet",requireAuth,requireMemberVerified,async(req,res)=>{
     await pool.query("INSERT INTO wallet_accounts(member_id) VALUES($1) ON CONFLICT DO NOTHING",[req.member.id]);
     const [account,transactions]=await Promise.all([
       pool.query("SELECT balance_kes FROM wallet_accounts WHERE member_id=$1",[req.member.id]),
-      pool.query("SELECT id,kind,amount_kes,status,provider,description,created_at FROM wallet_transactions WHERE member_id=$1 ORDER BY created_at DESC LIMIT 50",[req.member.id])
+      pool.query("SELECT id,kind,amount_kes,status,provider,provider_reference,description,metadata,created_at FROM wallet_transactions WHERE member_id=$1 ORDER BY created_at DESC LIMIT 50",[req.member.id])
     ]);
     res.json({balanceKes:account.rows[0].balance_kes,transactions:transactions.rows});
   } catch(e){console.error("wallet read failed",e.message);res.status(500).json({error:"Could not load wallet."})}
@@ -773,6 +773,31 @@ app.post("/api/subscriptions/intent",requireAuth,requireMemberVerified,async(req
     res.status(201).json({transaction:tx.rows[0],payment:{method:paymentMethod,provider:payment.provider,destination:payment.destination,reference:"PATA-"+tx.rows[0].id},plan:{planKey,priceKes:plan.price,hours:plan.hours,messageLimit:plan.messages,voiceMinutes:plan.voice,videoMinutes:plan.video},message:"Payment intent created. Your subscription remains locked until a verified provider payment confirmation arrives."});
   }catch(e){await client.query("ROLLBACK").catch(()=>{});console.error("subscription intent failed",e.message);res.status(500).json({error:"Could not start subscription purchase."})}
   finally{client.release()}
+});
+app.post("/api/payments/manual/receipt",requireAuth,requireMemberVerified,async(req,res)=>{
+ const transactionId=Number(req.body?.transactionId),receiptNumber=String(req.body?.receiptNumber||"").trim().toUpperCase(),payerPhone=String(req.body?.payerPhone||"").trim();
+ if(!Number.isSafeInteger(transactionId)||transactionId<1)return res.status(400).json({error:"Enter the payment request number shown in the app."});
+ if(!/^[A-Z0-9]{8,12}$/.test(receiptNumber))return res.status(400).json({error:"Enter the M-Pesa receipt code from your confirmation message."});
+ const normalizedPhone=payerPhone?normalizeMpesaPhone(payerPhone):null;
+ if(payerPhone&&!normalizedPhone)return res.status(400).json({error:"Enter a valid Kenyan phone number or leave it blank."});
+ const client=await pool.connect();
+ try{
+  await client.query("BEGIN");
+  const tx=await client.query("SELECT id,kind,status,provider,metadata FROM wallet_transactions WHERE id=$1 AND member_id=$2 FOR UPDATE",[transactionId,req.member.id]);
+  if(!tx.rowCount){await client.query("ROLLBACK");return res.status(404).json({error:"Payment request not found on your account."});}
+  const row=tx.rows[0],meta=row.metadata||{};
+  if(row.kind!=="subscription"||!["mpesa_till","mpesa_pochi"].includes(row.provider)){await client.query("ROLLBACK");return res.status(400).json({error:"This receipt form is only for a Till or Pochi subscription request."});}
+  if(row.status!=="pending"){await client.query("ROLLBACK");return res.status(409).json({error:"This payment request is no longer pending."});}
+  if(meta.manualReceipt?.receiptNumber){await client.query("ROLLBACK");return res.status(409).json({error:"A receipt has already been submitted for this request. Contact support if it is incorrect."});}
+  const duplicate=await client.query("SELECT id FROM wallet_transactions WHERE metadata->'manualReceipt'->>'receiptNumber'=$1 LIMIT 1",[receiptNumber]);
+  if(duplicate.rowCount){await client.query("ROLLBACK");return res.status(409).json({error:"That M-Pesa receipt has already been submitted. Contact support if you believe this is an error."});}
+  const next={...meta,manualReceipt:{receiptNumber,payerPhone:normalizedPhone,submittedAt:new Date().toISOString(),reviewStatus:"awaiting_independent_verification"}};
+  await client.query("UPDATE wallet_transactions SET metadata=$1 WHERE id=$2",[JSON.stringify(next),transactionId]);
+  await client.query("INSERT INTO audit_events(actor_id,action,target_id,details) VALUES($1,'payment.manual.receipt.submitted',$2,$3)",[req.member.id,String(transactionId),JSON.stringify({receiptNumber,payerPhoneLast4:normalizedPhone?normalizedPhone.slice(-4):null,provider:row.provider})]);
+  await client.query("COMMIT");
+  res.status(201).json({message:"M-Pesa receipt recorded for finance review. The payment remains pending and your subscription stays locked until the payment is independently verified.",transactionId,receiptNumber});
+ }catch(e){await client.query("ROLLBACK").catch(()=>{});console.error("manual payment receipt recording failed",e.message);res.status(500).json({error:"Could not record the M-Pesa receipt."})}
+ finally{client.release()}
 });
 async function mpesaAccessToken(){
  const key=process.env.MPESA_CONSUMER_KEY,secret=process.env.MPESA_CONSUMER_SECRET;
@@ -1282,7 +1307,7 @@ app.get("/api/admin/verifications",requireAuth,requireAdmin,requireAdminRoles("s
 });
 app.get("/api/admin/payments",requireAuth,requireAdmin,requireAdminRoles("finance"),async(req,res)=>{
  try{
-  const r=await pool.query("SELECT t.id,t.member_id,m.email,t.kind,t.amount_kes,t.status,t.provider,t.provider_reference,t.description,t.created_at,t.confirmed_at FROM wallet_transactions t JOIN members m ON m.id=t.member_id ORDER BY t.created_at DESC LIMIT 200");
+  const r=await pool.query("SELECT t.id,t.member_id,m.email,t.kind,t.amount_kes,t.status,t.provider,t.provider_reference,t.description,t.metadata,t.created_at,t.confirmed_at FROM wallet_transactions t JOIN members m ON m.id=t.member_id ORDER BY t.created_at DESC LIMIT 200");
   res.json({payments:r.rows});
  }catch(e){res.status(500).json({error:"Could not load payment records."})}
 });
