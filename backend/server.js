@@ -187,6 +187,16 @@ await pool.query(`
     reviewer_id UUID REFERENCES members(id), reviewer_note VARCHAR(500) NOT NULL DEFAULT '', review_method TEXT NOT NULL DEFAULT 'didit' CHECK(review_method IN ('didit','manual')), created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), reviewed_at TIMESTAMPTZ
   );
   CREATE INDEX IF NOT EXISTS verification_queue_idx ON verification_requests(status,created_at);
+  CREATE TABLE IF NOT EXISTS verification_evidence_photos (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    verification_request_id BIGINT NOT NULL REFERENCES verification_requests(id) ON DELETE CASCADE,
+    content_type TEXT NOT NULL CHECK(content_type IN ('image/jpeg','image/png','image/webp')),
+    image_data BYTEA NOT NULL,
+    sort_order SMALLINT NOT NULL CHECK(sort_order BETWEEN 0 AND 3),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE(verification_request_id,sort_order)
+  );
+  CREATE INDEX IF NOT EXISTS verification_evidence_photos_request_idx ON verification_evidence_photos(verification_request_id,sort_order);
   CREATE TABLE IF NOT EXISTS didit_verification_jobs (
     id BIGSERIAL PRIMARY KEY,
     verification_request_id BIGINT NOT NULL REFERENCES verification_requests(id) ON DELETE CASCADE,
@@ -874,7 +884,11 @@ app.post("/api/verification/selfie",requireAuth,express.raw({type:["image/jpeg",
   if(duplicate.rowCount){await db.query("ROLLBACK");return res.status(409).json({error:"Your verification is already waiting for review."});}
   const saved=await db.query("INSERT INTO verification_selfies(member_id,content_type,image_data) VALUES($1,'image/jpeg',$2) RETURNING id",[req.member.id,selfie]);
   const vr=await db.query("INSERT INTO verification_requests(member_id,selfie_storage_key,review_method) VALUES($1,$2,'manual') RETURNING id,status",[req.member.id,"db-selfie:"+saved.rows[0].id]);
-  await audit(req.member.id,"verification.manual.submitted",String(vr.rows[0].id),{profilePhotoCount:4,automatedBiometrics:false});
+  for(let index=0;index<photos.rows.length;index++){
+   const photo=photos.rows[index];
+   await db.query("INSERT INTO verification_evidence_photos(verification_request_id,content_type,image_data,sort_order) VALUES($1,$2,$3,$4)",[vr.rows[0].id,photo.content_type,photo.image_data,index]);
+  }
+  await audit(req.member.id,"verification.manual.submitted",String(vr.rows[0].id),{profilePhotoCount:4,automatedBiometrics:false,evidenceSnapshotsStored:true});
   await db.query("COMMIT");
   return res.status(202).json({verification:{id:vr.rows[0].id,status:"pending",method:"manual"},verified:false,verifiedBadge:false,message:"Your selfie and four profile photos were submitted privately for human review. Your account stays locked until an administrator approves them."});
  }catch(e){
@@ -1156,10 +1170,9 @@ app.get("/api/admin/verification/:id/photo/:index",requireAuth,requireAdmin,requ
  const index=Number(req.params.index);
  if(!Number.isInteger(index)||index<0||index>3)return res.status(400).json({error:"Photo index must be 0–3."});
  try{
-  const r=await pool.query(`SELECT p.content_type,p.image_data FROM verification_requests v
-   JOIN member_profile_photos p ON p.member_id=v.member_id
-   WHERE v.id=$1 ORDER BY p.sort_order,p.created_at LIMIT 4 OFFSET $2`,[req.params.id,index]);
-  if(!r.rowCount)return res.status(404).json({error:"Private profile photo not found."});
+  const r=await pool.query("SELECT content_type,image_data FROM verification_evidence_photos WHERE verification_request_id=$1 AND sort_order=$2",[req.params.id,index]);
+  if(!r.rowCount)return res.status(404).json({error:"Private profile photo evidence not found."});
+  await audit(req.member.id,"verification.evidence.viewed",String(req.params.id),{kind:"profile_photo",index:index+1});
   res.set("Content-Type",r.rows[0].content_type).set("Cache-Control","private, no-store").set("X-Content-Type-Options","nosniff").send(r.rows[0].image_data);
  }catch(e){res.status(500).json({error:"Could not load private profile photo."})}
 });
@@ -1169,6 +1182,7 @@ app.get("/api/admin/verification/:id/selfie",requireAuth,requireAdmin,requireAdm
    JOIN verification_selfies s ON s.id::text=substring(v.selfie_storage_key from 11)
    WHERE v.id=$1 AND v.selfie_storage_key LIKE 'db-selfie:%'`,[req.params.id]);
   if(!r.rowCount)return res.status(404).json({error:"Private verification selfie not found."});
+  await audit(req.member.id,"verification.evidence.viewed",String(req.params.id),{kind:"selfie"});
   res.set("Content-Type",r.rows[0].content_type).set("Cache-Control","private, no-store").set("X-Content-Type-Options","nosniff").send(r.rows[0].image_data);
  }catch(e){console.error("admin verification selfie fetch failed",e.message);res.status(500).json({error:"Could not load private verification evidence."})}
 });
@@ -1178,7 +1192,7 @@ app.post("/api/admin/verification/:id/review",requireAuth,requireAdmin,requireAd
  try{
   const prior=await pool.query(`SELECT v.review_method,v.face_match_passed,v.liveness_passed,
    (SELECT COUNT(*) FROM didit_verification_jobs j WHERE j.verification_request_id=v.id AND j.status='approved')::int AS cleared,
-   (SELECT COUNT(*) FROM member_profile_photos p WHERE p.member_id=v.member_id)::int AS photos,
+   (SELECT COUNT(*) FROM verification_evidence_photos p WHERE p.verification_request_id=v.id)::int AS photos,
    EXISTS(SELECT 1 FROM verification_selfies s WHERE v.selfie_storage_key='db-selfie:'||s.id::text AND s.member_id=v.member_id) AS has_selfie
    FROM verification_requests v WHERE v.id=$1`,[req.params.id]);
   if(!prior.rowCount)return res.status(404).json({error:"Verification request not found."});
