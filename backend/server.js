@@ -1362,10 +1362,10 @@ app.post("/api/admin/support/:id/resolve",requireAuth,requireSupportOwner,async(
 });
 
 app.get("/api/integrations/status",requireAuth,async(_req,res)=>{
- const intasend=!!(process.env.INTASEND_SECRET_KEY&&process.env.INTASEND_WEBHOOK_CHALLENGE);
+ const intasend=!!(process.env.INTASEND_SECRET_KEY&&process.env.INTASEND_WEBHOOK_CHALLENGE&&process.env.PAYMENT_WEBHOOK_SECRET);
  const livekit=!!(process.env.LIVEKIT_URL&&process.env.LIVEKIT_API_KEY&&process.env.LIVEKIT_API_SECRET);
  const openai=!!process.env.OPENAI_API_KEY;
- const didit=!!process.env.DIDIT_API_KEY;
+ const didit=!!(process.env.DIDIT_API_KEY&&String(process.env.DIDIT_ENVIRONMENT||"").toLowerCase()==="production");
  res.set("Cache-Control","no-store");
  res.json({payments:{configured:intasend,mode:process.env.INTASEND_SECRET_KEY?.includes("_test_")?"sandbox":process.env.INTASEND_SECRET_KEY?.includes("_live_")?"live":"unknown"},liveStreaming:{configured:livekit},aiSupport:{configured:openai},identityVerification:{configured:didit,provider:"Didit",faceMatchAndLiveness:didit}});
 });
