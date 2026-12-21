@@ -104,6 +104,19 @@ await pool.query(`
   CREATE INDEX IF NOT EXISTS member_reports_status_idx ON member_reports(status,created_at DESC);
 `);
 
+
+await pool.query(`
+ CREATE TABLE IF NOT EXISTS member_profile_photos (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  member_id UUID NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+  content_type TEXT NOT NULL CHECK(content_type IN ('image/jpeg','image/png','image/webp')),
+  image_data BYTEA NOT NULL,
+  sort_order SMALLINT NOT NULL DEFAULT 0 CHECK(sort_order BETWEEN 0 AND 5),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+ );
+ CREATE INDEX IF NOT EXISTS member_profile_photos_member_idx ON member_profile_photos(member_id,sort_order,created_at);
+`);
+
 await pool.query("ALTER TABLE members ADD COLUMN IF NOT EXISTS token_version INTEGER NOT NULL DEFAULT 0");
 await pool.query("ALTER TABLE member_profiles ADD COLUMN IF NOT EXISTS looking_for VARCHAR(240) NOT NULL DEFAULT ''");
 await pool.query("ALTER TABLE member_profiles ADD COLUMN IF NOT EXISTS gender VARCHAR(40) NOT NULL DEFAULT ''");
@@ -388,6 +401,53 @@ app.post("/api/security/alerts/read",requireAuth,async(req,res)=>{
  try{await pool.query("UPDATE security_notifications SET read_at=NOW() WHERE member_id=$1 AND read_at IS NULL",[req.member.id]);res.json({read:true})}
  catch(e){res.status(500).json({error:"Could not mark alerts as read."})}
 });
+
+app.get("/api/profile/photos",requireAuth,async(req,res)=>{
+ try{const r=await pool.query("SELECT id,sort_order,created_at FROM member_profile_photos WHERE member_id=$1 ORDER BY sort_order,created_at",[req.member.id]);res.json({photos:r.rows})}
+ catch(e){console.error("profile photos read failed",e.message);res.status(500).json({error:"Could not load profile photos."})}
+});
+app.post("/api/profile/photos",requireAuth,express.raw({type:["image/jpeg","image/png","image/webp"],limit:"8mb"}),async(req,res)=>{
+ const contentType=String(req.get("content-type")||"").split(";")[0].toLowerCase();
+ if(!["image/jpeg","image/png","image/webp"].includes(contentType)||!Buffer.isBuffer(req.body)||!req.body.length)return res.status(400).json({error:"Upload a JPG, PNG or WebP image."});
+ if(req.body.length>8*1024*1024)return res.status(413).json({error:"Each photo must be 8 MB or smaller."});
+ const client=await pool.connect();
+ try{
+  await client.query("BEGIN");
+  await client.query("SELECT pg_advisory_xact_lock(hashtext($1))",[req.member.id]);
+  const count=await client.query("SELECT COUNT(*)::int AS total FROM member_profile_photos WHERE member_id=$1",[req.member.id]);
+  if(count.rows[0].total>=6){await client.query("ROLLBACK");return res.status(409).json({error:"A profile can contain at most 6 photos."})}
+  const row=await client.query("INSERT INTO member_profile_photos(member_id,content_type,image_data,sort_order) VALUES($1,$2,$3,$4) RETURNING id,sort_order,created_at",[req.member.id,contentType,req.body,count.rows[0].total]);
+  await client.query("INSERT INTO audit_events(actor_id,action,target_id,details) VALUES($1,'member.profile.photo.uploaded',$2,$3)",[req.member.id,row.rows[0].id,JSON.stringify({sortOrder:row.rows[0].sort_order,bytes:req.body.length})]);
+  await client.query("COMMIT");res.status(201).json({photo:row.rows[0],message:"Photo saved securely to your account."});
+ }catch(e){await client.query("ROLLBACK").catch(()=>{});console.error("profile photo upload failed",e.message);res.status(500).json({error:"Could not save this photo."})}
+ finally{client.release()}
+});
+app.get("/api/profile/photos/:id",requireAuth,async(req,res)=>{
+ try{
+  const r=await pool.query(`SELECT ph.content_type,ph.image_data,ph.member_id
+   FROM member_profile_photos ph JOIN member_profiles p ON p.member_id=ph.member_id
+   JOIN members m ON m.id=ph.member_id
+   WHERE ph.id=$1 AND m.status='active' AND m.age_confirmed=TRUE AND p.age>=18
+   AND (ph.member_id=$2 OR (p.public_consent=TRUE AND p.rules_consent=TRUE
+    AND NOT EXISTS(SELECT 1 FROM member_blocks b WHERE (b.blocker_id=$2 AND b.blocked_id=ph.member_id) OR (b.blocker_id=ph.member_id AND b.blocked_id=$2))))`,[req.params.id,req.member.id]);
+  if(!r.rowCount)return res.status(404).json({error:"Photo not found or not available."});
+  res.set("Content-Type",r.rows[0].content_type).set("Cache-Control","private, no-store").set("X-Content-Type-Options","nosniff").send(r.rows[0].image_data);
+ }catch(e){console.error("profile photo fetch failed",e.message);res.status(500).json({error:"Could not load this photo."})}
+});
+app.delete("/api/profile/photos/:id",requireAuth,async(req,res)=>{
+ const client=await pool.connect();
+ try{
+  await client.query("BEGIN");
+  const removed=await client.query("DELETE FROM member_profile_photos WHERE id=$1 AND member_id=$2 RETURNING id",[req.params.id,req.member.id]);
+  if(!removed.rowCount){await client.query("ROLLBACK");return res.status(404).json({error:"Photo not found."})}
+  const rows=await client.query("SELECT id FROM member_profile_photos WHERE member_id=$1 ORDER BY sort_order,created_at",[req.member.id]);
+  for(let i=0;i<rows.rows.length;i++)await client.query("UPDATE member_profile_photos SET sort_order=$1 WHERE id=$2",[i,rows.rows[i].id]);
+  await client.query("INSERT INTO audit_events(actor_id,action,target_id,details) VALUES($1,'member.profile.photo.deleted',$2,'{}')",[req.member.id,removed.rows[0].id]);
+  await client.query("COMMIT");res.json({deleted:true,remaining:rows.rowCount,mainPhotoId:rows.rows[0]?.id||null});
+ }catch(e){await client.query("ROLLBACK").catch(()=>{});console.error("profile photo delete failed",e.message);res.status(500).json({error:"Could not remove this photo."})}
+ finally{client.release()}
+});
+
 app.get("/api/profile", requireAuth, async (req,res) => {
  try{const result=await pool.query("SELECT display_name,age,city,about,looking_for,gender,country,region,relationship_intent,education,occupation,smoking,drinking,children,partner_age_min,partner_age_max,partner_location,partner_intent,public_consent,rules_consent,updated_at FROM member_profiles WHERE member_id=$1",[req.member.id]);res.json({profile:result.rows[0]||{display_name:"",age:null,city:"",about:"",looking_for:""}});}
  catch(e){console.error("profile read failed",e.message);res.status(500).json({error:"Could not load your profile."});}
