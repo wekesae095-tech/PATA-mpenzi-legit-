@@ -147,6 +147,9 @@ function renderRows(section,rows){
   }
   if(section==="verification"){
    const td=document.createElement("td");
+   const view=document.createElement("button");view.className="btn";view.textContent="View private selfie";view.style.margin="2px";
+   view.addEventListener("click",async()=>{view.disabled=true;try{const response=await fetch(ADMIN_API+"/api/admin/verification/"+encodeURIComponent(row.id)+"/selfie",{credentials:"include"});if(!response.ok){const data=await response.json().catch(()=>({}));throw new Error(data.error||"Could not open private selfie.");}const blob=await response.blob(),url=URL.createObjectURL(blob),win=window.open(url,"_blank","noopener");if(!win)throw new Error("Allow pop-ups to view the private selfie.");setTimeout(()=>URL.revokeObjectURL(url),60000);}catch(e){alert(e.message)}finally{view.disabled=false}});
+   td.append(view);
    for(const status of ["reviewing","approved","rejected"]){const button=document.createElement("button");button.className="btn";button.textContent=status;button.style.margin="2px";if(status==="approved"&&!(row.face_match_passed===true&&row.liveness_passed===true))button.disabled=true;button.addEventListener("click",async()=>{const note=prompt("Reviewer note (optional):","");if(note===null)return;button.disabled=true;try{const response=await fetch(ADMIN_API+"/api/admin/verification/"+encodeURIComponent(row.id)+"/review",{method:"POST",credentials:"include",headers:{"Content-Type":"application/json"},body:JSON.stringify({status,faceMatchPassed:row.face_match_passed===true,livenessPassed:row.liveness_passed===true,note})});const data=await response.json();if(!response.ok)throw new Error(data.error||"Could not review verification.");loadAdminSection("verification")}catch(e){alert(e.message)}finally{button.disabled=false}});td.append(button)}
    tr.append(td);
   }
