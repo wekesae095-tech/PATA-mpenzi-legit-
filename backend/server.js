@@ -861,7 +861,8 @@ async function diditPost(path,parts,apiKey){
 app.post("/api/verification/selfie",requireAuth,express.raw({type:["image/jpeg","image/png","image/webp"],limit:"8mb"}),async(req,res)=>{
  if(req.get("X-Biometric-Consent")!=="granted")return res.status(400).json({error:"Biometric consent is required"});
  const apiKey=String(process.env.DIDIT_API_KEY||"");
- const providerLive=String(process.env.DIDIT_ENVIRONMENT||"sandbox").toLowerCase()==="production";
+ const providerEnvironment=String(process.env.DIDIT_ENVIRONMENT||"sandbox").toLowerCase();
+ const providerLive=providerEnvironment==="production"||providerEnvironment==="live";
  if(!apiKey)return res.status(503).json({error:"Didit verification is not configured yet"});
  const selfie=req.body,ct=String(req.get("content-type")||"").split(";")[0].toLowerCase();
  if(ct!=="image/jpeg"||!Buffer.isBuffer(selfie)||selfie.length>5*1024*1024||selfie[0]!==255||selfie[1]!==216||selfie[2]!==255)return res.status(415).json({error:"Capture a JPEG selfie smaller than 5 MB"});
