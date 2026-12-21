@@ -407,7 +407,7 @@ app.put("/api/profile", requireAuth, async (req,res) => {
   const placeholders=values.map((_,i)=>"$"+(i+1)).join(",");
   const updates=[...names.map(k=>k+"=EXCLUDED."+k),"age=EXCLUDED.age","partner_age_min=EXCLUDED.partner_age_min","partner_age_max=EXCLUDED.partner_age_max","public_consent=EXCLUDED.public_consent","rules_consent=EXCLUDED.rules_consent","updated_at=NOW()"].join(",");
   const result=await pool.query("INSERT INTO member_profiles("+insertCols.join(",")+") VALUES("+placeholders+") ON CONFLICT(member_id) DO UPDATE SET "+updates+" RETURNING *",values);
-  await pool.query("INSERT INTO audit_events(actor_id,action,target_id,details) VALUES($1,'member.profile.updated',$1,$2)",[req.member.id,JSON.stringify({profileFields:names.length+6,consentsAccepted:true})]);
+  await pool.query("INSERT INTO audit_events(actor_id,action,target_id,details) VALUES($1,'member.profile.updated',$2,$3)",[req.member.id,String(req.member.id),JSON.stringify({profileFields:names.length+6,consentsAccepted:true})]);
   res.json({profile:result.rows[0],message:"Profile saved online."});
  }catch(e){console.error("profile save failed",e.message);res.status(500).json({error:"Could not save your profile."});}
 });
@@ -419,7 +419,7 @@ app.get("/api/discovery", requireAuth, async (req,res) => {
       FROM member_profiles p
       JOIN members m ON m.id=p.member_id
       WHERE m.status='active' AND m.age_confirmed=TRUE AND p.member_id<>$1
-        AND p.display_name<>'' AND p.age>=18
+        AND p.display_name<>'' AND p.age>=18 AND p.public_consent=TRUE AND p.rules_consent=TRUE
         AND NOT EXISTS(SELECT 1 FROM member_likes mine WHERE mine.from_member=$1 AND mine.to_member=p.member_id)
         AND NOT EXISTS(SELECT 1 FROM member_blocks bl WHERE (bl.blocker_id=$1 AND bl.blocked_id=p.member_id) OR (bl.blocker_id=p.member_id AND bl.blocked_id=$1))
       ORDER BY p.updated_at DESC
@@ -433,7 +433,7 @@ app.post("/api/likes", requireAuth, async (req,res) => {
   if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(target) || target===req.member.id)
     return res.status(400).json({error:"Choose a valid member."});
   try {
-    const eligible=await pool.query("SELECT 1 FROM members m JOIN member_profiles p ON p.member_id=m.id WHERE m.id=$1 AND m.status='active' AND m.age_confirmed=TRUE AND p.display_name<>'' AND p.age>=18 AND NOT EXISTS(SELECT 1 FROM member_blocks bl WHERE (bl.blocker_id=$2 AND bl.blocked_id=m.id) OR (bl.blocker_id=m.id AND bl.blocked_id=$2))",[target,req.member.id]);
+    const eligible=await pool.query("SELECT 1 FROM members m JOIN member_profiles p ON p.member_id=m.id WHERE m.id=$1 AND m.status='active' AND m.age_confirmed=TRUE AND p.display_name<>'' AND p.age>=18 AND p.public_consent=TRUE AND p.rules_consent=TRUE AND NOT EXISTS(SELECT 1 FROM member_blocks bl WHERE (bl.blocker_id=$2 AND bl.blocked_id=m.id) OR (bl.blocker_id=m.id AND bl.blocked_id=$2))",[target,req.member.id]);
     if(!eligible.rowCount) return res.status(404).json({error:"This profile is no longer available."});
     await pool.query("INSERT INTO member_likes(from_member,to_member) VALUES($1,$2) ON CONFLICT(from_member,to_member) DO NOTHING",[req.member.id,target]);
     const mutual=await pool.query("SELECT EXISTS(SELECT 1 FROM member_likes WHERE from_member=$1 AND to_member=$2) AS matched",[target,req.member.id]);
