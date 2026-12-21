@@ -1024,6 +1024,15 @@ app.post("/api/admin/members/:id/status",requireAuth,requireAdmin,requireAdminRo
 app.get("/api/admin/audit",requireAuth,requireAdmin,requireAdminRoles(),async(req,res)=>{
  const r=await pool.query("SELECT id,actor_id,action,target_id,details,created_at FROM audit_events ORDER BY created_at DESC LIMIT 200");res.json({events:r.rows});
 });
+app.get("/api/admin/verification/:id/selfie",requireAuth,requireAdmin,requireAdminRoles("safety"),async(req,res)=>{
+ try{
+  const r=await pool.query(`SELECT s.content_type,s.image_data FROM verification_requests v
+   JOIN verification_selfies s ON s.id::text=substring(v.selfie_storage_key from 11)
+   WHERE v.id=$1 AND v.selfie_storage_key LIKE 'db-selfie:%'`,[req.params.id]);
+  if(!r.rowCount)return res.status(404).json({error:"Private verification selfie not found."});
+  res.set("Content-Type",r.rows[0].content_type).set("Cache-Control","private, no-store").set("X-Content-Type-Options","nosniff").send(r.rows[0].image_data);
+ }catch(e){console.error("admin verification selfie fetch failed",e.message);res.status(500).json({error:"Could not load private verification evidence."})}
+});
 app.post("/api/admin/verification/:id/review",requireAuth,requireAdmin,requireAdminRoles("safety"),async(req,res)=>{
  if(!["approved","rejected","reviewing"].includes(req.body?.status))return res.status(400).json({error:"Choose a valid review status."});
  if(req.body.status==="approved"&&(req.body.faceMatchPassed!==true||req.body.livenessPassed!==true))return res.status(400).json({error:"A verification badge requires passed face-match and liveness checks."});
