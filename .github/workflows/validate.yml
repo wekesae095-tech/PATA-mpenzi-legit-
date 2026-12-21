@@ -75,4 +75,4 @@ jobs:
           grep -q 'p-partner-age-min' index.html || grep -q 'p-partner-min' index.html
           grep -q 'partner_age_min' backend/server.js
           test -s supabase/member-profile-objectives.sql
-          grep -q 'support-admin.html' index.html
+          test -s support-admin.html
