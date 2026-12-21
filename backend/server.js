@@ -185,7 +185,6 @@ await pool.query(`
     reviewer_id UUID REFERENCES members(id), reviewer_note VARCHAR(500) NOT NULL DEFAULT '', created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), reviewed_at TIMESTAMPTZ
   );
   CREATE INDEX IF NOT EXISTS verification_queue_idx ON verification_requests(status,created_at);
-  CREATE TABLE IF NOT EXISTS smileid_verification_jobs(id BIGSERIAL PRIMARY KEY,verification_request_id BIGINT NOT NULL REFERENCES verification_requests(id) ON DELETE CASCADE,photo_id UUID NOT NULL REFERENCES member_profile_photos(id) ON DELETE CASCADE,reference_key UUID NOT NULL UNIQUE,provider_job_id TEXT UNIQUE,status TEXT NOT NULL DEFAULT 'submitted',result JSONB NOT NULL DEFAULT '{}'::jsonb,created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),completed_at TIMESTAMPTZ,UNIQUE(verification_request_id,photo_id));
   CREATE TABLE IF NOT EXISTS didit_verification_jobs (
     id BIGSERIAL PRIMARY KEY,
     verification_request_id BIGINT NOT NULL REFERENCES verification_requests(id) ON DELETE CASCADE,
