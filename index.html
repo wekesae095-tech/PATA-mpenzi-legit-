@@ -414,8 +414,10 @@ async function loadMyPhotos(){
    const remove=document.createElement("button");remove.type="button";remove.className="action ghost";remove.textContent="Remove";remove.addEventListener("click",()=>removeMyPhoto(row));
    wrap.append(img,remove);preview.append(wrap);
   }
-  status.textContent=myPhotoRows.length+"/6 photos saved securely. The first photo is your main profile picture.";
+  status.textContent=myPhotoRows.length+"/6 photos saved securely · "+(myPhotoRows.length>=4?"Four-photo requirement met.":"Need "+(4-myPhotoRows.length)+" more photo(s).");
   if(typeof paintProfileProgress==="function")paintProfileProgress(readMemberProfile());
+  await refreshOnboardingGate();
+  if(myPhotoRows.length>=4&&!onboardingVerified)showJourneyPage("verification");
  }catch(e){status.textContent="Photo gallery: "+e.message}
 }
 document.querySelector("#profile-photos").addEventListener("change",async e=>{
@@ -430,7 +432,7 @@ document.querySelector("#profile-photos").addEventListener("change",async e=>{
    const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.error||"Photo upload failed.");
   }
   status.textContent="Photos saved securely. Your first photo is the main profile picture.";
-  await loadMyPhotos();await loadDiscovery();
+  await loadMyPhotos();if(myPhotoRows.length>=4){status.textContent="Four photos saved. Opening camera verification now.";showJourneyPage("verification");}else await loadDiscovery();
  }catch(err){status.textContent="Upload stopped: "+err.message}
  e.target.value="";
 });
@@ -848,6 +850,7 @@ liveStage.className="live-stage";
 liveStage.innerHTML='<div><div class="live-dot">🔴</div><h3>Live Streaming</h3><p class="muted">Explore live creators and viewer rooms.</p><p class="muted">Broadcasting and paid access activate only after the streaming and payment services are connected.</p></div>';
 livePanel.insertBefore(liveStage,livePanel.querySelector("#start-live"));
 function showJourneyPage(page){
+ if(!["profile","verification"].includes(page)&&!onboardingVerified){page=onboardingPhotosReady?"verification":"profile";}
  document.body.classList.toggle("page-discovery",page==="discovery");
  document.body.classList.toggle("page-live",page==="live");
  document.body.classList.toggle("page-hub",!["discovery","live"].includes(page));
@@ -883,8 +886,9 @@ async function checkSafetyReminder(){
 function enterMemberApp(){
  supportLaunch.hidden=false;
  document.body.classList.add("authenticated");
- showJourneyPage("discovery");
- loadDiscovery();loadMatches();checkSafetyReminder();
+ showJourneyPage("profile");
+ loadMyPhotos().then(async()=>{await refreshOnboardingGate();if(onboardingVerified){showJourneyPage("discovery");loadDiscovery();loadMatches();}else if(onboardingPhotosReady)showJourneyPage("verification");else showJourneyPage("profile");});
+ checkSafetyReminder();
  if(safetyReminderTimer)clearInterval(safetyReminderTimer);
  safetyReminderTimer=setInterval(checkSafetyReminder,5*60*1000);
 }
