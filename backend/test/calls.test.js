@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { CALL_MAX_SECONDS, callRoomName, callSecondsRemaining } from "../call-policy.js";
 
 test("paid calls have a strict 105-second maximum", () => {
-  assert.equal(CALL_MAX_SECONDS, 45);
+  assert.equal(CALL_MAX_SECONDS, 105);
 });
 
 test("call room names are deterministic and reject malformed IDs", () => {
@@ -14,10 +14,11 @@ test("call room names are deterministic and reject malformed IDs", () => {
 
 test("call countdown never exceeds 105 seconds and reaches zero at expiry", () => {
   const start = Date.parse("2026-12-21T10:00:00.000Z");
-  assert.equal(callSecondsRemaining(start, start), 45);
-  assert.equal(callSecondsRemaining(start, start + 12000), 33);
-  assert.equal(callSecondsRemaining(start, start + 45000), 0);
-  assert.equal(callSecondsRemaining(start, start + 90000), 0);
+  assert.equal(callSecondsRemaining(start, start), 105);
+  assert.equal(callSecondsRemaining(start, start + 12000), 93);
+  assert.equal(callSecondsRemaining(start, start + 45000), 60);
+  assert.equal(callSecondsRemaining(start, start + 105000), 0)
+  assert.equal(callSecondsRemaining(start, start + 150000), 0);
 });
 
 test("call countdown rejects invalid timestamps", () => {
