@@ -1242,5 +1242,13 @@ app.post("/api/admin/support/:id/resolve",requireAuth,requireSupportOwner,async(
  catch(e){res.status(500).json({error:"Could not close support case."});}
 });
 
+app.get("/api/integrations/status",requireAuth,async(_req,res)=>{
+ const intasend=!!(process.env.INTASEND_SECRET_KEY&&process.env.INTASEND_WEBHOOK_CHALLENGE);
+ const livekit=!!(process.env.LIVEKIT_URL&&process.env.LIVEKIT_API_KEY&&process.env.LIVEKIT_API_SECRET);
+ const openai=!!process.env.OPENAI_API_KEY;
+ const smileId=!!(process.env.SMILE_ID_PARTNER_ID&&process.env.SMILE_ID_API_KEY);
+ res.set("Cache-Control","no-store");
+ res.json({payments:{configured:intasend,mode:process.env.INTASEND_SECRET_KEY?.includes("_test_")?"sandbox":process.env.INTASEND_SECRET_KEY?.includes("_live_")?"live":"unknown"},liveStreaming:{configured:livekit},aiSupport:{configured:openai},identityVerification:{configured:smileId,faceMatchAndLiveness:smileId}});
+});
 app.use((_req,res)=>res.status(404).json({error:"Not found"}));
 app.listen(PORT,"0.0.0.0",()=>console.log("Pata Mpenzi API listening on "+PORT));
