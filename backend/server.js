@@ -137,6 +137,168 @@ await pool.query("CREATE UNIQUE INDEX IF NOT EXISTS wallet_transactions_mpesa_ch
 
 await pool.query("ALTER TABLE verification_requests ADD COLUMN IF NOT EXISTS didit_session_id TEXT");
 await pool.query("CREATE UNIQUE INDEX IF NOT EXISTS verification_requests_didit_session_idx ON verification_requests(didit_session_id) WHERE didit_session_id IS NOT NULL");
+
+// Upgrade the call duration constraint on databases created by earlier releases.
+await pool.query(`DO $migration$
+DECLARE old_constraint TEXT;
+BEGIN
+  FOR old_constraint IN
+    SELECT conname FROM pg_constraint
+    WHERE conrelid = 'call_sessions'::regclass
+      AND contype = 'c'
+      AND pg_get_constraintdef(oid) ILIKE '%45 seconds%'
+  LOOP
+    EXECUTE format('ALTER TABLE call_sessions DROP CONSTRAINT %I', old_constraint);
+  END LOOP;
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conrelid = 'call_sessions'::regclass
+      AND conname = 'call_sessions_duration_limit'
+  ) THEN
+    ALTER TABLE call_sessions ADD CONSTRAINT call_sessions_duration_limit
+      CHECK (ended_at IS NULL OR started_at IS NULL OR ended_at <= started_at + INTERVAL '105 seconds');
+  END IF;
+END
+$migrationimport express from "express";
+import helmet from "helmet";
+import cors from "cors";
+import cookieParser from "cookie-parser";
+import rateLimit from "express-rate-limit";
+import bcrypt from "bcryptjs";
+import jwt from "jsonwebtoken";
+import pg from "pg";
+import crypto from "node:crypto";
+import { base32Encode, verifyTotp } from "./security.js";
+import { CALL_MAX_SECONDS, callRoomName, callSecondsRemaining } from "./call-policy.js";
+import { AccessToken, RoomServiceClient } from "livekit-server-sdk";
+import { normalizeMpesaPhone } from "./mpesa.js";
+
+const app = express();
+const { Pool } = pg;
+const PORT = process.env.PORT || 10000;
+const DATABASE_URL = process.env.DATABASE_URL;
+const JWT_SECRET = process.env.JWT_SECRET;
+const APP_ORIGIN = process.env.APP_ORIGIN || "https://pata-mpenzi-legit.onrender.com";
+const API_ORIGIN = process.env.API_ORIGIN || "https://pata-mpenzi-api.onrender.com";
+if (!DATABASE_URL || !JWT_SECRET || JWT_SECRET.length < 32) {
+  console.error("DATABASE_URL and a JWT_SECRET of at least 32 characters are required.");
+  process.exit(1);
+}
+const pool = new Pool({ connectionString: DATABASE_URL, ssl: process.env.NODE_ENV === "production" ? { rejectUnauthorized: false } : false, max: 10 });
+app.set("trust proxy", 1);
+app.use(helmet({ crossOriginResourcePolicy: { policy: "cross-origin" } }));
+const allowedOrigins = new Set([APP_ORIGIN, ...(process.env.APP_ORIGINS || "").split(",").map(value => value.trim()).filter(Boolean)]);
+function isAllowedOrigin(origin) {
+  if (!origin) return false;
+  if (allowedOrigins.has(origin)) return true;
+  try {
+    const url = new URL(origin);
+    return url.protocol === "https:" && /^[a-z0-9-]+\.vercel\.app$/i.test(url.hostname);
+  } catch { return false; }
+}
+app.use(cors({ origin(origin, callback) {
+  if (!origin || isAllowedOrigin(origin)) return callback(null, true);
+  return callback(new Error("Origin not allowed."));
+}, credentials: true, methods: ["GET","POST","PUT","DELETE","OPTIONS"], allowedHeaders: ["Content-Type","X-Biometric-Consent"], optionsSuccessStatus: 204 }));
+app.use(express.json({ limit: "20kb" }));
+app.use((req,res,next)=>{
+  if (["POST","PUT","PATCH","DELETE"].includes(req.method)) {
+    const providerCallback=!req.get("origin")&&["/api/webhooks/didit","/api/webhooks/mpesa/stk"].includes(req.path);
+    if (!providerCallback&&!isAllowedOrigin(req.get("origin"))) return res.status(403).json({error:"Request origin not allowed."});
+  }
+  next();
+});
+app.use(cookieParser());
+const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 10, standardHeaders: "draft-7", legacyHeaders: false, message: { error: "Too many attempts. Try again later." } });
+const cookieOptions = { httpOnly: true, secure: true, sameSite: "none", path: "/", maxAge: 30 * 24 * 60 * 60 * 1000 };
+await pool.query(`
+  CREATE TABLE IF NOT EXISTS members (
+    id UUID PRIMARY KEY,
+    email TEXT NOT NULL UNIQUE,
+    password_hash TEXT NOT NULL,
+    age_confirmed BOOLEAN NOT NULL DEFAULT FALSE,
+    status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','suspended','closed')),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    last_login_at TIMESTAMPTZ
+  );
+  CREATE INDEX IF NOT EXISTS members_created_at_idx ON members(created_at DESC);
+  CREATE TABLE IF NOT EXISTS member_profiles (
+    member_id UUID PRIMARY KEY REFERENCES members(id) ON DELETE CASCADE,
+    display_name VARCHAR(40) NOT NULL DEFAULT '',
+    age SMALLINT,
+    city VARCHAR(40) NOT NULL DEFAULT '',
+    about VARCHAR(240) NOT NULL DEFAULT '',
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CHECK (age IS NULL OR age BETWEEN 18 AND 99)
+  );
+  CREATE TABLE IF NOT EXISTS member_likes (
+    id BIGSERIAL PRIMARY KEY,
+    from_member UUID NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+    to_member UUID NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE(from_member,to_member),
+    CHECK(from_member <> to_member)
+  );
+  CREATE INDEX IF NOT EXISTS member_likes_to_idx ON member_likes(to_member);
+  CREATE TABLE IF NOT EXISTS messages (
+    id BIGSERIAL PRIMARY KEY,
+    sender_id UUID NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+    recipient_id UUID NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+    body VARCHAR(105) NOT NULL CHECK (char_length(body) BETWEEN 1 AND 105),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CHECK(sender_id <> recipient_id)
+  );
+  CREATE INDEX IF NOT EXISTS messages_pair_idx ON messages(sender_id,recipient_id,created_at DESC);
+  CREATE TABLE IF NOT EXISTS member_blocks (
+    blocker_id UUID NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+    blocked_id UUID NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY(blocker_id,blocked_id),
+    CHECK(blocker_id <> blocked_id)
+  );
+  CREATE TABLE IF NOT EXISTS member_reports (
+    id BIGSERIAL PRIMARY KEY,
+    reporter_id UUID NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+    reported_id UUID NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+    reason VARCHAR(40) NOT NULL,
+    details VARCHAR(500) NOT NULL DEFAULT '',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    status TEXT NOT NULL DEFAULT 'open' CHECK(status IN ('open','reviewing','resolved','dismissed')),
+    CHECK(reporter_id <> reported_id)
+  );
+  CREATE INDEX IF NOT EXISTS member_reports_status_idx ON member_reports(status,created_at DESC);
+`);
+
+
+await pool.query(`
+ CREATE TABLE IF NOT EXISTS member_profile_photos (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  member_id UUID NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+  content_type TEXT NOT NULL CHECK(content_type IN ('image/jpeg','image/png','image/webp')),
+  image_data BYTEA NOT NULL,
+  sort_order SMALLINT NOT NULL DEFAULT 0 CHECK(sort_order BETWEEN 0 AND 5),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+ );
+ CREATE INDEX IF NOT EXISTS member_profile_photos_member_idx ON member_profile_photos(member_id,sort_order,created_at);
+ CREATE TABLE IF NOT EXISTS verification_selfies (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  member_id UUID NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+  content_type TEXT NOT NULL CHECK(content_type IN ('image/jpeg','image/png','image/webp')),
+  image_data BYTEA NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+ );
+ CREATE INDEX IF NOT EXISTS verification_selfies_member_idx ON verification_selfies(member_id,created_at DESC);
+`);
+
+await pool.query("ALTER TABLE verification_requests ADD COLUMN IF NOT EXISTS review_method TEXT NOT NULL DEFAULT 'didit'");
+await pool.query("ALTER TABLE wallet_transactions ADD COLUMN IF NOT EXISTS mpesa_checkout_request_id TEXT");
+await pool.query("ALTER TABLE wallet_transactions ADD COLUMN IF NOT EXISTS mpesa_merchant_request_id TEXT");
+await pool.query("ALTER TABLE wallet_transactions ADD COLUMN IF NOT EXISTS mpesa_phone_number TEXT");
+await pool.query("CREATE UNIQUE INDEX IF NOT EXISTS wallet_transactions_mpesa_checkout_idx ON wallet_transactions(mpesa_checkout_request_id) WHERE mpesa_checkout_request_id IS NOT NULL");
+
+await pool.query("ALTER TABLE verification_requests ADD COLUMN IF NOT EXISTS didit_session_id TEXT");
+);
+
 await pool.query("CREATE TABLE IF NOT EXISTS didit_webhook_events (event_id TEXT PRIMARY KEY, session_id TEXT NOT NULL, status TEXT NOT NULL, received_at TIMESTAMPTZ NOT NULL DEFAULT NOW())");
 
 await pool.query("ALTER TABLE members ADD COLUMN IF NOT EXISTS token_version INTEGER NOT NULL DEFAULT 0");
@@ -225,7 +387,7 @@ await pool.query(`
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(), caller_id UUID NOT NULL REFERENCES members(id), recipient_id UUID NOT NULL REFERENCES members(id),
     mode TEXT NOT NULL CHECK(mode IN ('voice','video')), status TEXT NOT NULL DEFAULT 'requested' CHECK(status IN ('requested','accepted','ended','declined','expired')),
     requested_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), started_at TIMESTAMPTZ, ended_at TIMESTAMPTZ,
-    CHECK(caller_id <> recipient_id), CHECK(ended_at IS NULL OR started_at IS NULL OR ended_at <= started_at + INTERVAL '45 seconds')
+    CHECK(caller_id <> recipient_id), CHECK(ended_at IS NULL OR started_at IS NULL OR ended_at <= started_at + INTERVAL '105 seconds')
   );
   CREATE TABLE IF NOT EXISTS safety_acknowledgements (
     member_id UUID NOT NULL REFERENCES members(id), reminder_due_at TIMESTAMPTZ NOT NULL, acknowledged_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -1137,9 +1299,9 @@ async function closeLiveCall(id){
 }
 async function expireLiveCall(id){
  try{
-  const ended=await pool.query("UPDATE call_sessions SET status='ended',ended_at=LEAST(NOW(),started_at+INTERVAL '45 seconds') WHERE id=$1 AND status='accepted' AND started_at<=NOW()-INTERVAL '45 seconds' RETURNING id",[id]);
+  const ended=await pool.query("UPDATE call_sessions SET status='ended',ended_at=LEAST(NOW(),started_at+INTERVAL '105 seconds') WHERE id=$1 AND status='accepted' AND started_at<=NOW()-INTERVAL '105 seconds' RETURNING id",[id]);
   if(ended.rowCount)await closeLiveCall(id);
- }catch(e){console.error("45-second call expiry failed",e.message);}
+ }catch(e){console.error("105-second call expiry failed",e.message);}
 }
 app.get("/api/calls",requireAuth,requireMemberVerified,async(req,res)=>{
  try{
@@ -1167,9 +1329,9 @@ app.post("/api/calls",requireAuth,requireMemberVerified,async(req,res)=>{
   const allowed=await client.query("SELECT EXISTS(SELECT 1 FROM member_likes a JOIN member_likes b ON b.from_member=a.to_member AND b.to_member=a.from_member WHERE a.from_member=$1 AND a.to_member=$2) AND NOT EXISTS(SELECT 1 FROM member_blocks bl WHERE (bl.blocker_id=$1 AND bl.blocked_id=$2) OR (bl.blocker_id=$2 AND bl.blocked_id=$1)) AS ok",[req.member.id,recipient]);
   if(!allowed.rows[0]?.ok)return res.status(403).json({error:"Calls are available only between mutual matches."});
   const available=await client.query("SELECT id FROM subscriptions WHERE member_id=$1 AND status='active' AND starts_at<=NOW() AND ends_at>NOW() AND CASE WHEN $2='voice' THEN voice_minutes>0 ELSE video_minutes>0 END ORDER BY ends_at DESC LIMIT 1",[req.member.id,mode]);
-  if(!available.rowCount)return res.status(402).json({error:"Your active paid subscription has no remaining allowance for this call type. One accepted voice or video call uses one allowance and lasts at most 45 seconds."});
+  if(!available.rowCount)return res.status(402).json({error:"Your active paid subscription has no remaining allowance for this call type. One accepted voice or video call uses one allowance and lasts at most 105 seconds."});
   const r=await client.query("INSERT INTO call_sessions(caller_id,recipient_id,mode) VALUES($1,$2,$3) RETURNING id,mode,status,requested_at",[req.member.id,recipient,mode]);
-  await audit(req.member.id,"call.requested",r.rows[0].id,{mode,maxSeconds:45,allowanceConsumed:false});
+  await audit(req.member.id,"call.requested",r.rows[0].id,{mode,maxSeconds:CALL_MAX_SECONDS,allowanceConsumed:false});
   res.status(201).json({call:r.rows[0],maxDurationSeconds:CALL_MAX_SECONDS,message:"Call request created. Allowance is deducted only if accepted. Real-time media still requires a connected calling provider."});
  }catch(e){await client.query("ROLLBACK").catch(()=>{});console.error("call request failed",e.message);res.status(500).json({error:"Could not create call request."})}
  finally{client.release()}
@@ -1187,9 +1349,9 @@ app.post("/api/calls/:id/accept",requireAuth,requireMemberVerified,async(req,res
   if(!allowance.rowCount){await client.query("UPDATE call_sessions SET status='expired' WHERE id=$1",[c.id]);await client.query("COMMIT");return res.status(402).json({error:"The caller no longer has a paid call allowance. This call was not connected."});}
   const r=await client.query("UPDATE call_sessions SET status='accepted',started_at=NOW() WHERE id=$1 RETURNING id,mode,started_at",[c.id]);
   await client.query("COMMIT");
-  await audit(req.member.id,"call.accepted",req.params.id,{maxSeconds:45,callerAllowanceConsumed:1});
+  await audit(req.member.id,"call.accepted",req.params.id,{maxSeconds:CALL_MAX_SECONDS,callerAllowanceConsumed:1});
   const timer=setTimeout(()=>{expireLiveCall(req.params.id);},CALL_MAX_SECONDS*1000);timer.unref?.();
-  res.json({call:r.rows[0],maxDurationSeconds:CALL_MAX_SECONDS,roomName:liveCallRoom(req.params.id),message:"Call connected securely. The server will end the media room after 45 seconds."});
+  res.json({call:r.rows[0],maxDurationSeconds:CALL_MAX_SECONDS,roomName:liveCallRoom(req.params.id),message:"Call connected securely. The server will end the media room after 105 seconds."});
  }catch(e){await client.query("ROLLBACK").catch(()=>{});res.status(500).json({error:"Could not accept call."})}
  finally{client.release()}
 });
@@ -1209,9 +1371,9 @@ app.get("/api/calls/:id/token",requireAuth,requireMemberVerified,async(req,res)=
 });
 app.post("/api/calls/:id/end",requireAuth,requireMemberVerified,async(req,res)=>{
  try{
-  const r=await pool.query("UPDATE call_sessions SET status='ended',ended_at=CASE WHEN started_at IS NULL THEN NOW() ELSE LEAST(NOW(),started_at+INTERVAL '45 seconds') END WHERE id=$1 AND (caller_id=$2 OR recipient_id=$2) AND status IN ('requested','accepted') RETURNING id,status,started_at,ended_at",[req.params.id,req.member.id]);
+  const r=await pool.query("UPDATE call_sessions SET status='ended',ended_at=CASE WHEN started_at IS NULL THEN NOW() ELSE LEAST(NOW(),started_at+INTERVAL '105 seconds') END WHERE id=$1 AND (caller_id=$2 OR recipient_id=$2) AND status IN ('requested','accepted') RETURNING id,status,started_at,ended_at",[req.params.id,req.member.id]);
   if(!r.rowCount)return res.status(404).json({error:"Call session not found."});
-  await closeLiveCall(req.params.id);await audit(req.member.id,"call.ended",req.params.id,{hardLimitSeconds:45});res.json({call:r.rows[0],maxDurationSeconds:45});
+  await closeLiveCall(req.params.id);await audit(req.member.id,"call.ended",req.params.id,{hardLimitSeconds:CALL_MAX_SECONDS});res.json({call:r.rows[0],maxDurationSeconds:CALL_MAX_SECONDS});
  }catch(e){res.status(500).json({error:"Could not end call."})}
 });
 app.get("/api/gifts",requireAuth,requireMemberVerified,async(_req,res)=>{
