@@ -981,6 +981,22 @@ app.post("/api/verification/selfie",requireAuth,express.raw({type:["image/jpeg",
   if(photos.rowCount!==4){await db.query("ROLLBACK");return res.status(403).json({error:"Exactly four profile photos are required",uploadedPhotos:photos.rowCount});}
   if(photos.rows.some(x=>x.content_type!=="image/jpeg"||x.image_data[0]!==255||x.image_data[1]!==216||x.image_data[2]!==255||x.image_data.length>5*1024*1024)){await db.query("ROLLBACK");return res.status(415).json({error:"All four profile photos must be valid JPEG images under 5 MB."});}
   const duplicate=await db.query("SELECT 1 FROM verification_requests WHERE member_id=$1 AND status IN ('pending','reviewing') LIMIT 1",[req.member.id]);
+  const photoMatches=[];
+  for(let index=0;index<photos.rows.length;index++){
+   const photo=photos.rows[index];
+   const match=await diditPost("face-match",[
+    {name:"user_image",value:selfie,type:"image/jpeg",filename:"live-selfie.jpg"},
+    {name:"ref_image",value:photo.image_data,type:"image/jpeg",filename:"profile-photo-"+(index+1)+".jpg"},
+    {name:"save_api_request",value:"false"},
+    {name:"vendor_data",value:req.member.id}
+   ],apiKey);
+   const result=match.face_match||match;
+   photoMatches.push({photoId:photo.id,requestId:match.request_id||null,status:String(result.status||"").toLowerCase(),score:result.score??null,warnings:result.warnings||[]});
+  }
+  if(photoMatches.some(x=>x.status!=="approved")){
+   await db.query("ROLLBACK");
+   return res.status(422).json({error:"One or more profile photos did not pass the automatic face-match check. Upload four clear photos showing only you, then retry.",photoChecks:photoMatches.map(x=>({status:x.status,score:x.score,warnings:x.warnings}))});
+  }
   if(duplicate.rowCount){await db.query("ROLLBACK");return res.status(409).json({error:"Your verification is already in progress."});}
   const providerResponse=await fetch("https://verification.didit.me/v3/session/",{method:"POST",headers:{"x-api-key":apiKey,"Content-Type":"application/json"},body:JSON.stringify({workflow_id:workflowId,vendor_data:req.member.id,callback:APP_ORIGIN+"/?verification=complete",callback_method:"both",language:"en",metadata:{product:"Pata Mpenzi Legit",member_id:req.member.id}})});
   const providerData=await providerResponse.json().catch(()=>({}));
@@ -990,6 +1006,9 @@ app.post("/api/verification/selfie",requireAuth,express.raw({type:["image/jpeg",
   for(let index=0;index<photos.rows.length;index++){
    const photo=photos.rows[index];
    await db.query("INSERT INTO verification_evidence_photos(verification_request_id,content_type,image_data,sort_order) VALUES($1,$2,$3,$4)",[vr.rows[0].id,photo.content_type,photo.image_data,index]);
+  }
+  for(const match of photoMatches){
+   await db.query("INSERT INTO didit_verification_jobs(verification_request_id,photo_id,reference_key,provider_request_id,status,result,completed_at) VALUES($1,$2,gen_random_uuid(),$3,'approved',$4,NOW())",[vr.rows[0].id,match.photoId,match.requestId,JSON.stringify({status:match.status,score:match.score,warnings:match.warnings})]);
   }
   await audit(req.member.id,"verification.didit.session_created",String(vr.rows[0].id),{provider:"Didit",sessionId:providerData.session_id,profilePhotoCount:4});
   await db.query("COMMIT");
@@ -1029,9 +1048,9 @@ app.post("/api/webhooks/didit",async(req,res)=>{
   const matches=Array.isArray(decision.face_matches)?decision.face_matches:[];
   const livenessPassed=liveness.length>0&&liveness.every(x=>String(x.status||"").toLowerCase()==="approved");
   const faceMatchPassed=matches.length>0&&matches.every(x=>String(x.status||"").toLowerCase()==="approved");
-  const evidence=await pool.query("SELECT (SELECT COUNT(*) FROM verification_evidence_photos WHERE verification_request_id=$1)::int AS photos, EXISTS(SELECT 1 FROM verification_selfies s JOIN verification_requests v ON v.selfie_storage_key='db-selfie:'||s.id::text WHERE v.id=$1) AS selfie",[lookup.rows[0].id]);
+  const evidence=await pool.query("SELECT (SELECT COUNT(*) FROM verification_evidence_photos WHERE verification_request_id=$1)::int AS photos,(SELECT COUNT(*) FROM didit_verification_jobs WHERE verification_request_id=$1 AND status='approved')::int AS photo_matches,EXISTS(SELECT 1 FROM verification_selfies s JOIN verification_requests v ON v.selfie_storage_key='db-selfie:'||s.id::text WHERE v.id=$1) AS selfie",[lookup.rows[0].id]);
   let nextStatus="pending";
-  if(status==="Approved"&&livenessPassed&&faceMatchPassed&&evidence.rows[0].photos===4&&evidence.rows[0].selfie)nextStatus="approved";
+  if(status==="Approved"&&livenessPassed&&faceMatchPassed&&evidence.rows[0].photos===4&&evidence.rows[0].photo_matches===4&&evidence.rows[0].selfie)nextStatus="approved";
   else if(status==="Declined")nextStatus="rejected";
   else if(status==="In Review"||status==="Awaiting User")nextStatus="reviewing";
   const client=await pool.connect();
@@ -1040,7 +1059,7 @@ app.post("/api/webhooks/didit",async(req,res)=>{
    const inserted=await client.query("INSERT INTO didit_webhook_events(event_id,session_id,status) VALUES($1,$2,$3) ON CONFLICT(event_id) DO NOTHING RETURNING event_id",[String(event.event_id),String(event.session_id),status]);
    if(!inserted.rowCount){await client.query("COMMIT");return res.status(200).json({received:true,duplicate:true});}
    await client.query("UPDATE verification_requests SET status=$1,face_match_passed=$2,liveness_passed=$3,review_method='didit',reviewed_at=CASE WHEN $1 IN ('approved','rejected') THEN NOW() ELSE reviewed_at END WHERE id=$4 AND didit_session_id=$5",[nextStatus,faceMatchPassed,livenessPassed,lookup.rows[0].id,String(event.session_id)]);
-   if(nextStatus==="approved")await client.query("INSERT INTO audit_events(actor_id,action,target_id,details) VALUES(NULL,'verification.didit.approved',$1,$2)",[String(lookup.rows[0].id),JSON.stringify({sessionId:event.session_id,faceMatchPassed,livenessPassed,profilePhotos:evidence.rows[0].photos})]);
+   if(nextStatus==="approved")await client.query("INSERT INTO audit_events(actor_id,action,target_id,details) VALUES(NULL,'verification.didit.approved',$1,$2)",[String(lookup.rows[0].id),JSON.stringify({sessionId:event.session_id,faceMatchPassed,livenessPassed,profilePhotos:evidence.rows[0].photos,profilePhotoMatches:evidence.rows[0].photo_matches})]);
    await client.query("COMMIT");
   }catch(e){await client.query("ROLLBACK");throw e;}finally{client.release();}
   return res.status(200).json({received:true,status:nextStatus});
