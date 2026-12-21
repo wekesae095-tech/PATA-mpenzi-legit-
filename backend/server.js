@@ -115,6 +115,14 @@ await pool.query(`
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
  );
  CREATE INDEX IF NOT EXISTS member_profile_photos_member_idx ON member_profile_photos(member_id,sort_order,created_at);
+ CREATE TABLE IF NOT EXISTS verification_selfies (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  member_id UUID NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+  content_type TEXT NOT NULL CHECK(content_type IN ('image/jpeg','image/png','image/webp')),
+  image_data BYTEA NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+ );
+ CREATE INDEX IF NOT EXISTS verification_selfies_member_idx ON verification_selfies(member_id,created_at DESC);
 `);
 
 await pool.query("ALTER TABLE members ADD COLUMN IF NOT EXISTS token_version INTEGER NOT NULL DEFAULT 0");
@@ -786,6 +794,19 @@ app.post("/api/live/rooms/:id/end",requireAuth,async(req,res)=>{
   res.json({ended:true,roomId:ended.rows[0].id});
  }catch(e){console.error("live room end failed",e.message);res.status(500).json({error:"Could not end the live room."})}
 });
+
+app.post("/api/verification/selfie",requireAuth,express.raw({type:["image/jpeg","image/png","image/webp"],limit:"8mb"}),async(req,res)=>{
+ const contentType=String(req.get("content-type")||"").split(";")[0].toLowerCase();
+ if(!["image/jpeg","image/png","image/webp"].includes(contentType)||!Buffer.isBuffer(req.body)||!req.body.length)return res.status(400).json({error:"Capture a valid JPG, PNG or WebP selfie."});
+ if(req.body.length>8*1024*1024)return res.status(413).json({error:"Selfie must be 8 MB or smaller."});
+ try{
+  const saved=await pool.query("INSERT INTO verification_selfies(member_id,content_type,image_data) VALUES($1,$2,$3) RETURNING id,created_at",[req.member.id,contentType,req.body]);
+  const request=await pool.query("INSERT INTO verification_requests(member_id,selfie_storage_key) VALUES($1,$2) RETURNING id,status,created_at",[req.member.id,"db-selfie:"+saved.rows[0].id]);
+  await audit(req.member.id,"verification.selfie.uploaded",String(request.rows[0].id),{bytes:req.body.length,providerReviewPending:true});
+  res.status(201).json({verification:request.rows[0],message:"Your selfie is stored privately and your request is queued. Face matching and liveness still require a trusted verification provider; no badge is issued yet."});
+ }catch(e){console.error("verification selfie upload failed",e.message);res.status(500).json({error:"Could not securely save your verification selfie."})}
+});
+
 app.get("/api/verification",requireAuth,async(req,res)=>{
  try{const r=await pool.query("SELECT id,status,face_match_passed,liveness_passed,created_at,reviewed_at FROM verification_requests WHERE member_id=$1 ORDER BY created_at DESC LIMIT 1",[req.member.id]);res.json({verification:r.rows[0]||null,verified:!!(r.rows[0]?.status==="approved"&&r.rows[0]?.face_match_passed&&r.rows[0]?.liveness_passed)})}
  catch(e){res.status(500).json({error:"Could not load verification status."})}
