@@ -184,6 +184,7 @@ await pool.query(`
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), confirmed_at TIMESTAMPTZ
   );
   CREATE INDEX IF NOT EXISTS wallet_transactions_member_idx ON wallet_transactions(member_id,created_at DESC);
+  CREATE UNIQUE INDEX IF NOT EXISTS wallet_transactions_manual_receipt_unique_idx ON wallet_transactions ((UPPER(metadata->'manualReceipt'->>'receiptNumber'))) WHERE metadata->'manualReceipt'->>'receiptNumber' IS NOT NULL;
   CREATE TABLE IF NOT EXISTS subscriptions (
     id BIGSERIAL PRIMARY KEY, member_id UUID NOT NULL REFERENCES members(id), plan_key TEXT NOT NULL,
     status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','active','expired','cancelled','failed')),
@@ -796,7 +797,7 @@ app.post("/api/payments/manual/receipt",requireAuth,requireMemberVerified,async(
   await client.query("INSERT INTO audit_events(actor_id,action,target_id,details) VALUES($1,'payment.manual.receipt.submitted',$2,$3)",[req.member.id,String(transactionId),JSON.stringify({receiptNumber,payerPhoneLast4:normalizedPhone?normalizedPhone.slice(-4):null,provider:row.provider})]);
   await client.query("COMMIT");
   res.status(201).json({message:"M-Pesa receipt recorded for finance review. The payment remains pending and your subscription stays locked until the payment is independently verified.",transactionId,receiptNumber});
- }catch(e){await client.query("ROLLBACK").catch(()=>{});console.error("manual payment receipt recording failed",e.message);res.status(500).json({error:"Could not record the M-Pesa receipt."})}
+ }catch(e){await client.query("ROLLBACK").catch(()=>{});if(e.code==="23505")return res.status(409).json({error:"That M-Pesa receipt has already been submitted. Contact support if you believe this is an error."});console.error("manual payment receipt recording failed",e.message);res.status(500).json({error:"Could not record the M-Pesa receipt."})}
  finally{client.release()}
 });
 async function mpesaAccessToken(){
