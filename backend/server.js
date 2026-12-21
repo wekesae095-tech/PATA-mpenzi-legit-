@@ -320,8 +320,23 @@ async function requireMemberVerified(req,res,next){
  }catch(e){console.error("member verification gate failed",e.message);return res.status(503).json({error:"Verification status is temporarily unavailable. Please try again."})}
 }
 app.get("/healthz", async (_req,res) => {
-  try { await pool.query("SELECT 1"); res.json({ ok:true, database:"connected" }); }
-  catch { res.status(503).json({ ok:false, database:"unavailable" }); }
+  try {
+    await pool.query("SELECT 1");
+    res.set("Cache-Control","no-store");
+    res.json({
+      ok:true,
+      database:"connected",
+      version:process.env.RENDER_GIT_COMMIT||"unknown",
+      integrations:{
+        didit:!!process.env.DIDIT_API_KEY,
+        livekit:!!(process.env.LIVEKIT_URL&&process.env.LIVEKIT_API_KEY&&process.env.LIVEKIT_API_SECRET),
+        paymentConfirmation:!!process.env.PAYMENT_WEBHOOK_SECRET,
+        aiSupport:!!process.env.OPENAI_API_KEY
+      }
+    });
+  } catch {
+    res.status(503).json({ ok:false, database:"unavailable", version:process.env.RENDER_GIT_COMMIT||"unknown" });
+  }
 });
 app.post("/api/auth/register", authLimiter, async (req,res) => {
   const email = String(req.body?.email || "").trim().toLowerCase();
