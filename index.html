@@ -448,12 +448,24 @@ function addSafetyActions(card,memberId){
  const block=document.createElement("button");block.type="button";block.className="action ghost";block.textContent="Block";block.addEventListener("click",()=>blockMember(memberId));
  row.append(report,block);card.append(row);
 }
-async function getDiscoveryPhotos(memberIds){
- if(!supabaseReady||!memberIds.length)return new Map();
- const {data,error}=await supa.from("member_photos").select("member_id,storage_path,sort_order").in("member_id",memberIds).order("sort_order");
- if(error)throw error;
+async function getDiscoveryPhotos(profiles){
  const map=new Map();
- for(const row of data||[]){if(!map.has(row.member_id))map.set(row.member_id,[]);if(map.get(row.member_id).length>=6)continue;const {data:signed,error:signError}=await supa.storage.from("member-photos").createSignedUrl(row.storage_path,3600);if(signError)throw signError;map.get(row.member_id).push(signed.signedUrl)}
+ if(!profiles.length)return map;
+ if(supabaseReady){
+  const ids=profiles.map(p=>p.id||p.member_id);
+  const {data,error}=await supa.from("member_photos").select("member_id,storage_path,sort_order").in("member_id",ids).order("sort_order");
+  if(error)throw error;
+  for(const row of data||[]){if(!map.has(row.member_id))map.set(row.member_id,[]);if(map.get(row.member_id).length>=6)continue;const {data:signed,error:signError}=await supa.storage.from("member-photos").createSignedUrl(row.storage_path,3600);if(signError)throw signError;map.get(row.member_id).push(signed.signedUrl)}
+  return map;
+ }
+ for(const profile of profiles){
+  const id=profile.id||profile.member_id,urls=[];
+  for(const photoId of (profile.photo_ids||[]).slice(0,6)){
+   const response=await fetch(API_BASE+"/api/profile/photos/"+encodeURIComponent(photoId),{credentials:"include"});
+   if(response.ok)urls.push(URL.createObjectURL(await response.blob()));
+  }
+  if(urls.length)map.set(id,urls);
+ }
  return map;
 }
 async function loadDiscovery(){
@@ -478,14 +490,14 @@ async function loadDiscovery(){
    ({profiles=[]}=await apiRequest("/api/discovery"));
   }
   if(!profiles.length){status.textContent="No other complete member profiles are available yet. Complete your profile and invite members to join.";return}
-  const photoMap=await getDiscoveryPhotos(profiles.map(p=>p.id||p.member_id));
-  profiles=profiles.filter(p=>(photoMap.get(p.id||p.member_id)||p.photos||[]).some(url=>typeof url==="string"&&/^https:\/\//i.test(url))||(typeof (p.photo_url||p.avatar_url||p.profile_photo_url||p.photo)==="string"&&/^https:\/\//i.test(p.photo_url||p.avatar_url||p.profile_photo_url||p.photo)));
+  const photoMap=await getDiscoveryPhotos(profiles);
+  profiles=profiles.filter(p=>(photoMap.get(p.id||p.member_id)||p.photos||[]).some(url=>typeof url==="string"&&/^(https:\/\/|blob:)/i.test(url))||(typeof (p.photo_url||p.avatar_url||p.profile_photo_url||p.photo)==="string"&&/^https:\/\//i.test(p.photo_url||p.avatar_url||p.profile_photo_url||p.photo)));
   if(!profiles.length){status.textContent="No member photos are available yet. Real members appear here after adding at least one profile photo.";return}
   profiles=profiles.slice(0,6);
   status.textContent="Showing "+profiles.length+" of up to 6 people in Discovery. Only real eligible member profiles with photos are displayed.";
   profiles.forEach(p=>{
    const card=document.createElement("article");card.className="member-card";
-   const gallery=document.createElement("div");gallery.className="member-gallery";const galleryPhotos=photoMap.get(p.id||p.member_id)||p.photos||[];galleryPhotos.slice(0,6).forEach((url,i)=>{if(typeof url!=="string"||!/^https:\/\//i.test(url))return;const img=document.createElement("img");img.src=url;img.alt=(p.display_name||"Member")+" photo "+(i+1);img.loading="lazy";gallery.append(img)});const count=document.createElement("span");count.className="member-gallery-count";count.textContent=galleryPhotos.length+" profile photos";gallery.append(count);card.append(gallery);const photo=document.createElement("img");photo.className="member-photo";photo.alt="Profile photo for "+(p.display_name||"member");photo.loading="lazy";
+   const gallery=document.createElement("div");gallery.className="member-gallery";const galleryPhotos=photoMap.get(p.id||p.member_id)||p.photos||[];galleryPhotos.slice(0,6).forEach((url,i)=>{if(typeof url!=="string"||!/^(https:\/\/|blob:)/i.test(url))return;const img=document.createElement("img");img.src=url;img.alt=(p.display_name||"Member")+" photo "+(i+1);img.loading="lazy";gallery.append(img)});const count=document.createElement("span");count.className="member-gallery-count";count.textContent=galleryPhotos.length+" profile photos";gallery.append(count);card.append(gallery);const photo=document.createElement("img");photo.className="member-photo";photo.alt="Profile photo for "+(p.display_name||"member");photo.loading="lazy";
    const photoUrl=p.photo_url||p.avatar_url||p.profile_photo_url||p.photo||"";
    if(typeof photoUrl==="string"&&/^https:\/\//i.test(photoUrl)){photo.src=photoUrl;photo.onerror=()=>{photo.removeAttribute("src");photo.alt="No profile photo uploaded";photo.style.display="none"}}
    else{photo.alt="No profile photo uploaded";photo.style.display="none"}
