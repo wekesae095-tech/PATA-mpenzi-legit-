@@ -807,8 +807,8 @@ app.post("/api/live/rooms",requireAuth,requireMemberVerified,async(req,res)=>{
  const client=await pool.connect();
  try{
   await client.query("BEGIN");
-  const verified=await client.query("SELECT 1 FROM verification_requests WHERE member_id=$1 AND status='approved' AND face_match_passed=TRUE AND liveness_passed=TRUE ORDER BY reviewed_at DESC NULLS LAST LIMIT 1",[req.member.id]);
-  if(!verified.rowCount){await client.query("ROLLBACK");return res.status(403).json({error:"Creator camera verification, face match, liveness and human approval are required before broadcasting."})}
+  const verified=await client.query("SELECT 1 FROM verification_requests WHERE member_id=$1 AND status='approved' AND (review_method='manual' OR (face_match_passed=TRUE AND liveness_passed=TRUE)) ORDER BY reviewed_at DESC NULLS LAST LIMIT 1",[req.member.id]);
+  if(!verified.rowCount){await client.query("ROLLBACK");return res.status(403).json({error:"An approved camera verification review is required before broadcasting."})}
   const pass=await client.query("SELECT id FROM member_live_passes WHERE member_id=$1 AND room_type=$2 AND pass_role='creator' AND ends_at>NOW() ORDER BY ends_at DESC LIMIT 1 FOR UPDATE",[req.member.id,roomType]);
   if(!pass.rowCount){await client.query("ROLLBACK");return res.status(403).json({error:"An active creator pass for this room is required before broadcasting."})}
   const existing=await client.query("SELECT id FROM live_sessions WHERE creator_id=$1 AND status='live' FOR UPDATE",[req.member.id]);
