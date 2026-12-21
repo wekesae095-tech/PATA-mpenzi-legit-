@@ -86,7 +86,12 @@ function renderRooms(rooms){
   const detail=document.createElement("p");detail.className="small";detail.textContent=(room.room_type==="night"?"Night Session":"Live Streaming")+" · Started "+new Date(room.created_at).toLocaleString();
   const join=document.createElement("button");join.className="btn primary";join.textContent="Join live";
   join.addEventListener("click",async()=>{join.disabled=true;try{await connectRoom(room.id)}catch(e){$("media-status").textContent=e.message}finally{join.disabled=false}});
-  card.append(title,detail,join);root.append(card);
+  const giftSelect=document.createElement("select");giftSelect.className="field";giftSelect.setAttribute("aria-label","Choose a gift");giftSelect.style.marginTop="8px";
+  const loading=document.createElement("option");loading.value="";loading.textContent="Loading gifts…";giftSelect.append(loading);
+  const sendGift=document.createElement("button");sendGift.className="btn";sendGift.textContent="Send gift";sendGift.style.marginTop="8px";
+  sendGift.addEventListener("click",async()=>{if(!room.creator_id){$("rooms-status").textContent="Creator information is not available for this room.";return}if(!giftSelect.value){$("rooms-status").textContent="Choose a gift first.";return}sendGift.disabled=true;try{const result=await api("/api/gifts/send",{creatorId:room.creator_id,liveSessionId:room.id,giftKey:giftSelect.value,requestKey:crypto.randomUUID()});$("rooms-status").textContent=result.message+" Wallet balance: KSh "+Number(result.walletBalanceKes||0).toLocaleString();}catch(e){$("rooms-status").textContent=e.message}finally{sendGift.disabled=false}});
+  api("/api/gifts").then(data=>{giftSelect.replaceChildren();for(const gift of data.gifts||[]){if(gift.night_only&&room.room_type!=="night")continue;const option=document.createElement("option");option.value=gift.gift_key;option.textContent=gift.name+" · KSh "+gift.price_kes;giftSelect.append(option)}if(!giftSelect.options.length){const option=document.createElement("option");option.textContent="No gifts available";giftSelect.append(option);sendGift.disabled=true}}).catch(()=>{giftSelect.replaceChildren();const option=document.createElement("option");option.textContent="Gift catalogue unavailable";giftSelect.append(option);sendGift.disabled=true});
+  card.append(title,detail,join,giftSelect,sendGift);root.append(card);
  }
 }
 $("start").addEventListener("click",async()=>{
