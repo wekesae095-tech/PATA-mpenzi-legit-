@@ -118,7 +118,7 @@ function renderRows(section,rows){
  const cols={
   members:["email","display_name","status","age","city","created_at"],
   reports:["id","reporter_id","reported_id","reason","status","details","created_at"],
-  verification:["id","email","status","face_match_passed","liveness_passed","reviewer_note","created_at"],
+  verification:["id","email","status","review_method","face_match_passed","liveness_passed","reviewer_note","created_at"],
   payments:["id","email","kind","amount_kes","status","provider","provider_reference","created_at"],
   subscriptions:["id","email","plan_key","status","message_limit","messages_used","voice_minutes","video_minutes","ends_at"],
   audit:["id","actor_id","action","target_id","details","created_at"],
@@ -150,7 +150,12 @@ function renderRows(section,rows){
    const view=document.createElement("button");view.className="btn";view.textContent="View private selfie";view.style.margin="2px";
    view.addEventListener("click",async()=>{view.disabled=true;try{const response=await fetch(ADMIN_API+"/api/admin/verification/"+encodeURIComponent(row.id)+"/selfie",{credentials:"include"});if(!response.ok){const data=await response.json().catch(()=>({}));throw new Error(data.error||"Could not open private selfie.");}const blob=await response.blob(),url=URL.createObjectURL(blob),win=window.open(url,"_blank","noopener");if(!win)throw new Error("Allow pop-ups to view the private selfie.");setTimeout(()=>URL.revokeObjectURL(url),60000);}catch(e){alert(e.message)}finally{view.disabled=false}});
    td.append(view);
-   for(const status of ["reviewing","approved","rejected"]){const button=document.createElement("button");button.className="btn";button.textContent=status;button.style.margin="2px";if(status==="approved"&&!(row.face_match_passed===true&&row.liveness_passed===true))button.disabled=true;button.addEventListener("click",async()=>{const note=prompt("Reviewer note (optional):","");if(note===null)return;button.disabled=true;try{const response=await fetch(ADMIN_API+"/api/admin/verification/"+encodeURIComponent(row.id)+"/review",{method:"POST",credentials:"include",headers:{"Content-Type":"application/json"},body:JSON.stringify({status,faceMatchPassed:row.face_match_passed===true,livenessPassed:row.liveness_passed===true,note})});const data=await response.json();if(!response.ok)throw new Error(data.error||"Could not review verification.");loadAdminSection("verification")}catch(e){alert(e.message)}finally{button.disabled=false}});td.append(button)}
+   for(let index=0;index<4;index++){
+    const photo=document.createElement("button");photo.className="btn";photo.textContent="Photo "+(index+1);photo.style.margin="2px";
+    photo.addEventListener("click",async()=>{photo.disabled=true;try{const response=await fetch(ADMIN_API+"/api/admin/verification/"+encodeURIComponent(row.id)+"/photo/"+index,{credentials:"include"});if(!response.ok){const data=await response.json().catch(()=>({}));throw new Error(data.error||"Could not open private profile photo.");}const blob=await response.blob(),url=URL.createObjectURL(blob),win=window.open(url,"_blank","noopener");if(!win)throw new Error("Allow pop-ups to view private evidence.");setTimeout(()=>URL.revokeObjectURL(url),60000);}catch(e){alert(e.message)}finally{photo.disabled=false}});
+    td.append(photo);
+   }
+   for(const status of ["reviewing","approved","rejected"]){const button=document.createElement("button");button.className="btn";button.textContent=status;button.style.margin="2px";if(status==="approved"&&row.review_method!=="manual"&&!(row.face_match_passed===true&&row.liveness_passed===true))button.disabled=true;button.addEventListener("click",async()=>{const note=prompt("Reviewer note (optional):","");if(note===null)return;button.disabled=true;try{const response=await fetch(ADMIN_API+"/api/admin/verification/"+encodeURIComponent(row.id)+"/review",{method:"POST",credentials:"include",headers:{"Content-Type":"application/json"},body:JSON.stringify({status,note})});const data=await response.json();if(!response.ok)throw new Error(data.error||"Could not review verification.");loadAdminSection("verification")}catch(e){alert(e.message)}finally{button.disabled=false}});td.append(button)}
    tr.append(td);
   }
   table.append(tr);
