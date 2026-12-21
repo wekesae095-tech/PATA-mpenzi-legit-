@@ -203,7 +203,18 @@ body.flow-mode .action.ghost{background:#211522;border:1px solid #a45a7d;box-sha
 /* Authenticated member navigation stays at the bottom on every screen size. */
 body.flow-mode .journey-nav{position:fixed;top:auto;bottom:max(10px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);width:min(calc(100% - 20px),760px);margin:0;z-index:80;box-shadow:0 12px 36px #000b}
 body.flow-mode.authenticated .app{padding-bottom:112px}
-</style></head>
+</style><style id="touch-target-polish">
+/* Consistent mobile touch response for every real control and tappable card. */
+button,a,[role="button"],.member-card,.tile,.journey-nav button,summary{touch-action:manipulation;-webkit-tap-highlight-color:rgba(255,143,189,.22)}
+button,a,[role="button"],.tile,.journey-nav button{cursor:pointer}
+button,.journey-nav button,.tile{min-height:44px}
+.member-card{cursor:pointer;transition:border-color .15s ease,transform .15s ease}
+.member-card:active,.tile:active,.journey-nav button:active{transform:scale(.985)}
+.member-card:focus-visible,button:focus-visible,a:focus-visible,[role="button"]:focus-visible{outline:2px solid #ff8fbd;outline-offset:3px}
+.member-card img{pointer-events:none}
+.member-profile-viewer{touch-action:pan-y}
+</style>
+</head>
 <body><main class="app">
 <header class="top"><div class="brand">Pata Mpenzi <span>Legit ❤️</span></div><details class="account-menu" id="account-menu"><summary aria-label="Account options" title="Account options">👤</summary><div class="account-menu-panel"><b id="auth-state">Not signed in</b><p class="muted">One account · Member + Admin access when authorized</p><button type="button" class="action ghost" id="open-profile" style="width:100%">My Profile</button><button type="button" class="action ghost" id="open-wallet" style="width:100%">My Wallet</button><a id="admin-dashboard-link" href="./admin.html" hidden style="display:block;margin:10px 0;padding:11px;border:1px solid #e7bd62;border-radius:11px;text-align:center;text-decoration:none;color:#ffe5b0">Open Admin Dashboard</a><button class="action ghost" id="logout-btn" disabled>Log out</button></div></details></header>
 
