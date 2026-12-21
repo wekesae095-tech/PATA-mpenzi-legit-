@@ -46,7 +46,17 @@ jobs:
           grep -q 'reportsReceived' backend/server.js
           grep -q 'gift.received' backend/server.js
           test -s backend/security.js
+          test -s backend/call-policy.js
           test -s backend/test/security.test.js
+          test -s backend/test/calls.test.js
+          test -s calls.html
+          grep -q 'CALL_MAX_SECONDS' backend/server.js
+          grep -q 'app.get("/api/calls"' backend/server.js
+          grep -q 'app.get("/api/calls/:id/token"' backend/server.js
+          grep -q 'RoomServiceClient' backend/server.js
+          grep -q 'deleteRoom' backend/server.js
+          grep -q 'data-page="calls"' index.html
+          node --input-type=module -e "import fs from 'node:fs'; const s=fs.readFileSync('calls.html','utf8'); const m=s.match(/<script type=\\"module\\">([\\s\\S]*?)<\\/script>/i); if(!m) throw Error('Calls module script missing'); const code=m[1].replace(/^import .*;\\s*/m,''); new Function(code); console.log('Calls module JavaScript syntax OK')"
           grep -Fq 'express.raw({type:["image/jpeg"],limit:"8mb"})' backend/server.js
           grep -q 'Exactly four profile photos are required' backend/server.js
           grep -q 'submittedComparisons:4' backend/server.js
