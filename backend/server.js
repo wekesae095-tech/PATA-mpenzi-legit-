@@ -417,6 +417,8 @@ app.get("/api/profile/photos",requireAuth,async(req,res)=>{
 app.post("/api/profile/photos",requireAuth,express.raw({type:["image/jpeg","image/png","image/webp"],limit:"8mb"}),async(req,res)=>{
  const contentType=String(req.get("content-type")||"").split(";")[0].toLowerCase();
  if(!["image/jpeg","image/png","image/webp"].includes(contentType)||!Buffer.isBuffer(req.body)||!req.body.length)return res.status(400).json({error:"Upload a JPG, PNG or WebP image."});
+ const validSignature=contentType==="image/jpeg"?req.body[0]===0xff&&req.body[1]===0xd8&&req.body[2]===0xff:contentType==="image/png"?req.body.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])):req.body.subarray(0,4).toString("ascii")==="RIFF"&&req.body.subarray(8,12).toString("ascii")==="WEBP";
+ if(!validSignature)return res.status(415).json({error:"The uploaded file does not match its image type."});
  if(req.body.length>8*1024*1024)return res.status(413).json({error:"Each photo must be 8 MB or smaller."});
  const client=await pool.connect();
  try{
@@ -798,6 +800,8 @@ app.post("/api/live/rooms/:id/end",requireAuth,async(req,res)=>{
 app.post("/api/verification/selfie",requireAuth,express.raw({type:["image/jpeg","image/png","image/webp"],limit:"8mb"}),async(req,res)=>{
  const contentType=String(req.get("content-type")||"").split(";")[0].toLowerCase();
  if(!["image/jpeg","image/png","image/webp"].includes(contentType)||!Buffer.isBuffer(req.body)||!req.body.length)return res.status(400).json({error:"Capture a valid JPG, PNG or WebP selfie."});
+ const validSignature=contentType==="image/jpeg"?req.body[0]===0xff&&req.body[1]===0xd8&&req.body[2]===0xff:contentType==="image/png"?req.body.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])):req.body.subarray(0,4).toString("ascii")==="RIFF"&&req.body.subarray(8,12).toString("ascii")==="WEBP";
+ if(!validSignature)return res.status(415).json({error:"The uploaded file does not match its image type."});
  if(req.body.length>8*1024*1024)return res.status(413).json({error:"Selfie must be 8 MB or smaller."});
  try{
   const saved=await pool.query("INSERT INTO verification_selfies(member_id,content_type,image_data) VALUES($1,$2,$3) RETURNING id,created_at",[req.member.id,contentType,req.body]);
