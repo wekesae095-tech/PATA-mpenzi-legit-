@@ -860,19 +860,6 @@ app.post("/api/verification/selfie",requireAuth,express.raw({type:["image/jpeg",
   for(const photo of photos.rows){const ref=crypto.randomUUID();await db.query("INSERT INTO didit_verification_jobs(verification_request_id,photo_id,reference_key) VALUES($1,$2,$3)",[verificationId,photo.id,ref]);jobs.push({photo,ref});}
   await db.query("COMMIT");
   const vendorData="pata-"+req.member.id+"-"+verificationId;
-  const live=await diditPost("passive-liveness",[
-   {name:"user_image",value:selfie,filename:"live-selfie.jpg"},
-   {name:"save_api_request",value:"false"},{name:"vendor_data",value:vendorData}
-  ],apiKey);
-  const liveness=String(live.passive_liveness?.status||live.liveness?.status||"").toLowerCase();
-  const livenessPassed=liveness==="approved";
-  await pool.query("UPDATE verification_requests SET liveness_passed=$1 WHERE id=$2",[livenessPassed,verificationId]);
-  if(!livenessPassed){
-   await pool.query("UPDATE didit_verification_jobs SET status='blocked',result=$1::jsonb,completed_at=NOW() WHERE verification_request_id=$2",[JSON.stringify({reason:"Liveness was not approved"}),verificationId]);
-   await pool.query("UPDATE verification_requests SET status='rejected',face_match_passed=FALSE WHERE id=$1",[verificationId]);
-   await audit(req.member.id,"verification.didit.liveness_denied",String(verificationId),{providerRequestId:live.request_id||null});
-   return res.status(422).json({verification:{id:verificationId,status:"rejected"},message:"The live selfie did not pass liveness. Please try again in good lighting."});
-  }
   let passed=0;
   for(const job of jobs){
    const match=await diditPost("face-match",[
@@ -887,6 +874,25 @@ app.post("/api/verification/selfie",requireAuth,express.raw({type:["image/jpeg",
     match.request_id||null,approved?"approved":"declined",JSON.stringify({status:result.status||"unknown",score:result.score??null,warnings:result.warnings||[]}),job.ref
    ]);
   }
+  if(passed!==4){
+   await pool.query("UPDATE verification_requests SET status='rejected',face_match_passed=FALSE,liveness_passed=FALSE WHERE id=$1",[verificationId]);
+   await pool.query("UPDATE didit_verification_jobs SET status='blocked',result=$1::jsonb,completed_at=NOW() WHERE verification_request_id=$2 AND status='submitted'",[JSON.stringify({reason:"One or more profile photos did not match the live selfie"}),verificationId]);
+   await audit(req.member.id,"verification.didit.face_match_denied",String(verificationId),{comparisonCount:4,passed});
+   return res.status(422).json({verification:{id:verificationId,status:"rejected"},submittedComparisons:4,passedComparisons:passed,message:"One or more profile photos did not match your live selfie. Replace the mismatched photos and try again."});
+  }
+  const live=await diditPost("passive-liveness",[
+   {name:"user_image",value:selfie,filename:"live-selfie.jpg"},
+   {name:"save_api_request",value:"false"},{name:"vendor_data",value:vendorData}
+  ],apiKey);
+  const liveness=String(live.passive_liveness?.status||live.liveness?.status||"").toLowerCase();
+  const livenessPassed=liveness==="approved";
+  await pool.query("UPDATE verification_requests SET liveness_passed=$1 WHERE id=$2",[livenessPassed,verificationId]);
+  if(!livenessPassed){
+   await pool.query("UPDATE didit_verification_jobs SET status='blocked',result=$1::jsonb,completed_at=NOW() WHERE verification_request_id=$2",[JSON.stringify({reason:"Liveness was not approved"}),verificationId]);
+   await pool.query("UPDATE verification_requests SET status='rejected',face_match_passed=FALSE WHERE id=$1",[verificationId]);
+   await audit(req.member.id,"verification.didit.liveness_denied",String(verificationId),{providerRequestId:live.request_id||null});
+   return res.status(422).json({verification:{id:verificationId,status:"rejected"},message:"The live selfie did not pass liveness. Please try again in good lighting."});
+  }
   const allPassed=passed===4;
   if(!providerLive){
    await pool.query("UPDATE verification_requests SET status='pending',face_match_passed=FALSE,liveness_passed=FALSE WHERE id=$1",[verificationId]);
@@ -895,7 +901,7 @@ app.post("/api/verification/selfie",requireAuth,express.raw({type:["image/jpeg",
   }
   await pool.query("UPDATE verification_requests SET status=$1,face_match_passed=$2,liveness_passed=TRUE WHERE id=$3",[allPassed?"reviewing":"rejected",allPassed,verificationId]);
   await audit(req.member.id,allPassed?"verification.didit.submitted":"verification.didit.denied",String(verificationId),{comparisonCount:4,passed,livenessPassed:true});
-  return res.status(allPassed?202:422).json({verification:{id:verificationId,status:allPassed?"reviewing":"rejected"},submittedComparisons:4,passedComparisons:passed,message:allPassed?"All four profile photos passed Didit face matching and selfie liveness. Your account remains locked until an authorized reviewer approves it.":"One or more profile photos did not match your live selfie. Replace the mismatched photos and try again."});
+  return res.status(allPassed?202:422).json({verification:{id:verificationId,status:allPassed?"reviewing":"rejected"},submittedComparisons:4,passedComparisons:passed,message:allPassed?"All four profile photos matched your live selfie and liveness passed. Your verification is submitted in the app for authorized review; your account stays locked until approval.":"One or more profile photos did not match your live selfie. Replace the mismatched photos and try again."});
  }catch(e){
   if(verificationId){
    await pool.query("UPDATE didit_verification_jobs SET status='error',result=$1::jsonb,completed_at=NOW() WHERE verification_request_id=$2 AND status='submitted'",[JSON.stringify({error:"Provider request failed"}),verificationId]).catch(()=>{});
