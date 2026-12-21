@@ -472,6 +472,8 @@ app.post("/api/profile/photos",requireAuth,express.raw({type:["image/jpeg"],limi
  try{
   await client.query("BEGIN");
   await client.query("SELECT pg_advisory_xact_lock(hashtext($1))",[req.member.id]);
+  const duplicate=await client.query("SELECT id FROM member_profile_photos WHERE member_id=$1 AND image_data=$2 LIMIT 1",[req.member.id,req.body]);
+  if(duplicate.rowCount){await client.query("ROLLBACK");return res.status(409).json({error:"This exact photo is already uploaded. Choose four different photos of yourself."});}
   const count=await client.query("SELECT COUNT(*)::int AS total FROM member_profile_photos WHERE member_id=$1",[req.member.id]);
   if(count.rows[0].total>=6){await client.query("ROLLBACK");return res.status(409).json({error:"A profile can contain at most 6 photos."})}
   const row=await client.query("INSERT INTO member_profile_photos(member_id,content_type,image_data,sort_order) VALUES($1,$2,$3,$4) RETURNING id,sort_order,created_at",[req.member.id,contentType,req.body,count.rows[0].total]);
