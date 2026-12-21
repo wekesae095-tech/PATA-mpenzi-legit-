@@ -391,7 +391,7 @@ async function loadMyPhotos(){
  if(!supabaseReady||!currentMemberId){status.textContent="Photo uploads require your signed-in photo storage account.";return}
  try{
   const {data,error}=await supa.from("member_photos").select("id,storage_path,sort_order").eq("member_id",currentMemberId).order("sort_order");
-  if(error)throw error;myPhotoRows=data||[];preview.replaceChildren();
+  if(error)throw error;myPhotoRows=data||[];preview.replaceChildren();if(typeof paintProfileProgress==="function")paintProfileProgress(readMemberProfile());
   for(const row of myPhotoRows){const {data:signed,error:signError}=await supa.storage.from("member-photos").createSignedUrl(row.storage_path,3600);if(signError)throw signError;const wrap=document.createElement("div");wrap.className="my-photo-item";const img=document.createElement("img");img.src=signed.signedUrl;img.alt="Your profile photo";img.loading="lazy";const remove=document.createElement("button");remove.type="button";remove.className="action ghost";remove.textContent="Remove";remove.addEventListener("click",()=>removeMyPhoto(row));wrap.append(img,remove);preview.append(wrap)}
   status.textContent=myPhotoRows.length+"/6 photos saved. "+(myPhotoRows.length>=1?"Your first photo is the main profile picture.":"Upload your first photo to establish your permanent profile picture.");
  }catch(e){status.textContent="Photo gallery: "+e.message}
@@ -458,7 +458,7 @@ async function loadDiscovery(){
   if(supabaseReady){
    const {data:{user}}=await supa.auth.getUser();if(!user)throw new Error("Please sign in again.");
    const [people,likes,blocksOut,blocksIn]=await Promise.all([
-    supa.from("member_profiles").select("*").gte("age",18).order("updated_at",{ascending:false}).limit(100),
+    supa.from("member_profiles").select("*").eq("public_consent",true).eq("rules_consent",true).gte("age",18).order("updated_at",{ascending:false}).limit(100),
     supa.from("member_likes").select("from_member,to_member").or("from_member.eq."+user.id+",to_member.eq."+user.id),
     supa.from("member_blocks").select("blocked_id").eq("blocker_id",user.id),
     supa.from("member_blocks").select("blocker_id").eq("blocked_id",user.id)
