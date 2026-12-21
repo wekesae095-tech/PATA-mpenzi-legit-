@@ -861,7 +861,7 @@ app.post("/api/verification/selfie",requireAuth,express.raw({type:["image/jpeg",
   const vendorData="pata-"+req.member.id+"-"+verificationId;
   const live=await diditPost("passive-liveness",[
    {name:"user_image",value:selfie,filename:"live-selfie.jpg"},
-   {name:"save_api_request",value:"true"},{name:"vendor_data",value:vendorData}
+   {name:"save_api_request",value:"false"},{name:"vendor_data",value:vendorData}
   ],apiKey);
   const liveness=String(live.passive_liveness?.status||live.liveness?.status||"").toLowerCase();
   const livenessPassed=liveness==="approved";
@@ -877,7 +877,7 @@ app.post("/api/verification/selfie",requireAuth,express.raw({type:["image/jpeg",
    const match=await diditPost("face-match",[
     {name:"user_image",value:selfie,filename:"live-selfie.jpg"},
     {name:"ref_image",value:job.photo.image_data,filename:"profile-photo.jpg"},
-    {name:"save_api_request",value:"true"},{name:"vendor_data",value:vendorData+"-"+job.ref}
+    {name:"save_api_request",value:"false"},{name:"vendor_data",value:vendorData+"-"+job.ref}
    ],apiKey);
    const result=match.face_match||{};
    const approved=String(result.status||"").toLowerCase()==="approved";
