@@ -428,7 +428,10 @@ document.querySelector("#profile-photos").addEventListener("change",async e=>{
  if(files.some(x=>!/^image\/(jpeg|png|webp)$/.test(x.type)||x.size>8*1024*1024)){status.textContent="Use JPG, PNG or WebP photos up to 8 MB each.";e.target.value="";return}
  try{
   for(const file of files){
-   const response=await fetch(API_BASE+"/api/profile/photos",{method:"POST",credentials:"include",headers:{"Content-Type":file.type},body:file});
+   const bitmap=await createImageBitmap(file),scale=Math.min(1,1600/Math.max(bitmap.width,bitmap.height)),canvas=document.createElement("canvas");
+   canvas.width=Math.max(1,Math.round(bitmap.width*scale));canvas.height=Math.max(1,Math.round(bitmap.height*scale));canvas.getContext("2d").drawImage(bitmap,0,0,canvas.width,canvas.height);bitmap.close();
+   const jpeg=await new Promise(resolve=>canvas.toBlob(resolve,"image/jpeg",.88));if(!jpeg)throw new Error("Could not prepare this photo as JPEG.");if(jpeg.size>8*1024*1024)throw new Error("Converted photo exceeds 8 MB.");
+   const response=await fetch(API_BASE+"/api/profile/photos",{method:"POST",credentials:"include",headers:{"Content-Type":"image/jpeg"},body:jpeg});
    const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.error||"Photo upload failed.");
   }
   status.textContent="Photos saved securely. Your first photo is the main profile picture.";
