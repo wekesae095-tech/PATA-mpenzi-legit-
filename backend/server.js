@@ -328,9 +328,9 @@ app.get("/healthz", async (_req,res) => {
       database:"connected",
       version:process.env.RENDER_GIT_COMMIT||"unknown",
       integrations:{
-        didit:!!process.env.DIDIT_API_KEY,
+        didit:!!(process.env.DIDIT_API_KEY&&String(process.env.DIDIT_ENVIRONMENT||"").toLowerCase()==="production"),
         livekit:!!(process.env.LIVEKIT_URL&&process.env.LIVEKIT_API_KEY&&process.env.LIVEKIT_API_SECRET),
-        paymentConfirmation:!!process.env.PAYMENT_WEBHOOK_SECRET,
+        paymentConfirmation:!!(process.env.INTASEND_SECRET_KEY&&process.env.INTASEND_WEBHOOK_CHALLENGE&&process.env.PAYMENT_WEBHOOK_SECRET),
         aiSupport:!!process.env.OPENAI_API_KEY
       }
     });
