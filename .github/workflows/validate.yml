@@ -90,8 +90,11 @@ jobs:
           grep -q 'account-export' index.html
           grep -q 'staff-save' admin.html
           grep -q 'Your first photo is your main profile picture' index.html
-          grep -q 'myPhotoRows.length+files.length>6' index.html
-          grep -q 'Upload 4 clear photos of yourself (up to 6 allowed)' index.html
+          grep -q 'myPhotoRows.length+files.length>4' index.html
+          grep -q 'Upload four different clear photos of yourself' index.html
+          ! grep -q 'data-page="verification"' index.html
+          grep -q 'window.pendingOnboardingSelfieBlob' index.html
+          grep -q 'showJourneyPage("verification")' index.html
           grep -q 'api/support/tickets' backend/server.js
           grep -q 'Complete your member profile' index.html
           grep -q 'p-partner-age-min' index.html || grep -q 'p-partner-min' index.html
