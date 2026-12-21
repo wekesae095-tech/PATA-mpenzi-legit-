@@ -843,6 +843,7 @@ async function diditPost(path,parts,apiKey){
 app.post("/api/verification/selfie",requireAuth,express.raw({type:["image/jpeg","image/png","image/webp"],limit:"8mb"}),async(req,res)=>{
  if(req.get("X-Biometric-Consent")!=="granted")return res.status(400).json({error:"Biometric consent is required"});
  const apiKey=String(process.env.DIDIT_API_KEY||"");
+ const providerLive=String(process.env.DIDIT_ENVIRONMENT||"sandbox").toLowerCase()==="production";
  if(!apiKey)return res.status(503).json({error:"Didit verification is not configured yet"});
  const selfie=req.body,ct=String(req.get("content-type")||"").split(";")[0].toLowerCase();
  if(ct!=="image/jpeg"||!Buffer.isBuffer(selfie)||selfie.length>5*1024*1024||selfie[0]!==255||selfie[1]!==216||selfie[2]!==255)return res.status(415).json({error:"Capture a JPEG selfie smaller than 5 MB"});
@@ -887,6 +888,11 @@ app.post("/api/verification/selfie",requireAuth,express.raw({type:["image/jpeg",
    ]);
   }
   const allPassed=passed===4;
+  if(!providerLive){
+   await pool.query("UPDATE verification_requests SET status='pending',face_match_passed=FALSE,liveness_passed=FALSE WHERE id=$1",[verificationId]);
+   await audit(req.member.id,"verification.didit.sandbox_test",String(verificationId),{comparisonCount:4,passed,livenessPassed:true,noApproval:true});
+   return res.status(202).json({verification:{id:verificationId,status:"pending"},submittedComparisons:4,passedComparisons:passed,sandbox:true,message:"Didit sandbox request flow tested. Sandbox results are simulated and cannot verify or unlock an account. Live verification requires the production API key and DIDIT_ENVIRONMENT=production."});
+  }
   await pool.query("UPDATE verification_requests SET status=$1,face_match_passed=$2,liveness_passed=TRUE WHERE id=$3",[allPassed?"reviewing":"rejected",allPassed,verificationId]);
   await audit(req.member.id,allPassed?"verification.didit.submitted":"verification.didit.denied",String(verificationId),{comparisonCount:4,passed,livenessPassed:true});
   return res.status(allPassed?202:422).json({verification:{id:verificationId,status:allPassed?"reviewing":"rejected"},submittedComparisons:4,passedComparisons:passed,message:allPassed?"All four profile photos passed Didit face matching and selfie liveness. Your account remains locked until an authorized reviewer approves it.":"One or more profile photos did not match your live selfie. Replace the mismatched photos and try again."});
