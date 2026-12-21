@@ -56,7 +56,19 @@ jobs:
           grep -q 'RoomServiceClient' backend/server.js
           grep -q 'deleteRoom' backend/server.js
           grep -q 'data-page="calls"' index.html
-          node --input-type=module -e "import fs from 'node:fs'; const s=fs.readFileSync('calls.html','utf8'); const start=s.indexOf('<script type=\\"module\\">'); if(start<0) throw Error('Calls module script missing'); const a=start+22; const end=s.indexOf('</script>',a); if(end<0) throw Error('Calls script is not closed'); const code=s.slice(a,end).replace(/^import .*;\\s*/m,''); new Function(code); console.log('Calls module JavaScript syntax OK')"
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          const html = fs.readFileSync('calls.html', 'utf8');
+          const marker = '<script type="module">';
+          const start = html.indexOf(marker);
+          if (start < 0) throw Error('Calls module script missing');
+          const bodyStart = start + marker.length;
+          const end = html.indexOf('</script>', bodyStart);
+          if (end < 0) throw Error('Calls script is not closed');
+          const code = html.slice(bodyStart, end).replace(/^import .*;\s*/m, '');
+          new Function(code);
+          console.log('Calls module JavaScript syntax OK');
+          NODE
           grep -Fq 'express.raw({type:["image/jpeg"],limit:"8mb"})' backend/server.js
           grep -q 'Exactly four profile photos are required' backend/server.js
           grep -q 'submittedComparisons:4' backend/server.js
