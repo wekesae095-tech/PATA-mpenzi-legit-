@@ -533,7 +533,7 @@ app.post("/api/likes", requireAuth,requireMemberVerified, async (req,res) => {
 function isMutualMatchSql(){
  return "EXISTS(SELECT 1 FROM member_likes a JOIN member_likes b ON b.from_member=a.to_member AND b.to_member=a.from_member WHERE a.from_member=$1 AND a.to_member=$2)";
 }
-app.post("/api/blocks", requireAuth,requireMemberVerified, async (req,res) => {
+app.post("/api/blocks", requireAuth, async (req,res) => {
  const target=String(req.body?.memberId||"");
  if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(target)||target===req.member.id)return res.status(400).json({error:"Choose a valid member."});
  try{
@@ -541,12 +541,12 @@ app.post("/api/blocks", requireAuth,requireMemberVerified, async (req,res) => {
   res.json({blocked:true,message:"Member blocked. Their profile and chat are hidden from you."});
  }catch(e){console.error("block failed",e.message);res.status(500).json({error:"Could not block this member."})}
 });
-app.post("/api/blocks/remove", requireAuth,requireMemberVerified, async (req,res) => {
+app.post("/api/blocks/remove", requireAuth, async (req,res) => {
  const target=String(req.body?.memberId||"");
  try{await pool.query("DELETE FROM member_blocks WHERE blocker_id=$1 AND blocked_id=$2",[req.member.id,target]);res.json({blocked:false,message:"Member unblocked."})}
  catch(e){console.error("unblock failed",e.message);res.status(500).json({error:"Could not unblock this member."})}
 });
-app.post("/api/reports", requireAuth,requireMemberVerified, async (req,res) => {
+app.post("/api/reports", requireAuth, async (req,res) => {
  const target=String(req.body?.memberId||"");
  const reason=String(req.body?.reason||"").trim();
  const details=String(req.body?.details||"").trim();
