@@ -379,40 +379,46 @@ async function removeMyPhoto(row){
  if(!window.confirm("Remove this profile photo?"))return;
  const status=document.querySelector("#photo-upload-status");
  try{
-  const {error:rowError}=await supa.from("member_photos").delete().eq("id",row.id).eq("member_id",currentMemberId);
-  if(rowError)throw rowError;
-  const {error:storageError}=await supa.storage.from("member-photos").remove([row.storage_path]);
-  if(storageError)throw storageError;
+  const response=await fetch(API_BASE+"/api/profile/photos/"+encodeURIComponent(row.id),{method:"DELETE",credentials:"include"});
+  const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.error||"Could not remove photo.");
   await loadMyPhotos();await loadDiscovery();
  }catch(e){status.textContent="Could not remove photo: "+e.message}
 }
 async function loadMyPhotos(){
  const status=document.querySelector("#photo-upload-status"),preview=document.querySelector("#my-photo-preview");
- if(!supabaseReady||!currentMemberId){status.textContent="Photo uploads require your signed-in photo storage account.";return}
+ for(const row of myPhotoRows){if(row.objectUrl)URL.revokeObjectURL(row.objectUrl)}
+ myPhotoRows=[];preview.replaceChildren();
+ if(!currentMemberId){status.textContent="Sign in to upload and manage your profile photos.";return}
  try{
-  const {data,error}=await supa.from("member_photos").select("id,storage_path,sort_order").eq("member_id",currentMemberId).order("sort_order");
-  if(error)throw error;myPhotoRows=data||[];preview.replaceChildren();if(typeof paintProfileProgress==="function")paintProfileProgress(readMemberProfile());
-  for(const row of myPhotoRows){const {data:signed,error:signError}=await supa.storage.from("member-photos").createSignedUrl(row.storage_path,3600);if(signError)throw signError;const wrap=document.createElement("div");wrap.className="my-photo-item";const img=document.createElement("img");img.src=signed.signedUrl;img.alt="Your profile photo";img.loading="lazy";const remove=document.createElement("button");remove.type="button";remove.className="action ghost";remove.textContent="Remove";remove.addEventListener("click",()=>removeMyPhoto(row));wrap.append(img,remove);preview.append(wrap)}
-  status.textContent=myPhotoRows.length+"/6 photos saved. "+(myPhotoRows.length>=1?"Your first photo is the main profile picture.":"Upload your first photo to establish your permanent profile picture.");
+  const response=await fetch(API_BASE+"/api/profile/photos",{credentials:"include"});
+  const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.error||"Could not load photos.");
+  for(const row of (data.photos||[])){
+   const photoResponse=await fetch(API_BASE+"/api/profile/photos/"+encodeURIComponent(row.id),{credentials:"include"});
+   if(!photoResponse.ok)continue;
+   const objectUrl=URL.createObjectURL(await photoResponse.blob());
+   myPhotoRows.push({...row,objectUrl});
+   const wrap=document.createElement("div");wrap.className="my-photo-item";
+   const img=document.createElement("img");img.src=objectUrl;img.alt="Your profile photo";img.loading="lazy";
+   const remove=document.createElement("button");remove.type="button";remove.className="action ghost";remove.textContent="Remove";remove.addEventListener("click",()=>removeMyPhoto(row));
+   wrap.append(img,remove);preview.append(wrap);
+  }
+  status.textContent=myPhotoRows.length+"/6 photos saved securely. The first photo is your main profile picture.";
+  if(typeof paintProfileProgress==="function")paintProfileProgress(readMemberProfile());
  }catch(e){status.textContent="Photo gallery: "+e.message}
 }
 document.querySelector("#profile-photos").addEventListener("change",async e=>{
  const files=[...(e.target.files||[])];if(!files.length)return;
  const status=document.querySelector("#photo-upload-status");
- if(!supabaseReady||!currentMemberId){status.textContent="Sign in with the connected photo storage account to upload photos.";return}
+ if(!currentMemberId){status.textContent="Sign in before uploading profile photos.";e.target.value="";return}
  if(myPhotoRows.length+files.length>6){status.textContent="You can keep up to 6 profile photos. Your first uploaded photo is the main profile picture.";e.target.value="";return}
  if(files.some(x=>!/^image\/(jpeg|png|webp)$/.test(x.type)||x.size>8*1024*1024)){status.textContent="Use JPG, PNG or WebP photos up to 8 MB each.";e.target.value="";return}
  try{
   for(const file of files){
-   const ext=file.type==="image/png"?"png":file.type==="image/webp"?"webp":"jpg";
-   const path=currentMemberId+"/"+crypto.randomUUID()+"."+ext;
-   const {error:upErr}=await supa.storage.from("member-photos").upload(path,file,{contentType:file.type,upsert:false});
-   if(upErr)throw upErr;
-   const {error:rowErr}=await supa.from("member_photos").insert({member_id:currentMemberId,photo_url:"private:"+path,storage_path:path,sort_order:myPhotoRows.length});
-   if(rowErr){await supa.storage.from("member-photos").remove([path]);throw rowErr}
-   myPhotoRows.push({storage_path:path,sort_order:myPhotoRows.length});
+   const response=await fetch(API_BASE+"/api/profile/photos",{method:"POST",credentials:"include",headers:{"Content-Type":file.type},body:file});
+   const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.error||"Photo upload failed.");
   }
-  status.textContent="Photos saved to your account. The first photo is your main profile picture; face matching still requires trusted review.";await loadMyPhotos();await loadDiscovery();
+  status.textContent="Photos saved securely. Your first photo is the main profile picture.";
+  await loadMyPhotos();await loadDiscovery();
  }catch(err){status.textContent="Upload stopped: "+err.message}
  e.target.value="";
 });
