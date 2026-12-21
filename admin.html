@@ -39,7 +39,7 @@ a{color:#ff9bc4}th{color:#ffd0e2}
 <section class="panel section" id="verification"><h2>Camera verification reviews</h2><p class="muted">Review selfie capture, trusted face-match result and liveness result. No verification badge should be issued unless provider checks pass and an authorized reviewer approves.</p><div class="pill">Verification provider not connected</div></section>
 <section class="panel section" id="payments"><h2>Payments & wallet</h2><p class="muted">Reconcile M-Pesa, bank, card and IntaSend provider callbacks; inspect transaction references, wallet ledger entries, reversals and failed payments. Never manually activate a subscription from an unconfirmed payment.</p><div class="pill">Protected transaction ledger available · provider checkout and verified webhooks still require credentials</div><p class="muted">Configured payment channels: Buy Goods Till 1951587 and Pochi la Biashara 0743188689 (separate channels). Confirm the recipient name in M-Pesa before paying; never request or send a PIN/OTP for reversals.</p></section>
 <section class="panel section" id="subscriptions"><h2>Subscriptions & entitlements</h2><p class="muted">Inspect provider-confirmed subscriptions, expiry timers, usage allowances, duplicate protection and 20-minute purchase cooldown. Activation must be server-side after verified provider confirmation.</p><div class="pill">Subscription and entitlement records load from the protected backend · provider confirmation is required for activation</div></section>
-<section class="panel section" id="live"><h2>Live Streaming & Night Session</h2><p class="muted">Monitor active rooms, paid access, creator sessions, viewer access, gifts, contact-sharing violations and safety incidents. Night Session schedule: 23:55–03:55. Explicit sexual content is prohibited.</p><div class="pill">Live-room service not connected</div></section>
+<section class="panel section" id="live"><h2>Live Streaming & Night Session</h2><p class="muted">Monitor active rooms, paid access, creator sessions, viewer access, gifts, contact-sharing violations and safety incidents. Night Session schedule: 23:55–03:55. Explicit sexual content is prohibited.</p><div class="pill">LiveKit and payment-provider readiness are reported from backend configuration; credentials are never displayed.</div></section>
 <section class="panel section" id="staff"><h2>Staff & permissions</h2><p class="muted">Only the owner can assign or revoke staff roles. Staff cannot grant themselves access or alter owner permissions.</p><div class="card"><h3>Add or update staff</h3><div class="row"><input class="field" id="staff-email" type="email" placeholder="Existing member email"><select class="field" id="staff-role"><option value="safety">Safety — reports and verification</option><option value="support">Support — member support</option><option value="finance">Finance — payments and subscriptions</option></select><button class="btn primary" id="staff-save">Save staff role</button></div><p class="muted" id="staff-result" aria-live="polite"></p></div><div id="staff-records" class="tablewrap"></div></section>
 <section class="panel section" id="audit"><h2>Audit trail</h2><p class="muted">Server-side append-only record of sign-ins, staff access, account sanctions, verification decisions, payment adjustments, permission changes and evidence access. Retain records even when a member deletes content.</p><div class="pill">Protected server audit records available · retention hardening and backup verification remain</div></section>
 <section class="panel section" id="security"><h2>Security settings</h2><ul class="muted"><li>Owner and staff two-factor authentication.</li><li>Login alerts and suspicious-session alerts.</li><li>View and revoke active sessions.</li><li>Role-based permissions and least privilege.</li><li>Immutable audit history and protected backups.</li><li>Re-authentication for high-risk actions.</li></ul><div class="pill">Authenticator 2FA, role permissions and session revocation are enforced by the backend</div></section>
@@ -108,7 +108,8 @@ const adminSections={
  payments:{endpoint:"/api/admin/payments",key:"payments",role:"Owner or Finance"},
  subscriptions:{endpoint:"/api/admin/subscriptions",key:"subscriptions",role:"Owner or Finance"},
  audit:{endpoint:"/api/admin/audit",key:"events",role:"Owner only"},
- staff:{endpoint:"/api/admin/staff",key:"staff",role:"Owner only"}
+ staff:{endpoint:"/api/admin/staff",key:"staff",role:"Owner only"},
+ live:{endpoint:"/api/admin/live",key:"rooms",role:"Owner or Finance"}
 };
 function safeCell(value){const td=document.createElement("td");td.textContent=value==null?"—":String(value);return td}
 function renderRows(section,rows){
@@ -121,7 +122,8 @@ function renderRows(section,rows){
   payments:["id","email","kind","amount_kes","status","provider","provider_reference","created_at"],
   subscriptions:["id","email","plan_key","status","message_limit","messages_used","voice_minutes","video_minutes","ends_at"],
   audit:["id","actor_id","action","target_id","details","created_at"],
-  staff:["member_id","email","role","created_at"]
+  staff:["member_id","email","role","created_at"],
+  live:["id","email","room_type","status","created_at","ends_at"]
  }[section];
  cols.forEach(c=>{const th=document.createElement("th");th.textContent=c.replaceAll("_"," ");head.append(th)});
  table.append(head);
@@ -163,6 +165,7 @@ async function loadAdminSection(section){
   const response=await fetch(ADMIN_API+cfg.endpoint,{credentials:"include"});
   const data=await response.json();if(!response.ok)throw new Error(data.error||"Access denied.");
   renderRows(section,data[cfg.key]||[]);
+  if(section==="live"){const summary=document.createElement("p");summary.className="muted dynamic-summary";summary.textContent="Active passes: "+Number(data.activePasses||0)+" · Gifts: "+Number(data.gifts?.count||0)+" · Gift gross: KSh "+Number(data.gifts?.gross_kes||0).toLocaleString()+" · Creator share: KSh "+Number(data.gifts?.creator_share_kes||0).toLocaleString()+" · Outstanding creator earnings: KSh "+Number(data.creatorEarnings?.outstanding_kes||0).toLocaleString()+" · LiveKit: "+(data.integrations?.livekit?"configured":"not configured")+" · Payment webhook: "+(data.integrations?.paymentWebhook?"configured":"not configured");const previous=panel.querySelector(".dynamic-summary");if(previous)previous.remove();panel.append(summary)}
   note.textContent=(data[cfg.key]||[]).length+" records loaded · "+cfg.role+" access.";
  }catch(e){note.textContent=e.message+" · Records remain protected; sign in with the correct staff role."}
 }
