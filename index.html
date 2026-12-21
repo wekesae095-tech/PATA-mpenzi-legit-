@@ -242,7 +242,7 @@ button,.journey-nav button,.tile{min-height:44px}
 <button class="tile" data-room="Profile"><span>👤</span><b>My Profile</b><small>Your account</small></button>
 </section>
 <section class="room" aria-live="polite"><h2 id="room-title">Welcome home</h2><p id="room-copy">Choose a room above. This starter shell is intentionally simple; no payments, calls, identity checks or live broadcasts are represented as active until their real services are connected.</p><div class="status" id="room-status">APP SHELL • INITIAL BUILD</div></section>
-<section class="room" style="margin-top:14px"><h2>Membership preview</h2><p>Choose a plan to view its allowance. Checkout is not connected yet, so this preview will not charge or activate a subscription.</p><div class="grid">
+<section class="room" style="margin-top:14px"><h2>Membership plans</h2><p>Compare your available subscription plans and allowances here. Payment confirmation must be verified by the server before a plan activates.</p><div class="grid">
 <button class="tile plan" data-plan="Regular · 6 hours|KSh 359|15 messages · 7 voice calls · 5 video calls (45 seconds each)"> <b>Regular · 6 hours</b><small>KSh 359</small></button>
 <button class="tile plan" data-plan="24 hours|KSh 679|25 messages · 10 voice calls · 5 video calls (45 seconds each)"><b>24 hours</b><small>KSh 679</small></button>
 <button class="tile plan" data-plan="Weekly|KSh 1,549|35 messages · 17 voice calls · 7 video calls (45 seconds each)"><b>Weekly</b><small>KSh 1,549</small></button>
@@ -539,7 +539,7 @@ async function loadDiscovery(){
    else{photo.alt="No profile photo uploaded";photo.style.display="none"}
    card.append(photo);
    const body=document.createElement("div");body.className="member-card-body";
-   const name=document.createElement("h4");name.textContent=p.display_name||"Pata Mpenzi member";body.append(name);
+   const name=document.createElement("h4");name.textContent=p.display_name||"Pata Mpenzi member";body.append(name);const profileId=document.createElement("p");profileId.className="member-meta";profileId.textContent="Profile ID: PML-"+String(p.id||p.member_id||"").replace(/-/g,"").slice(0,8).toUpperCase();body.append(profileId);
    const details=document.createElement("p");details.className="member-meta";details.textContent=[p.age?p.age+" years":"Age not shared",p.city||"Location not shared"].join(" · ");body.append(details);
    const about=document.createElement("p");about.textContent=p.about||"Open to making a genuine connection.";body.append(about);const looking=document.createElement("p");looking.className="member-meta";looking.textContent="Looking for: "+(p.looking_for||p.lookingFor||"A genuine, respectful connection.");body.append(looking);
    if(p.liked_you){const mutual=document.createElement("p");mutual.textContent="💗 This member has liked you — like back to create a match.";body.append(mutual)}
@@ -670,11 +670,11 @@ document.querySelector("#register-btn").addEventListener("click",async()=>{
   if(supabaseReady){
    const {data,error}=await supa.auth.signUp({email,password,options:{data:{age_confirmed:true}}});if(error)throw error;
    if(data.session){await supa.auth.signOut();}
-   authMsg("Registration successful. Next, log in, complete your permanent profile and upload your first profile photo. Add up to 6 clear photos; face matching and liveness approval are required before a verified badge.");
+   authMsg("Registration successful. Next, log in, complete your permanent profile and upload your first profile photo. Add up to 6 clear photos; four-photo face matching runs first, then liveness; passing both automatically earns the verified badge.");
   }else{
    await apiRequest("/api/auth/register",{email,password,adult});
    await apiRequest("/api/auth/logout",{});
-   authMsg("Registration successful. Next, log in, complete your permanent profile and upload your first profile photo. Add up to 6 clear photos; face matching and liveness approval are required before a verified badge.");
+   authMsg("Registration successful. Next, log in, complete your permanent profile and upload your first profile photo. Add up to 6 clear photos; four-photo face matching runs first, then liveness; passing both automatically earns the verified badge.");
   }
   renderAuth(null);
   document.querySelector("#login-email").value=email;
@@ -876,7 +876,7 @@ async function renderHubPage(page){
   retake.onclick=()=>{preview.style.display="none";content.querySelector("#verify-start").click();};
   submitSelfie.onclick=async()=>{if(!capturedSelfieBlob){cameraStatus.textContent="Capture a selfie first.";return;}if(!content.querySelector("#biometric-consent").checked){cameraStatus.textContent="Please read the biometric privacy notice and tick the consent box.";return;}submitSelfie.disabled=true;cameraStatus.textContent="Checking selfie liveness and comparing all four photos securely with Didit…";try{const response=await fetch(API_BASE+"/api/verification/selfie",{method:"POST",credentials:"include",headers:{"Content-Type":"image/jpeg","X-Biometric-Consent":"granted"},body:capturedSelfieBlob});const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.error||"Didit submission failed.");cameraStatus.textContent=data.message||"Four comparisons submitted to Didit.";content.querySelector("#verify-status").textContent="Review status: "+(data.verification?.status||"pending")+". Waiting for authorized human review.";preview.style.display="none";capturedSelfieBlob=null;retake.disabled=true;}catch(e){cameraStatus.textContent="Submission failed: "+e.message;submitSelfie.disabled=false;}};
 
-  try{const r=await apiRequest("/api/verification");content.querySelector("#verify-status").textContent=r.verified?"Approved and verified ✓":(r.verification?"Review status: "+r.verification.status:"Not submitted")+". At least four profile photos must match your live reference selfie; liveness and human approval are also required.";}catch(e){content.querySelector("#verify-status").textContent=e.message;}
+  try{const r=await apiRequest("/api/verification");content.querySelector("#verify-status").textContent=r.verified?"Approved and verified ✓":(r.verification?"Review status: "+r.verification.status:"Not submitted")+". Four profile photos must match your live selfie first; liveness runs next. Passing both automatically activates your verified badge and unlocks the app.";}catch(e){content.querySelector("#verify-status").textContent=e.message;}
   try{
    const checks=await apiRequest("/api/integrations/status");
    const rows=[
