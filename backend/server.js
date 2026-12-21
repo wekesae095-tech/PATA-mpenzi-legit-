@@ -287,6 +287,25 @@ async function requireAuth(req, res, next) {
     req.member = result.rows[0]; req.authSessionId = claims.jti; next();
   } catch { return res.status(401).json({ error: "Your session expired. Please sign in again." }); }
 }
+
+async function requireMemberVerified(req,res,next){
+ if(req.member?.is_admin)return next();
+ try{
+  const result=await pool.query(`
+   SELECT
+    (SELECT COUNT(*)::int FROM member_profile_photos WHERE member_id=$1) AS photo_count,
+    (SELECT MAX(created_at) FROM member_profile_photos WHERE member_id=$1) AS latest_photo_at,
+    (SELECT status FROM verification_requests WHERE member_id=$1 ORDER BY created_at DESC LIMIT 1) AS verification_status,
+    (SELECT face_match_passed FROM verification_requests WHERE member_id=$1 ORDER BY created_at DESC LIMIT 1) AS face_match_passed,
+    (SELECT liveness_passed FROM verification_requests WHERE member_id=$1 ORDER BY created_at DESC LIMIT 1) AS liveness_passed,
+    (SELECT created_at FROM verification_requests WHERE member_id=$1 ORDER BY created_at DESC LIMIT 1) AS verification_at
+  `,[req.member.id]);
+  const v=result.rows[0]||{};
+  const approved=v.verification_status==="approved"&&v.face_match_passed===true&&v.liveness_passed===true&&Number(v.photo_count)>=4&&v.verification_at&&(!v.latest_photo_at||new Date(v.verification_at)>=new Date(v.latest_photo_at));
+  if(!approved)return res.status(403).json({error:"Complete four-photo camera verification before using member sections.",code:"MEMBER_VERIFICATION_REQUIRED",requiredPhotos:4,uploadedPhotos:Number(v.photo_count||0),verificationStatus:v.verification_status||"not_submitted"});
+  return next();
+ }catch(e){console.error("member verification gate failed",e.message);return res.status(503).json({error:"Verification status is temporarily unavailable. Please try again."})}
+}
 app.get("/healthz", async (_req,res) => {
   try { await pool.query("SELECT 1"); res.json({ ok:true, database:"connected" }); }
   catch { res.status(503).json({ ok:false, database:"unavailable" }); }
@@ -481,7 +500,7 @@ app.put("/api/profile", requireAuth, async (req,res) => {
   res.json({profile:result.rows[0],message:"Profile saved online."});
  }catch(e){console.error("profile save failed",e.message);res.status(500).json({error:"Could not save your profile."});}
 });
-app.get("/api/discovery", requireAuth, async (req,res) => {
+app.get("/api/discovery", requireAuth,requireMemberVerified, async (req,res) => {
   try {
     const result = await pool.query(`
       SELECT p.member_id AS id,p.display_name,p.age,p.city,p.about,p.looking_for,
@@ -499,7 +518,7 @@ app.get("/api/discovery", requireAuth, async (req,res) => {
     res.json({profiles:result.rows});
   } catch(e) { console.error("discovery read failed",e.message); res.status(500).json({error:"Could not load people right now."}); }
 });
-app.post("/api/likes", requireAuth, async (req,res) => {
+app.post("/api/likes", requireAuth,requireMemberVerified, async (req,res) => {
   const target=String(req.body?.memberId||"");
   if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(target) || target===req.member.id)
     return res.status(400).json({error:"Choose a valid member."});
@@ -514,7 +533,7 @@ app.post("/api/likes", requireAuth, async (req,res) => {
 function isMutualMatchSql(){
  return "EXISTS(SELECT 1 FROM member_likes a JOIN member_likes b ON b.from_member=a.to_member AND b.to_member=a.from_member WHERE a.from_member=$1 AND a.to_member=$2)";
 }
-app.post("/api/blocks", requireAuth, async (req,res) => {
+app.post("/api/blocks", requireAuth,requireMemberVerified, async (req,res) => {
  const target=String(req.body?.memberId||"");
  if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(target)||target===req.member.id)return res.status(400).json({error:"Choose a valid member."});
  try{
@@ -522,12 +541,12 @@ app.post("/api/blocks", requireAuth, async (req,res) => {
   res.json({blocked:true,message:"Member blocked. Their profile and chat are hidden from you."});
  }catch(e){console.error("block failed",e.message);res.status(500).json({error:"Could not block this member."})}
 });
-app.post("/api/blocks/remove", requireAuth, async (req,res) => {
+app.post("/api/blocks/remove", requireAuth,requireMemberVerified, async (req,res) => {
  const target=String(req.body?.memberId||"");
  try{await pool.query("DELETE FROM member_blocks WHERE blocker_id=$1 AND blocked_id=$2",[req.member.id,target]);res.json({blocked:false,message:"Member unblocked."})}
  catch(e){console.error("unblock failed",e.message);res.status(500).json({error:"Could not unblock this member."})}
 });
-app.post("/api/reports", requireAuth, async (req,res) => {
+app.post("/api/reports", requireAuth,requireMemberVerified, async (req,res) => {
  const target=String(req.body?.memberId||"");
  const reason=String(req.body?.reason||"").trim();
  const details=String(req.body?.details||"").trim();
@@ -543,7 +562,7 @@ app.post("/api/reports", requireAuth, async (req,res) => {
   res.status(201).json({reported:true,message:"Report submitted for safety review."});
  }catch(e){console.error("report failed",e.message);res.status(500).json({error:"Could not submit this report."})}
 });
-app.get("/api/messages/:memberId", requireAuth, async (req,res) => {
+app.get("/api/messages/:memberId", requireAuth,requireMemberVerified, async (req,res) => {
  const other=String(req.params.memberId||"");
  try{
   const allowed=await pool.query("SELECT EXISTS(SELECT 1 FROM member_likes a JOIN member_likes b ON b.from_member=a.to_member AND b.to_member=a.from_member WHERE a.from_member=$1 AND a.to_member=$2) AND NOT EXISTS(SELECT 1 FROM member_blocks bl WHERE (bl.blocker_id=$1 AND bl.blocked_id=$2) OR (bl.blocker_id=$2 AND bl.blocked_id=$1)) AS ok",[req.member.id,other]);
@@ -556,7 +575,7 @@ app.get("/api/messages/:memberId", requireAuth, async (req,res) => {
   res.json({messages:result.rows});
  }catch(e){console.error("messages read failed",e.message);res.status(500).json({error:"Could not load this conversation."})}
 });
-app.post("/api/messages", requireAuth, async (req,res) => {
+app.post("/api/messages", requireAuth,requireMemberVerified, async (req,res) => {
  const recipient=String(req.body?.recipientId||"");
  const body=String(req.body?.body||"").trim();
  if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(recipient)||recipient===req.member.id)
@@ -575,7 +594,7 @@ app.post("/api/messages", requireAuth, async (req,res) => {
  }catch(e){await client.query("ROLLBACK").catch(()=>{});console.error("message send failed",e.message);res.status(500).json({error:"Could not send this message."});}
  finally{client.release();}
 });
-app.get("/api/matches", requireAuth, async (req,res) => {
+app.get("/api/matches", requireAuth,requireMemberVerified, async (req,res) => {
   try {
     const result=await pool.query(`
       SELECT p.member_id AS id,p.display_name,p.age,p.city,p.about
@@ -660,7 +679,7 @@ const PLAN_RULES={
   international_vip_weekly:{price:4049,hours:168,messages:50,voice:25,video:10},
   international_monthly:{price:7327,hours:720,messages:100,voice:70,video:20}
 };
-app.get("/api/wallet",requireAuth,async(req,res)=>{
+app.get("/api/wallet",requireAuth,requireMemberVerified,async(req,res)=>{
   try {
     await pool.query("INSERT INTO wallet_accounts(member_id) VALUES($1) ON CONFLICT DO NOTHING",[req.member.id]);
     const [account,transactions]=await Promise.all([
@@ -670,14 +689,14 @@ app.get("/api/wallet",requireAuth,async(req,res)=>{
     res.json({balanceKes:account.rows[0].balance_kes,transactions:transactions.rows});
   } catch(e){console.error("wallet read failed",e.message);res.status(500).json({error:"Could not load wallet."})}
 });
-app.get("/api/subscriptions",requireAuth,async(req,res)=>{
+app.get("/api/subscriptions",requireAuth,requireMemberVerified,async(req,res)=>{
   try{
     await pool.query("UPDATE subscriptions SET status='expired' WHERE member_id=$1 AND status='active' AND ends_at<=NOW()",[req.member.id]);
     const r=await pool.query("SELECT id,plan_key,status,starts_at,ends_at,message_limit,messages_used,voice_minutes,video_minutes FROM subscriptions WHERE member_id=$1 ORDER BY created_at DESC LIMIT 20",[req.member.id]);
     res.json({subscriptions:r.rows,plans:PLAN_RULES});
   }catch(e){console.error("subscription read failed",e.message);res.status(500).json({error:"Could not load subscriptions."})}
 });
-app.post("/api/subscriptions/intent",requireAuth,async(req,res)=>{
+app.post("/api/subscriptions/intent",requireAuth,requireMemberVerified,async(req,res)=>{
   const planKey=String(req.body?.planKey||"");const plan=PLAN_RULES[planKey];
   if(!plan)return res.status(400).json({error:"Choose a valid subscription plan."});
   const client=await pool.connect();
@@ -705,7 +724,7 @@ const LIVE_PASS_RULES={
  night_creator_full:{room:"night",role:"creator",seconds:14400,price:800},night_viewer_50m:{room:"night",role:"viewer",seconds:3000,price:150},
  night_viewer_3h:{room:"night",role:"viewer",seconds:10800,price:400},night_viewer_full:{room:"night",role:"viewer",seconds:14400,price:700}
 };
-app.post("/api/live/passes/intent",requireAuth,async(req,res)=>{
+app.post("/api/live/passes/intent",requireAuth,requireMemberVerified,async(req,res)=>{
  const key=String(req.body?.packageKey||""),region=String(req.body?.region||"africa").toLowerCase(),rule=LIVE_PASS_RULES[key];
  if(!rule||!["africa","international"].includes(region))return res.status(400).json({error:"Choose a valid Live or Night Session pass and region."});
  let durationSeconds=rule.seconds;
@@ -731,19 +750,19 @@ app.post("/api/live/passes/intent",requireAuth,async(req,res)=>{
  }catch(e){await client.query("ROLLBACK").catch(()=>{});console.error("live pass intent failed",e.message);res.status(500).json({error:"Could not create Live/Night pass payment intent."})}
  finally{client.release()}
 });
-app.get("/api/live/passes",requireAuth,async(req,res)=>{
+app.get("/api/live/passes",requireAuth,requireMemberVerified,async(req,res)=>{
  try{const r=await pool.query("SELECT room_type,pass_role,starts_at,ends_at FROM member_live_passes WHERE member_id=$1 AND ends_at>NOW() ORDER BY ends_at",[req.member.id]);res.json({passes:r.rows})}
  catch(e){res.status(500).json({error:"Could not load Live/Night passes."})}
 });
 // LiveKit-backed broadcast room lifecycle. No media token is issued unless the provider is configured.
-app.get("/api/live/rooms",requireAuth,async(_req,res)=>{
+app.get("/api/live/rooms",requireAuth,requireMemberVerified,async(_req,res)=>{
  try{
   await pool.query("UPDATE live_sessions s SET status='ended',ends_at=NOW() WHERE s.status='live' AND NOT EXISTS(SELECT 1 FROM member_live_passes p WHERE p.member_id=s.creator_id AND p.room_type=s.room_type AND p.pass_role='creator' AND p.ends_at>NOW())");
   const r=await pool.query("SELECT s.id,s.creator_id,s.room_type,s.status,s.created_at,COALESCE(NULLIF(p.display_name,''),'Creator') AS creator_name FROM live_sessions s LEFT JOIN member_profiles p ON p.member_id=s.creator_id WHERE s.status='live' AND (s.room_type='live' OR (NOW() AT TIME ZONE 'Africa/Nairobi')::time >= TIME '23:55' OR (NOW() AT TIME ZONE 'Africa/Nairobi')::time < TIME '03:55') ORDER BY s.created_at DESC LIMIT 50");
   res.json({rooms:r.rows,mediaConfigured:!!(process.env.LIVEKIT_URL&&process.env.LIVEKIT_API_KEY&&process.env.LIVEKIT_API_SECRET)});
  }catch(e){console.error("live rooms list failed",e.message);res.status(500).json({error:"Could not load live rooms."})}
 });
-app.post("/api/live/rooms",requireAuth,async(req,res)=>{
+app.post("/api/live/rooms",requireAuth,requireMemberVerified,async(req,res)=>{
  const roomType=String(req.body?.roomType||"live");
  if(!["live","night"].includes(roomType))return res.status(400).json({error:"Choose Live Streaming or Night Session."});
  if(!process.env.LIVEKIT_URL||!process.env.LIVEKIT_API_KEY||!process.env.LIVEKIT_API_SECRET)return res.status(503).json({error:"Live broadcast media is not configured yet. Creator rooms cannot start until the LiveKit provider credentials are securely added."});
@@ -767,7 +786,7 @@ app.post("/api/live/rooms",requireAuth,async(req,res)=>{
  }catch(e){await client.query("ROLLBACK").catch(()=>{});console.error("live room create failed",e.message);res.status(500).json({error:"Could not start the live room."})}
  finally{client.release()}
 });
-app.post("/api/live/rooms/:id/token",requireAuth,async(req,res)=>{
+app.post("/api/live/rooms/:id/token",requireAuth,requireMemberVerified,async(req,res)=>{
  const roomId=String(req.params.id||"");
  if(!/^[0-9a-f-]{36}$/i.test(roomId))return res.status(400).json({error:"Invalid live room."});
  const {LIVEKIT_URL,LIVEKIT_API_KEY,LIVEKIT_API_SECRET}=process.env;
@@ -788,7 +807,7 @@ app.post("/api/live/rooms/:id/token",requireAuth,async(req,res)=>{
   res.json({url:LIVEKIT_URL,token:await token.toJwt(),role:creator?"creator":"viewer",roomId:r.id});
  }catch(e){console.error("live room token failed",e.message);res.status(500).json({error:"Could not authorize this live room."})}
 });
-app.post("/api/live/rooms/:id/end",requireAuth,async(req,res)=>{
+app.post("/api/live/rooms/:id/end",requireAuth,requireMemberVerified,async(req,res)=>{
  try{
   const ended=await pool.query("UPDATE live_sessions SET status='ended',ends_at=NOW() WHERE id=$1 AND creator_id=$2 AND status='live' RETURNING id",[req.params.id,req.member.id]);
   if(!ended.rowCount)return res.status(404).json({error:"Your active live room was not found."});
@@ -840,7 +859,7 @@ app.post("/api/safety/acknowledge",requireAuth,async(req,res)=>{
  try{const now=new Date();await pool.query("INSERT INTO safety_acknowledgements(member_id,reminder_due_at) VALUES($1,$2) ON CONFLICT DO NOTHING",[req.member.id,now]);await audit(req.member.id,"safety.reminder.acknowledged");res.json({acknowledged:true,nextReminderAt:new Date(now.getTime()+24*60*60*1000)})}
  catch(e){res.status(500).json({error:"Could not save safety acknowledgement."})}
 });
-app.post("/api/calls",requireAuth,async(req,res)=>{
+app.post("/api/calls",requireAuth,requireMemberVerified,async(req,res)=>{
  const recipient=String(req.body?.recipientId||"");const mode=String(req.body?.mode||"");
  if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(recipient)||recipient===req.member.id||!["voice","video"].includes(mode))return res.status(400).json({error:"Choose a valid match and either voice or video."});
  const client=await pool.connect();
@@ -856,7 +875,7 @@ app.post("/api/calls",requireAuth,async(req,res)=>{
  finally{client.release()}
 });
 
-app.post("/api/calls/:id/accept",requireAuth,async(req,res)=>{
+app.post("/api/calls/:id/accept",requireAuth,requireMemberVerified,async(req,res)=>{
  const client=await pool.connect();
  try{
   await client.query("BEGIN");
@@ -872,18 +891,18 @@ app.post("/api/calls/:id/accept",requireAuth,async(req,res)=>{
  }catch(e){await client.query("ROLLBACK").catch(()=>{});res.status(500).json({error:"Could not accept call."})}
  finally{client.release()}
 });
-app.post("/api/calls/:id/end",requireAuth,async(req,res)=>{
+app.post("/api/calls/:id/end",requireAuth,requireMemberVerified,async(req,res)=>{
  try{
   const r=await pool.query("UPDATE call_sessions SET status='ended',ended_at=CASE WHEN started_at IS NULL THEN NOW() ELSE LEAST(NOW(),started_at+INTERVAL '45 seconds') END WHERE id=$1 AND (caller_id=$2 OR recipient_id=$2) AND status IN ('requested','accepted') RETURNING id,status,started_at,ended_at",[req.params.id,req.member.id]);
   if(!r.rowCount)return res.status(404).json({error:"Call session not found."});
   await audit(req.member.id,"call.ended",req.params.id,{hardLimitSeconds:45});res.json({call:r.rows[0],maxDurationSeconds:45});
  }catch(e){res.status(500).json({error:"Could not end call."})}
 });
-app.get("/api/gifts",requireAuth,async(_req,res)=>{
+app.get("/api/gifts",requireAuth,requireMemberVerified,async(_req,res)=>{
  try{const r=await pool.query("SELECT gift_key,name,price_kes,creator_share_kes,night_only FROM gift_catalog WHERE enabled=TRUE ORDER BY price_kes DESC");res.json({gifts:r.rows})}
  catch(e){res.status(500).json({error:"Could not load gifts."})}
 });
-app.post("/api/gifts/send",requireAuth,async(req,res)=>{
+app.post("/api/gifts/send",requireAuth,requireMemberVerified,async(req,res)=>{
  const creatorId=String(req.body.creatorId||""),sessionId=String(req.body.liveSessionId||""),giftKey=String(req.body.giftKey||""),requestKey=String(req.body.requestKey||"");
  if(!creatorId||!sessionId||!giftKey||!/^[0-9a-f-]{36}$/i.test(requestKey))return res.status(400).json({error:"Creator, live session, gift and unique request key are required."});
  if(creatorId===req.member.id)return res.status(400).json({error:"You cannot send a gift to yourself."});
@@ -909,7 +928,7 @@ app.post("/api/gifts/send",requireAuth,async(req,res)=>{
  }catch(e){await client.query("ROLLBACK").catch(()=>{});if(e.code==="23505")return res.status(409).json({error:"This gift request has already been processed."});console.error("gift send failed",e.message);res.status(500).json({error:"Could not send gift."})}
  finally{client.release()}
 });
-app.get("/api/creator/earnings",requireAuth,async(req,res)=>{
+app.get("/api/creator/earnings",requireAuth,requireMemberVerified,async(req,res)=>{
  try{const [balance,ledger]=await Promise.all([pool.query("SELECT available_kes FROM creator_balances WHERE member_id=$1",[req.member.id]),pool.query("SELECT e.id,e.amount_kes,e.created_at,g.gift_key,g.name FROM creator_ledger e JOIN gift_events v ON v.id=e.gift_event_id JOIN gift_catalog g ON g.gift_key=v.gift_key WHERE e.member_id=$1 ORDER BY e.created_at DESC LIMIT 50",[req.member.id])]);res.json({availableKes:Number(balance.rows[0]?.available_kes||0),entries:ledger.rows})}
  catch(e){res.status(500).json({error:"Could not load creator earnings."})}
 });
