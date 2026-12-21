@@ -379,7 +379,7 @@ let onboardingPhotosReady=false,onboardingVerified=false;
 async function refreshOnboardingGate(){
  onboardingPhotosReady=myPhotoRows.length>=4;onboardingVerified=false;
  if(!currentMemberId||!onboardingPhotosReady)return false;
- try{const r=await apiRequest("/api/verification");onboardingVerified=!!r.verified;}catch{onboardingVerified=false;}
+ try{const r=await apiRequest("/api/verification");const newestPhoto=myPhotoRows.reduce((latest,row)=>Math.max(latest,Date.parse(row.created_at||0)||0),0);const selfieTime=Date.parse(r.verification?.created_at||0)||0;onboardingVerified=!!r.verified&&selfieTime>=newestPhoto;}catch{onboardingVerified=false;}
  return onboardingVerified;
 }
 function continueOnboarding(){
