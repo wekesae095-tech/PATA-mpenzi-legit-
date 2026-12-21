@@ -736,7 +736,7 @@ const PLAN_RULES={
   international_vip_weekly:{price:4049,hours:168,messages:50,voice:25,video:10},
   international_monthly:{price:7327,hours:720,messages:100,voice:70,video:20}
 };
-app.get("/api/wallet",requireAuth,requireMemberVerified,async(req,res)=>{
+app.get("/api/wallet",requireAuth,async(req,res)=>{
   try {
     await pool.query("INSERT INTO wallet_accounts(member_id) VALUES($1) ON CONFLICT DO NOTHING",[req.member.id]);
     const [account,transactions]=await Promise.all([
@@ -746,14 +746,14 @@ app.get("/api/wallet",requireAuth,requireMemberVerified,async(req,res)=>{
     res.json({balanceKes:account.rows[0].balance_kes,transactions:transactions.rows});
   } catch(e){console.error("wallet read failed",e.message);res.status(500).json({error:"Could not load wallet."})}
 });
-app.get("/api/subscriptions",requireAuth,requireMemberVerified,async(req,res)=>{
+app.get("/api/subscriptions",requireAuth,async(req,res)=>{
   try{
     await pool.query("UPDATE subscriptions SET status='expired' WHERE member_id=$1 AND status='active' AND ends_at<=NOW()",[req.member.id]);
     const r=await pool.query("SELECT id,plan_key,status,starts_at,ends_at,message_limit,messages_used,voice_minutes,video_minutes FROM subscriptions WHERE member_id=$1 ORDER BY created_at DESC LIMIT 20",[req.member.id]);
     res.json({subscriptions:r.rows,plans:PLAN_RULES});
   }catch(e){console.error("subscription read failed",e.message);res.status(500).json({error:"Could not load subscriptions."})}
 });
-app.post("/api/subscriptions/intent",requireAuth,requireMemberVerified,async(req,res)=>{
+app.post("/api/subscriptions/intent",requireAuth,async(req,res)=>{
   const planKey=String(req.body?.planKey||"");const plan=PLAN_RULES[planKey];
   const paymentMethod=String(req.body?.paymentMethod||"");
   const manualPaymentMethods={till:{provider:"mpesa_till",destination:"1951587"},pochi:{provider:"mpesa_pochi",destination:"0743188689"}};
@@ -764,7 +764,7 @@ app.post("/api/subscriptions/intent",requireAuth,requireMemberVerified,async(req
   try{
     await client.query("BEGIN");
     await client.query("SELECT id FROM members WHERE id=$1 FOR UPDATE",[req.member.id]);
-    const recent=await client.query("SELECT id FROM wallet_transactions WHERE member_id=$1 AND kind='subscription' AND created_at>NOW()-INTERVAL '20 minutes' ORDER BY created_at DESC LIMIT 1",[req.member.id]);
+    const recent=await client.query("SELECT id FROM wallet_transactions WHERE member_id=$1 AND kind='subscription' AND status IN ('pending','confirmed') AND created_at>NOW()-INTERVAL '20 minutes' ORDER BY created_at DESC LIMIT 1",[req.member.id]);
     if(recent.rowCount){await client.query("ROLLBACK");return res.status(429).json({error:"Please wait 20 minutes between subscription purchase attempts. If you already paid, contact support with your payment reference."});}
     const metadata={planKey,paymentMethod,provider:payment.provider,destination:payment.destination,referencePrefix:"PATA-"};
     const tx=await client.query("INSERT INTO wallet_transactions(member_id,kind,amount_kes,status,provider,description,metadata) VALUES($1,'subscription',$2,'pending',$3,$4,$5) RETURNING id,amount_kes,status,created_at,provider",[req.member.id,plan.price,payment.provider,"Subscription: "+planKey+" via "+paymentMethod,JSON.stringify(metadata)]);
@@ -775,7 +775,7 @@ app.post("/api/subscriptions/intent",requireAuth,requireMemberVerified,async(req
   }catch(e){await client.query("ROLLBACK").catch(()=>{});console.error("subscription intent failed",e.message);res.status(500).json({error:"Could not start subscription purchase."})}
   finally{client.release()}
 });
-app.post("/api/payments/manual/receipt",requireAuth,requireMemberVerified,async(req,res)=>{
+app.post("/api/payments/manual/receipt",requireAuth,async(req,res)=>{
  const transactionId=Number(req.body?.transactionId),receiptNumber=String(req.body?.receiptNumber||"").trim().toUpperCase(),payerPhone=String(req.body?.payerPhone||"").trim();
  if(!Number.isSafeInteger(transactionId)||transactionId<1)return res.status(400).json({error:"Enter the payment request number shown in the app."});
  if(!/^[A-Z0-9]{8,12}$/.test(receiptNumber))return res.status(400).json({error:"Enter the M-Pesa receipt code from your confirmation message."});
@@ -815,7 +815,7 @@ function mpesaTimestamp(){
  return v.year+v.month+v.day+v.hour+v.minute+v.second;
 }
 
-app.post("/api/payments/mpesa/stk-push",requireAuth,requireMemberVerified,async(req,res)=>{
+app.post("/api/payments/mpesa/stk-push",requireAuth,async(req,res)=>{
  const phone=normalizeMpesaPhone(req.body?.phoneNumber),planKey=String(req.body?.planKey||""),plan=PLAN_RULES[planKey];
  if(!phone)return res.status(400).json({error:"Enter a valid Kenyan Safaricom number, for example 0712345678."});
  if(!plan)return res.status(400).json({error:"Choose a valid subscription plan."});
@@ -825,7 +825,7 @@ app.post("/api/payments/mpesa/stk-push",requireAuth,requireMemberVerified,async(
  try{
   await db.query("BEGIN");
   await db.query("SELECT id FROM members WHERE id=$1 FOR UPDATE",[req.member.id]);
-  const recent=await db.query("SELECT id FROM wallet_transactions WHERE member_id=$1 AND kind='subscription' AND created_at>NOW()-INTERVAL '20 minutes' ORDER BY created_at DESC LIMIT 1",[req.member.id]);
+  const recent=await db.query("SELECT id FROM wallet_transactions WHERE member_id=$1 AND kind='subscription' AND status IN ('pending','confirmed') AND created_at>NOW()-INTERVAL '20 minutes' ORDER BY created_at DESC LIMIT 1",[req.member.id]);
   if(recent.rowCount){await db.query("ROLLBACK");return res.status(429).json({error:"Please wait 20 minutes between subscription purchase attempts."});}
   tx=await db.query("INSERT INTO wallet_transactions(member_id,kind,amount_kes,status,description,metadata,mpesa_phone_number) VALUES($1,'subscription',$2,'pending',$3,$4,$5) RETURNING id,amount_kes,status,created_at",[req.member.id,plan.price,"Subscription: "+planKey,JSON.stringify({planKey,provider:"safaricom_stk"}),phone]);
   await db.query("INSERT INTO subscriptions(member_id,plan_key,status,message_limit,voice_minutes,video_minutes,payment_transaction_id) VALUES($1,$2,'pending',$3,$4,$5,$6)",[req.member.id,planKey,plan.messages,plan.voice,plan.video,tx.rows[0].id]);
