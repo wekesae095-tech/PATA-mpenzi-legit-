@@ -1054,7 +1054,7 @@ app.post("/api/payments/intasend/stk-push",requireAuth,async(req,res)=>{
  if(!secret)return res.status(503).json({error:"IntaSend is not configured. Add INTASEND_SECRET_KEY in the backend service environment."});
  const transactionId=Number(req.body?.transactionId);
  const phone=String(req.body?.phoneNumber||"").replace(/[^0-9]/g,"");
- if(!Number.isSafeInteger(transactionId)||transactionId<1||!/^254(?:7|1)\\d{8}$/.test(phone))return res.status(400).json({error:"Enter a valid Kenyan mobile number starting 254 and a valid payment reference."});
+ if(!Number.isSafeInteger(transactionId)||transactionId<1||!/^254(?:7|1)\d{8}$/.test(phone))return res.status(400).json({error:"Enter a valid Kenyan mobile number starting 254 and a valid payment reference."});
  try{
   const tx=await pool.query("SELECT id,amount_kes,status,kind,metadata FROM wallet_transactions WHERE id=$1 AND member_id=$2 AND kind IN ('subscription','live_pass')",[transactionId,req.member.id]);
   if(!tx.rowCount)return res.status(404).json({error:"Payment request not found."});
@@ -1082,7 +1082,7 @@ app.post("/api/payments/intasend/webhook",async(req,res)=>{
   if(!verifiedResponse.ok||!invoice)return res.status(502).json({error:"Could not verify invoice with IntaSend."});
   if(invoice.state!=="COMPLETE")return res.json({received:true,state:invoice.state,activated:false});
   if(invoice.currency!=="KES"||!invoice.api_ref||!invoice.provider_ref)return res.status(409).json({error:"Completed invoice is missing required payment details."});
-  const match=String(invoice.api_ref).match(/^pata-tx-(\\d+)$/);
+  const match=String(invoice.api_ref).match(/^pata-tx-(\d+)$/);
   if(!match)return res.status(404).json({error:"Invoice does not match a Pata Mpenzi payment."});
   const transactionId=Number(match[1]);
   const tx=await pool.query("SELECT id,amount_kes,metadata FROM wallet_transactions WHERE id=$1 AND status='pending' AND provider='intasend'",[transactionId]);
