@@ -8,6 +8,7 @@ import jwt from "jsonwebtoken";
 import pg from "pg";
 import crypto from "node:crypto";
 import { base32Encode, verifyTotp } from "./security.js";
+import { CALL_MAX_SECONDS, callRoomName, callSecondsRemaining } from "./call-policy.js";
 import { AccessToken, RoomServiceClient } from "livekit-server-sdk";
 
 const app = express();
@@ -954,7 +955,7 @@ app.post("/api/safety/acknowledge",requireAuth,async(req,res)=>{
  try{const now=new Date();await pool.query("INSERT INTO safety_acknowledgements(member_id,reminder_due_at) VALUES($1,$2) ON CONFLICT DO NOTHING",[req.member.id,now]);await audit(req.member.id,"safety.reminder.acknowledged");res.json({acknowledged:true,nextReminderAt:new Date(now.getTime()+24*60*60*1000)})}
  catch(e){res.status(500).json({error:"Could not save safety acknowledgement."})}
 });
-function liveCallRoom(id){return "pata-call-"+String(id).replace(/[^a-zA-Z0-9-]/g,"");}
+function liveCallRoom(id){return callRoomName(id);}
 function liveCallService(){
  const {LIVEKIT_URL,LIVEKIT_API_KEY,LIVEKIT_API_SECRET}=process.env;
  if(!LIVEKIT_URL||!LIVEKIT_API_KEY||!LIVEKIT_API_SECRET)return null;
@@ -998,7 +999,7 @@ app.post("/api/calls",requireAuth,requireMemberVerified,async(req,res)=>{
   if(!available.rowCount)return res.status(402).json({error:"Your active paid subscription has no remaining allowance for this call type. One accepted voice or video call uses one allowance and lasts at most 45 seconds."});
   const r=await client.query("INSERT INTO call_sessions(caller_id,recipient_id,mode) VALUES($1,$2,$3) RETURNING id,mode,status,requested_at",[req.member.id,recipient,mode]);
   await audit(req.member.id,"call.requested",r.rows[0].id,{mode,maxSeconds:45,allowanceConsumed:false});
-  res.status(201).json({call:r.rows[0],maxDurationSeconds:45,message:"Call request created. Allowance is deducted only if accepted. Real-time media still requires a connected calling provider."});
+  res.status(201).json({call:r.rows[0],maxDurationSeconds:CALL_MAX_SECONDS,message:"Call request created. Allowance is deducted only if accepted. Real-time media still requires a connected calling provider."});
  }catch(e){await client.query("ROLLBACK").catch(()=>{});console.error("call request failed",e.message);res.status(500).json({error:"Could not create call request."})}
  finally{client.release()}
 });
@@ -1016,8 +1017,8 @@ app.post("/api/calls/:id/accept",requireAuth,requireMemberVerified,async(req,res
   const r=await client.query("UPDATE call_sessions SET status='accepted',started_at=NOW() WHERE id=$1 RETURNING id,mode,started_at",[c.id]);
   await client.query("COMMIT");
   await audit(req.member.id,"call.accepted",req.params.id,{maxSeconds:45,callerAllowanceConsumed:1});
-  const timer=setTimeout(()=>{expireLiveCall(req.params.id);},45000);timer.unref?.();
-  res.json({call:r.rows[0],maxDurationSeconds:45,roomName:liveCallRoom(req.params.id),message:"Call connected securely. The server will end the media room after 45 seconds."});
+  const timer=setTimeout(()=>{expireLiveCall(req.params.id);},CALL_MAX_SECONDS*1000);timer.unref?.();
+  res.json({call:r.rows[0],maxDurationSeconds:CALL_MAX_SECONDS,roomName:liveCallRoom(req.params.id),message:"Call connected securely. The server will end the media room after 45 seconds."});
  }catch(e){await client.query("ROLLBACK").catch(()=>{});res.status(500).json({error:"Could not accept call."})}
  finally{client.release()}
 });
@@ -1025,7 +1026,7 @@ app.get("/api/calls/:id/token",requireAuth,requireMemberVerified,async(req,res)=
  try{
   const r=await pool.query("SELECT id,caller_id,recipient_id,mode,status,started_at FROM call_sessions WHERE id=$1 AND (caller_id=$2 OR recipient_id=$2) AND status='accepted'",[req.params.id,req.member.id]);
   if(!r.rowCount)return res.status(404).json({error:"This call is not accepted or is no longer available."});
-  const call=r.rows[0],remaining=45-Math.floor((Date.now()-new Date(call.started_at).getTime())/1000);
+  const call=r.rows[0],remaining=callSecondsRemaining(call.started_at);
   if(remaining<=0){await expireLiveCall(call.id);return res.status(410).json({error:"The 45-second call has ended."});}
   const {LIVEKIT_URL,LIVEKIT_API_KEY,LIVEKIT_API_SECRET}=process.env;
   if(!LIVEKIT_URL||!LIVEKIT_API_KEY||!LIVEKIT_API_SECRET)return res.status(503).json({error:"Calling media is not configured."});
