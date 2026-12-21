@@ -1,0 +1,42 @@
+name: Production smoke test
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  production-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Wait for frontend deployment
+        run: |
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent --show-error --max-time 15 https://pata-mpenzi-legit.onrender.com/ -o /tmp/home.html; then
+              break
+            fi
+            sleep 10
+          done
+          test -s /tmp/home.html
+      - name: Check production member and admin pages
+        run: |
+          curl --fail --silent --show-error --retry 12 --retry-delay 10 --retry-all-errors https://pata-mpenzi-legit.onrender.com/ -o /tmp/member.html
+          curl --fail --silent --show-error --retry 12 --retry-delay 10 --retry-all-errors https://pata-mpenzi-legit.onrender.com/admin.html -o /tmp/admin.html
+          grep -qi 'Pata Mpenzi' /tmp/member.html
+          test -s /tmp/admin.html
+      - name: Wait for backend and verify database health
+        run: |
+          for attempt in $(seq 1 30); do
+            code=$(curl --silent --output /tmp/health.json --write-out '%{http_code}' --max-time 15 https://pata-mpenzi-api.onrender.com/healthz || true)
+            if [ "$code" = "200" ] && jq -e '.ok == true and .database == "connected"' /tmp/health.json >/dev/null; then
+              break
+            fi
+            sleep 10
+          done
+          jq -e '.ok == true and .database == "connected" and (.version | type == "string")' /tmp/health.json
+      - name: Verify protected API rejects anonymous access
+        run: |
+          code=$(curl --silent --output /tmp/auth.json --write-out '%{http_code}' --max-time 20 https://pata-mpenzi-api.onrender.com/api/auth/me || true)
+          test "$code" = "401"
+          jq -e '.error | type == "string"' /tmp/auth.json
