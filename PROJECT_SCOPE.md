@@ -62,7 +62,7 @@ Verification:
 
 Still blocked or not production-verified:
 - Supabase project URL/anon key and execution of `supabase/schema.sql` plus `supabase/member-photos.sql`; private photo storage cannot work until the migration and storage policies are applied.
-- Trusted M-Pesa payment confirmation is not connected. Till/Pochi instructions may be shown, but subscriptions and passes must remain locked until an authentic provider confirmation mechanism is implemented and tested. IntaSend is removed; bank/card adapters are excluded.
+- Trusted M-Pesa payment confirmation is not connected. Till/Pochi instructions may be shown, but subscriptions and passes must remain locked until an authentic provider confirmation mechanism is implemented and tested. Third-party checkout, bank and card adapters are excluded.
 - Trusted face-match/liveness provider and private verification storage.
 - Real-time voice/video and live streaming provider, room-token issuance, timed room enforcement and Night Session commerce.
 - Wallet deposits, withdrawals/payout settlement and provider reconciliation beyond the verified subscription webhook.
