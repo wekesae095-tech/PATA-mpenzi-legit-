@@ -959,7 +959,8 @@ function liveCallRoom(id){return callRoomName(id);}
 function liveCallService(){
  const {LIVEKIT_URL,LIVEKIT_API_KEY,LIVEKIT_API_SECRET}=process.env;
  if(!LIVEKIT_URL||!LIVEKIT_API_KEY||!LIVEKIT_API_SECRET)return null;
- return new RoomServiceClient(LIVEKIT_URL,LIVEKIT_API_KEY,LIVEKIT_API_SECRET);
+ const serviceUrl=String(LIVEKIT_URL).replace(/^wss:/i,"https:").replace(/^ws:/i,"http:");
+ return new RoomServiceClient(serviceUrl,LIVEKIT_API_KEY,LIVEKIT_API_SECRET);
 }
 async function closeLiveCall(id){
  const service=liveCallService();if(!service)return;
