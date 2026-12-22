@@ -203,6 +203,12 @@ body.flow-mode .action.ghost{background:#211522;border:1px solid #a45a7d;box-sha
 /* Authenticated member navigation stays at the bottom on every screen size. */
 body.flow-mode .journey-nav{position:fixed;top:auto;bottom:max(10px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);width:min(calc(100% - 20px),760px);margin:0;z-index:80;box-shadow:0 12px 36px #000b}
 body.flow-mode.authenticated .app{padding-bottom:112px}
+/* Make the requested first screen independent of the welcome-page script. */
+body:not(.authenticated) .welcome-gate{display:none!important}
+body:not(.authenticated) main.app>.grid,
+body:not(.authenticated) main.app>.room:not(#auth-panel){display:none!important}
+body:not(.authenticated) #auth-panel{display:block!important;visibility:visible!important}
+body:not(.authenticated) .journey-nav{display:none!important}
 </style><style id="touch-target-polish">
 /* Consistent mobile touch response for every real control and tappable card. */
 button,a,[role="button"],.member-card,.tile,.journey-nav button,summary{touch-action:manipulation;-webkit-tap-highlight-color:rgba(255,143,189,.22)}
@@ -985,5 +991,20 @@ document.querySelector("#back-to-discovery").addEventListener("click",()=>showJo
 // First-time visitors land directly on Register; returning signed-in members are routed to Discovery by session restore.
 if(!document.body.classList.contains("authenticated")) openAccessForm("register");
 if("serviceWorker" in navigator && location.protocol.startsWith("http")) navigator.serviceWorker.register("./sw.js",{updateViaCache:"none"}).catch(()=>{});
+</script>
+<script>
+/* Fail-safe first-screen mount: show account access even if an earlier page script errors. */
+(()=>{try{
+ const app=document.querySelector("main.app");
+ const access=document.querySelector("#auth-panel");
+ const welcome=document.querySelector(".welcome-gate");
+ if(app&&access){const top=app.querySelector(".top");if(top)top.insertAdjacentElement("afterend",access);else app.prepend(access);}
+ if(welcome)welcome.remove();
+ if(!document.body.classList.contains("authenticated")){
+  if(access)access.hidden=false;
+  if(typeof window.openAccessForm==="function")window.openAccessForm("register");
+  else {const form=document.querySelector("#register-form");if(form)form.hidden=false;}
+ }
+}catch(e){console.error("Pata first-screen recovery:",e);}})();
 </script><!-- Render sync: publish the latest tested profile and mobile touch updates. -->
 </body></html>
