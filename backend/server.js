@@ -23,7 +23,7 @@ if (!DATABASE_URL || !JWT_SECRET || JWT_SECRET.length < 32) {
   console.error("DATABASE_URL and a JWT_SECRET of at least 32 characters are required.");
   process.exit(1);
 }
-const pool = new Pool({ connectionString: DATABASE_URL, ssl: process.env.NODE_ENV === "production" ? { rejectUnauthorized: false } : false, max: 10 });
+const pool = new Pool({ connectionString: DATABASE_URL, ssl: process.env.NODE_ENV === "production" ? { rejectUnauthorized: false } : false, max: 10, connectionTimeoutMillis: 5000, idleTimeoutMillis: 30000, query_timeout: 8000, statement_timeout: 7000 });
 app.set("trust proxy", 1);
 app.use(helmet({ crossOriginResourcePolicy: { policy: "cross-origin" } }));
 const allowedOrigins = new Set([APP_ORIGIN, ...(process.env.APP_ORIGINS || "").split(",").map(value => value.trim()).filter(Boolean)]);
@@ -388,7 +388,9 @@ app.get("/healthz", async (_req,res) => {
         aiSupport:!!process.env.OPENAI_API_KEY
       }
     });
-  } catch {
+  } catch (error) {
+    console.error("health check failed", error?.code || "database_error");
+    res.set("Cache-Control","no-store");
     res.status(503).json({ ok:false, database:"unavailable", version:process.env.RENDER_GIT_COMMIT||"unknown" });
   }
 });
