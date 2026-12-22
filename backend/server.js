@@ -68,7 +68,19 @@ app.get("/readyz", async (_req,res) => {
   try {
     await pool.query("SELECT 1");
     res.set("Cache-Control","no-store");
-    return res.json({ ok:true, database:"connected", version:process.env.RENDER_GIT_COMMIT||"unknown" });
+    return res.json({
+      ok:true,
+      database:"connected",
+      version:process.env.RENDER_GIT_COMMIT||"unknown",
+      integrations:{
+        didit:!!(process.env.DIDIT_API_KEY&&process.env.DIDIT_WORKFLOW_ID&&process.env.DIDIT_WEBHOOK_SECRET),
+        livekit:!!(process.env.LIVEKIT_URL&&process.env.LIVEKIT_API_KEY&&process.env.LIVEKIT_API_SECRET),
+        mpesaStkPush:!!(process.env.MPESA_CONSUMER_KEY&&process.env.MPESA_CONSUMER_SECRET&&process.env.MPESA_PASSKEY&&process.env.MPESA_SHORTCODE&&process.env.MPESA_CALLBACK_URL),
+        paymentConfirmation:!!(String(process.env.MPESA_ENVIRONMENT||"sandbox").toLowerCase()==="production"&&process.env.MPESA_CONSUMER_KEY&&process.env.MPESA_CONSUMER_SECRET&&process.env.MPESA_PASSKEY&&process.env.MPESA_SHORTCODE&&process.env.MPESA_CALLBACK_URL),
+        mpesaEnvironment:String(process.env.MPESA_ENVIRONMENT||"sandbox").toLowerCase(),
+        aiSupport:!!process.env.OPENAI_API_KEY
+      }
+    });
   } catch (error) {
     console.error("readiness check failed", error?.code || "database_error");
     res.set("Cache-Control","no-store");
