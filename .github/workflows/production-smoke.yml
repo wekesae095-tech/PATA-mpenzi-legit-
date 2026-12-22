@@ -45,7 +45,7 @@ jobs:
             exit 1
           fi
           echo "Safe integration status (no secrets):"
-          jq '{ok, database, version, integrations: {livekit, didit, aiSupport, mpesaStkPush, mpesaEnvironment}}' /tmp/health.json
+          jq '{ok, database, version, integrations: (.integrations | {livekit, didit, aiSupport, mpesaStkPush, paymentConfirmation, mpesaEnvironment})}' /tmp/health.json
       - name: Verify protected API rejects anonymous access
         run: |
           code=$(curl --silent --output /tmp/auth.json --write-out '%{http_code}' --max-time 20 https://pata-mpenzi-api.onrender.com/api/auth/me || true)
