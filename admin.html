@@ -78,10 +78,10 @@ function showAdminLogin(message){
 async function loadAdmin(){
  const tag=document.querySelector("#admin-connection"),notice=document.querySelector("#admin-notice");
  try{
-  const health=await fetch(ADMIN_API+"/healthz",{credentials:"omit"});
+  const health=await fetch(ADMIN_API+"/readyz",{credentials:"omit",cache:"no-store"});
   const healthData=await health.json();
-  if(!health.ok||healthData.ok!==true)throw new Error("Backend/database health check failed.");
-  tag.textContent="BACKEND + DATABASE ONLINE";
+  if(!health.ok||healthData.ok!==true||healthData.database!=="connected")throw new Error("Backend/database readiness check failed. The database must be connected before admin data is shown.");
+  tag.textContent="BACKEND + DATABASE READY";
   const me=await fetch(ADMIN_API+"/api/auth/me",{credentials:"include"});
   if(!me.ok){tag.textContent="SIGN-IN REQUIRED";showAdminLogin("Your account session is not active on this dashboard. Sign in here with the same permanent account; you do not need to register again.");return;}
   const overview=await fetch(ADMIN_API+"/api/admin/overview",{credentials:"include"});const data=await overview.json();
