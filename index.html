@@ -401,9 +401,16 @@ async function apiRequest(path,body){
  const method=path==="/api/profile"?"PUT":(body?"POST":"GET");
  const controller=new AbortController();const timeout=setTimeout(()=>controller.abort(),12000);
  try{
-  const response=await fetch(API_BASE+path,{method,credentials:"include",headers:body?{"Content-Type":"application/json"}:{},body:body?JSON.stringify(body):undefined,signal:controller.signal,cache:"no-store"});
+  const headers=body?{"Content-Type":"application/json"}:{};
+  // Render's separate onrender.com subdomains may not share browser cookies.
+  // Keep the short-lived session token in this tab and send it explicitly.
+  const sessionToken=sessionStorage.getItem("pata_api_session");
+  if(sessionToken)headers.Authorization="Bearer "+sessionToken;
+  const response=await fetch(API_BASE+path,{method,credentials:"include",headers,body:body?JSON.stringify(body):undefined,signal:controller.signal,cache:"no-store"});
   let data={};try{data=await response.json()}catch{}
   if(!response.ok)throw new Error(data.error||(response.status===502||response.status===503||response.status===504?"Account server is temporarily unavailable. Please retry shortly.":"Account service request failed ("+response.status+")."));
+  if(data.sessionToken)sessionStorage.setItem("pata_api_session",data.sessionToken);
+  if(path==="/api/auth/logout")sessionStorage.removeItem("pata_api_session");
   return data;
  }catch(error){
   if(error.name==="AbortError")throw new Error("The account server took more than 12 seconds to respond. Please try again.");
