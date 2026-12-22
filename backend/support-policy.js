@@ -1,6 +1,6 @@
 export function supportRisk(text) {
   const value = String(text || "").toLowerCase();
-  if (/suicid|self[- ]harm|hurt myself|end my life|kill myself|rape|sexual assault|underage|child abuse|immediate danger|threaten to kill|blackmail/.test(value)) {
+  if (/suicid|self[- ]harm|hurt myself|end my life|kill myself|rape|sexual assault|underage|child abuse|immediate danger|threaten(?:ed|ing)? to kill|blackmail/.test(value)) {
     return { priority: "urgent", category: "safety", reason: "Urgent safety concern" };
   }
   if (/harass|stalk|threat|abuse|unsafe|scam|fraud|stolen|hacked|unauthori[sz]ed|payment|paid|mpesa|m-pesa|refund|missing subscription|verification|identity|face match|liveness/.test(value)) {
