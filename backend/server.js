@@ -13,7 +13,7 @@ import { isValidRecipientId, normalizeMessageBody } from "./message-policy.js";
 import { AccessToken, RoomServiceClient } from "livekit-server-sdk";
 import { normalizeMpesaPhone } from "./mpesa.js";
 import { supportRisk } from "./support-policy.js";
-import { supportAssistantReply } from "./support-assistant.js";
+import { supportAssistantReply, isSupportAIConfigured } from "./support-assistant.js";
 import { isMemberVerificationApproved, canApproveVerification } from "./verification-policy.js";
 import { getIntegrationStatus } from "./integration-status.js";
 
@@ -91,7 +91,7 @@ app.get("/readyz", async (_req,res) => {
         mpesaStkPush:!!(process.env.MPESA_CONSUMER_KEY&&process.env.MPESA_CONSUMER_SECRET&&process.env.MPESA_PASSKEY&&process.env.MPESA_SHORTCODE&&process.env.MPESA_CALLBACK_URL),
         paymentConfirmation:!!(String(process.env.MPESA_ENVIRONMENT||"sandbox").toLowerCase()==="production"&&process.env.MPESA_CONSUMER_KEY&&process.env.MPESA_CONSUMER_SECRET&&process.env.MPESA_PASSKEY&&process.env.MPESA_SHORTCODE&&process.env.MPESA_CALLBACK_URL),
         mpesaEnvironment:String(process.env.MPESA_ENVIRONMENT||"sandbox").toLowerCase(),
-        aiSupport:!!process.env.OPENAI_API_KEY
+        aiSupport:isSupportAIConfigured()
       }
     });
   } catch (error) {
@@ -1528,7 +1528,7 @@ const requireSupportOwner=(req,res,next)=>{
 };
 
 app.get("/api/support/tickets",requireAuth,async(req,res)=>{
- try{const r=await pool.query("SELECT id,subject,category,priority,status,escalation_reason,created_at,updated_at FROM support_tickets WHERE member_id=$1 ORDER BY updated_at DESC LIMIT 30",[req.member.id]);res.json({tickets:r.rows,aiConfigured:!!process.env.OPENAI_API_KEY});}
+ try{const r=await pool.query("SELECT id,subject,category,priority,status,escalation_reason,created_at,updated_at FROM support_tickets WHERE member_id=$1 ORDER BY updated_at DESC LIMIT 30",[req.member.id]);res.json({tickets:r.rows,aiConfigured:isSupportAIConfigured()});}
  catch(e){res.status(500).json({error:"Could not load support cases."});}
 });
 app.post("/api/support/tickets",requireAuth,async(req,res)=>{
@@ -1542,12 +1542,12 @@ app.post("/api/support/tickets",requireAuth,async(req,res)=>{
   await client.query("INSERT INTO support_messages(ticket_id,sender_type,sender_id,body) VALUES($1,'member',$2,$3)",[id,req.member.id,first]);
   await client.query("INSERT INTO audit_events(actor_id,action,target_id,details) VALUES($1,'support.ticket.created',$2,$3)",[req.member.id,id,JSON.stringify({category,priority,escalated:!!risk})]);
   await client.query("COMMIT");
-  let answer,provider="openai",escalated=!!risk;
+  let answer,provider=process.env.GROQ_API_KEY?"groq":process.env.OPENAI_API_KEY?"openai":"fallback",escalated=!!risk;
   if(risk)answer="I’m sorry this happened. I’ve sent your complaint to the Pata Mpenzi owner for personal review. Your case is marked "+priority+" priority. Please keep any evidence; never share your password, OTP or M-Pesa PIN here.";
   else{
    try{
     const ai=await supportAssistantReply({memberMessage:first,history:[]});answer=ai.text;provider=ai.provider;
-    if(provider!=="openai"){
+    if(provider==="fallback"){
      escalated=true;provider="fallback";
      answer="Your complaint has been saved. The live AI service is not connected, so I’ve sent this case to the owner for follow-up. Please do not share your password, OTP or M-Pesa PIN.";
      await pool.query("UPDATE support_tickets SET status='escalated',priority='high',escalation_reason='Live AI assistant is not configured',updated_at=NOW() WHERE id=$1",[id]);
@@ -1560,7 +1560,7 @@ app.post("/api/support/tickets",requireAuth,async(req,res)=>{
   }
   await pool.query("INSERT INTO support_messages(ticket_id,sender_type,body,metadata) VALUES($1,'assistant',$2,$3)",[id,answer,JSON.stringify({provider,escalated})]);
   const saved=await pool.query("SELECT status,priority FROM support_tickets WHERE id=$1",[id]);
-  res.status(201).json({ticket:{id,status:saved.rows[0].status,priority:saved.rows[0].priority,category},reply:answer,escalated:saved.rows[0].status==="escalated",aiConfigured:!!process.env.OPENAI_API_KEY});
+  res.status(201).json({ticket:{id,status:saved.rows[0].status,priority:saved.rows[0].priority,category},reply:answer,escalated:saved.rows[0].status==="escalated",aiConfigured:isSupportAIConfigured()});
  }catch(e){await client.query("ROLLBACK").catch(()=>{});console.error("support ticket create failed",e.message);res.status(500).json({error:"Could not save your complaint."});}
  finally{client.release();}
 });
@@ -1578,18 +1578,18 @@ app.post("/api/support/tickets/:id/messages",requireAuth,async(req,res)=>{
   const risk=supportRisk(message);const history=await client.query("SELECT sender_type,body FROM support_messages WHERE ticket_id=$1 ORDER BY created_at DESC LIMIT 12",[req.params.id]);
   if(risk){await client.query("UPDATE support_tickets SET status='escalated',priority=$1,category=$2,escalation_reason=$3,updated_at=NOW() WHERE id=$4",[risk.priority,risk.category,risk.reason,req.params.id]);}
   await client.query("COMMIT");
-  let answer,provider="openai";
+  let answer,provider=process.env.GROQ_API_KEY?"groq":process.env.OPENAI_API_KEY?"openai":"fallback";
   if(risk)answer="I understand. I’m escalating this case to the owner now so a person can take over. Your complaint and conversation are saved for review. Please do not share passwords, OTPs or payment PINs.";
   else{
    try{
     const ai=await supportAssistantReply({memberMessage:message,history:history.rows.reverse()});answer=ai.text;provider=ai.provider;
-    if(provider!=="openai"){
+    if(provider==="fallback"){
      answer="Your message is saved. The live AI service is unavailable, so I’ve escalated this case to the owner for follow-up. You can continue adding details here; never share your password, OTP or payment PIN.";
      await pool.query("UPDATE support_tickets SET status='escalated',priority='high',escalation_reason='Live AI assistant is unavailable or not configured',updated_at=NOW() WHERE id=$1",[req.params.id]);
     }
    }catch{answer="I’m unable to resolve this right now, so I’ve passed your case to the owner. You can continue adding details here.";provider="unavailable";await pool.query("UPDATE support_tickets SET status='escalated',priority='high',escalation_reason='AI assistant unavailable',updated_at=NOW() WHERE id=$1",[req.params.id]);}
   }
-  await pool.query("INSERT INTO support_messages(ticket_id,sender_type,body,metadata) VALUES($1,'assistant',$2,$3)",[req.params.id,answer,JSON.stringify({provider,escalated:!!risk||provider!=="openai"})]);
+  await pool.query("INSERT INTO support_messages(ticket_id,sender_type,body,metadata) VALUES($1,'assistant',$2,$3)",[req.params.id,answer,JSON.stringify({provider,escalated:!!risk||(provider==="fallback"||provider==="unavailable")})]);
   const updated=await pool.query("SELECT status,priority FROM support_tickets WHERE id=$1",[req.params.id]);
   res.json({reply:answer,status:updated.rows[0].status,priority:updated.rows[0].priority,escalated:updated.rows[0].status==="escalated"});
  }catch(e){await client.query("ROLLBACK").catch(()=>{});console.error("support message failed",e.message);res.status(500).json({error:"Could not send your support message."});}
