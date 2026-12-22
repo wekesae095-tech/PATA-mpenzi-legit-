@@ -223,6 +223,20 @@ button,.journey-nav button,.tile{min-height:44px}
 .welcome-gate{display:none!important}
 body.flow-mode .welcome-gate{display:none!important}
 </style>
+<style id="release-readiness">
+#pata-connectivity{display:flex;flex-wrap:wrap;align-items:center;gap:9px;margin:12px 0;padding:12px;border:1px solid #70405c;border-radius:14px;background:#100b13}
+#pata-connectivity .conn-pill{display:inline-flex;align-items:center;gap:6px;border:1px solid #5a3c50;border-radius:30px;padding:7px 10px;font-size:12px;color:#f5d7e5}
+#pata-connectivity .conn-dot{width:8px;height:8px;border-radius:50%;background:#d6a44b;display:inline-block}
+#pata-connectivity .conn-pill[data-state="good"] .conn-dot{background:#53d18a}
+#pata-connectivity .conn-pill[data-state="bad"] .conn-dot{background:#ff687d}
+#pata-connectivity button{border:1px solid #9d4c73;border-radius:22px;padding:8px 12px;background:#2a1424;color:#fff;font-weight:700}
+#pata-connectivity #pata-connectivity-message{flex-basis:100%;font-size:12px;color:#cdbdca;margin:0}
+.password-control{display:flex;gap:8px;align-items:center;width:100%}
+.password-control input{flex:1;min-width:0}
+.password-control button{flex:0 0 auto;border:1px solid #70405c;border-radius:10px;padding:9px 11px;background:#241522;color:#ffe2ef}
+#auth-panel .access-actions button{min-height:46px}
+@media(max-width:390px){#pata-connectivity .conn-pill{font-size:11px}.password-control button{padding:8px}}
+</style>
 </head>
 <body class="flow-mode"><main class="app">
 <header class="top"><div class="brand">Pata Mpenzi <span>Legit ❤️</span></div><details class="account-menu" id="account-menu"><summary aria-label="Account options" title="Account options">👤</summary><div class="account-menu-panel"><b id="auth-state">Not signed in</b><p class="muted">One account · Member + Admin access when authorized</p><button type="button" class="action ghost" id="open-profile" style="width:100%">My Profile</button><button type="button" class="action ghost" id="open-wallet" style="width:100%">My Wallet</button><a id="admin-dashboard-link" href="./admin.html" hidden style="display:block;margin:10px 0;padding:11px;border:1px solid #e7bd62;border-radius:11px;text-align:center;text-decoration:none;color:#ffe5b0">Open Admin Dashboard</a><button class="action ghost" id="logout-btn" disabled>Log out</button></div></details></header>
@@ -395,8 +409,18 @@ const supabaseReady=!!(SUPABASE_URL&&SUPABASE_ANON_KEY&&window.supabase);
 const supa=supabaseReady?window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}}):null;
 const API_BASE="https://pata-mpenzi-api.onrender.com";
 async function apiRequest(path,body){
- const method=path==="/api/profile"?"PUT":(body?"POST":"GET");const response=await fetch(API_BASE+path,{method,credentials:"include",headers:body?{"Content-Type":"application/json"}:{},body:body?JSON.stringify(body):undefined});
- let data={};try{data=await response.json()}catch{} if(!response.ok)throw new Error(data.error||"Account service unavailable.");return data;
+ const method=path==="/api/profile"?"PUT":(body?"POST":"GET");
+ const controller=new AbortController();const timeout=setTimeout(()=>controller.abort(),12000);
+ try{
+  const response=await fetch(API_BASE+path,{method,credentials:"include",headers:body?{"Content-Type":"application/json"}:{},body:body?JSON.stringify(body):undefined,signal:controller.signal,cache:"no-store"});
+  let data={};try{data=await response.json()}catch{}
+  if(!response.ok)throw new Error(data.error||(response.status===502||response.status===503||response.status===504?"Account server is temporarily unavailable. Please retry shortly.":"Account service request failed ("+response.status+")."));
+  return data;
+ }catch(error){
+  if(error.name==="AbortError")throw new Error("The account server took more than 12 seconds to respond. Please try again.");
+  if(error instanceof TypeError)throw new Error("Cannot reach the account server. Check your internet connection and retry.");
+  throw error;
+ }finally{clearTimeout(timeout);}
 }
 function authMsg(s){document.querySelector("#auth-message").textContent=s}
 function openAccessForm(mode){const reg=document.querySelector("#register-form"),login=document.querySelector("#login-form");reg.hidden=mode!=="register";login.hidden=mode!=="login";document.querySelector("#auth-panel").scrollIntoView({behavior:"smooth",block:"start"});setTimeout(()=>document.querySelector(mode==="register"?"#reg-email":"#login-email").focus(),250)}
@@ -1007,4 +1031,56 @@ if("serviceWorker" in navigator && location.protocol.startsWith("http")) navigat
  }
 }catch(e){console.error("Pata first-screen recovery:",e);}})();
 </script><!-- Render sync: publish the latest tested profile and mobile touch updates. -->
+<script id="release-readiness-runtime">
+(()=> {
+ const panel=document.querySelector("#auth-panel");
+ if(!panel)return;
+ const box=document.createElement("div");
+ box.id="pata-connectivity";
+ box.innerHTML='<span class="conn-pill" id="pata-network-pill" data-state="good"><i class="conn-dot"></i><span id="pata-network-label">Internet: checking</span></span><span class="conn-pill" id="pata-api-pill"><i class="conn-dot"></i><span id="pata-api-label">Account server: checking</span></span><button type="button" id="pata-refresh-app">Refresh app</button><p id="pata-connectivity-message" aria-live="polite">Checking the connection to your account service.</p>';
+ const intro=panel.querySelector("p");if(intro)intro.insertAdjacentElement("afterend",box);else panel.prepend(box);
+ const netPill=box.querySelector("#pata-network-pill"),netLabel=box.querySelector("#pata-network-label");
+ const apiPill=box.querySelector("#pata-api-pill"),apiLabel=box.querySelector("#pata-api-label"),message=box.querySelector("#pata-connectivity-message");
+ function networkState(){const online=navigator.onLine;netPill.dataset.state=online?"good":"bad";netLabel.textContent=online?"Internet: online":"Internet: offline";if(!online)message.textContent="You are offline. Registration and login need an internet connection; your account data is not deleted.";}
+ window.addEventListener("online",()=>{networkState();checkApi();});
+ window.addEventListener("offline",networkState);
+ async function checkApi(){
+  networkState();
+  if(!navigator.onLine){apiPill.dataset.state="bad";apiLabel.textContent="Account server: unreachable";return;}
+  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),10000);
+  apiPill.dataset.state="";apiLabel.textContent="Account server: checking";
+  try{
+   const response=await fetch(API_BASE+"/healthz",{method:"GET",cache:"no-store",credentials:"omit",signal:controller.signal});
+   const data=await response.json().catch(()=>({}));
+   if(!response.ok||!data.ok||data.database!=="connected")throw new Error("Service returned "+response.status);
+   apiPill.dataset.state="good";apiLabel.textContent="Account server: connected";
+   message.textContent="Connection checks passed. Build "+(document.querySelector('meta[name="app-build"]')?.content||"current")+".";
+  }catch(error){
+   apiPill.dataset.state="bad";apiLabel.textContent="Account server: unavailable";
+   message.textContent=error.name==="AbortError"?"The account server is taking too long to respond. Try again shortly.":"The website is open, but the account server did not respond. Login and registration may fail until it recovers.";
+  }finally{clearTimeout(timer);}
+ }
+ checkApi();setInterval(checkApi,90000);
+ const refresh=box.querySelector("#pata-refresh-app");
+ refresh.addEventListener("click",async()=>{
+  refresh.disabled=true;refresh.textContent="Checking update…";message.textContent="Checking for the latest app version.";
+  try{if("serviceWorker" in navigator){const reg=await navigator.serviceWorker.getRegistration();if(reg)await reg.update();}}
+  catch(e){message.textContent="Update check could not finish; reloading the current app shell.";}
+  location.reload();
+ });
+ for(const id of ["reg-pass","reg-confirm","login-pass"]){
+  const input=document.getElementById(id);if(!input||input.dataset.visibilityControl)return;
+  input.dataset.visibilityControl="1";
+  const wrap=document.createElement("span");wrap.className="password-control";
+  input.parentNode.insertBefore(wrap,input);wrap.append(input);
+  const toggle=document.createElement("button");toggle.type="button";toggle.textContent="Show";toggle.setAttribute("aria-label","Show password");toggle.setAttribute("aria-pressed","false");
+  toggle.addEventListener("click",()=>{const show=input.type==="password";input.type=show?"text":"password";toggle.textContent=show?"Hide":"Show";toggle.setAttribute("aria-label",show?"Hide password":"Show password");toggle.setAttribute("aria-pressed",String(show));});
+  wrap.append(toggle);
+ }
+ const bindEnter=(ids,buttonId)=>ids.forEach(id=>{const el=document.getElementById(id);if(el)el.addEventListener("keydown",event=>{if(event.key==="Enter"){event.preventDefault();document.getElementById(buttonId)?.click();}});});
+ bindEnter(["reg-email","reg-pass","reg-confirm"],"register-btn");
+ bindEnter(["login-email","login-pass","login-totp"],"login-btn");
+ networkState();
+})();
+</script>
 </body></html>
