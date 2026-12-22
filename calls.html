@@ -19,7 +19,7 @@ button,select{font:inherit;border-radius:12px;padding:11px 13px;border:1px solid
 <header class="top"><div class="brand">Pata Mpenzi <span>Legit ❤️</span></div><a href="./index.html">Back to app</a></header>
 <h1>Private voice & video calls</h1>
 <p class="muted">Calls are available between verified mutual matches with an active paid call allowance. Every accepted call is limited to 45 seconds.</p>
-<section class="card"><h2>Start a call</h2><div class="row"><select id="match"><option value="">Loading your matches…</option></select><select id="mode" aria-label="Call type"><option value="voice">Voice call</option><option value="video">Video call</option></select><button id="start" class="primary" disabled>Call</button></div><p id="status" class="status" aria-live="polite">Checking your secure session…</p></section>
+<section class="card"><h2>Choose who to call</h2><div class="row"><select id="match"><option value="">Loading your matches…</option></select></div><h2 style="margin-top:16px">Choose call type</h2><div class="row" id="call-modes" role="group" aria-label="Choose voice or video call"><button type="button" class="primary" data-mode="voice" aria-pressed="true">🎙 Voice call</button><button type="button" data-mode="video" aria-pressed="false">📹 Video call</button></div><select id="mode" aria-label="Call type" hidden><option value="voice">Voice call</option><option value="video">Video call</option></select><div class="row" style="margin-top:12px"><button id="start" class="primary" disabled>Start voice call</button></div><p id="status" class="status" aria-live="polite">Checking your secure session…</p></section>
 <section class="card"><div class="row" style="justify-content:space-between"><h2>Incoming & active calls</h2><button id="refresh">Refresh</button></div><div id="calls"><p class="muted">Loading calls…</p></div></section>
 <section class="card"><h2 id="stage-title">Call stage</h2><div id="timer">00:45</div><div id="stage"></div><div class="row" style="justify-content:center;margin-top:12px"><button id="end" disabled>End call</button></div><p id="media-status" class="status">No active call.</p></section>
 </main>
@@ -28,7 +28,10 @@ import {Room,RoomEvent,createLocalTracks} from "https://esm.sh/livekit-client@2.
 const API="https://pata-mpenzi-api.onrender.com", $=id=>document.getElementById(id);
 let matches=[],liveKitReady=false,activeRoom=null,activeCallId=null,activeRole=null,localTracks=[],activeMode="voice",pollHandle=null,timerHandle=null;
 async function api(path,method="GET",body){
- const r=await fetch(API+path,{method,credentials:"include",headers:body?{"Content-Type":"application/json"}:{},body:body?JSON.stringify(body):undefined});
+ const headers=body?{"Content-Type":"application/json"}:{};
+ const sessionToken=sessionStorage.getItem("pata_api_session");
+ if(sessionToken)headers.Authorization="Bearer "+sessionToken;
+ const r=await fetch(API+path,{method,credentials:"include",headers,body:body?JSON.stringify(body):undefined,cache:"no-store"});
  const data=await r.json().catch(()=>({}));
  if(!r.ok)throw new Error(data.error||"Request failed ("+r.status+").");
  return data;
@@ -89,7 +92,10 @@ async function refreshCalls(){
   }
  }catch(e){$("calls").textContent=e.message}
 }
-$("start").onclick=async()=>{const id=$("match").value;if(!id)return;const b=$("start");b.disabled=true;show("Calling your match…");try{const r=await api("/api/calls","POST",{recipientId:id,mode:$("mode").value});show(r.message||"Call request sent.");await refreshCalls()}catch(e){show(e.message)}finally{b.disabled=false}};
+function selectCallMode(mode){$("mode").value=mode;document.querySelectorAll("#call-modes [data-mode]").forEach(button=>{const selected=button.dataset.mode===mode;button.classList.toggle("primary",selected);button.setAttribute("aria-pressed",String(selected))});$("start").textContent="Start "+mode+" call";}
+document.querySelectorAll("#call-modes [data-mode]").forEach(button=>button.addEventListener("click",()=>selectCallMode(button.dataset.mode)));
+selectCallMode("voice");
+$("start").onclick=async()=>{const id=$("match").value;if(!id)return;const b=$("start");b.disabled=true;show("Sending "+$("mode").value+" call request…");try{const r=await api("/api/calls","POST",{recipientId:id,mode:$("mode").value});show(r.message||"Call request sent.");await refreshCalls()}catch(e){show(e.message)}finally{b.disabled=!liveKitReady||!matches.length}};
 $("end").onclick=endCall;$("refresh").onclick=async()=>{await refreshCalls();show("Calls refreshed.")};
 async function init(){
  try{const me=await api("/api/auth/me");window.memberId=me.member.id;const readiness=await api("/readyz");liveKitReady=!!readiness.ok&&readiness.database==="connected"&&!!readiness.integrations?.livekit;await loadMatches();await refreshCalls();if(liveKitReady)show("Signed in. Calls are ready for your verified matches.");else show("Your account is signed in, but secure calling is not enabled on the server yet. No call requests or paid allowances will be created.")}catch(e){show(e.message+" Sign in through the main app, then return here.")}
