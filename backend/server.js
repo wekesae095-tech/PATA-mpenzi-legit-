@@ -1576,10 +1576,15 @@ app.post("/api/support/tickets/:id/messages",requireAuth,async(req,res)=>{
   let answer,provider="openai";
   if(risk)answer="I understand. I’m escalating this case to the owner now so a person can take over. Your complaint and conversation are saved for review. Please do not share passwords, OTPs or payment PINs.";
   else{
-   try{const ai=await supportAssistantReply(req.params.id,message,history.rows.reverse());answer=ai.text;provider=ai.provider;}
-   catch{answer="I’m unable to resolve this right now, so I’ve passed your case to the owner. You can continue adding details here.";provider="unavailable";await pool.query("UPDATE support_tickets SET status='escalated',priority='high',escalation_reason='AI assistant unavailable',updated_at=NOW() WHERE id=$1",[req.params.id]);}
+   try{
+    const ai=await supportAssistantReply(req.params.id,message,history.rows.reverse());answer=ai.text;provider=ai.provider;
+    if(provider!=="openai"){
+     answer="Your message is saved. The live AI service is unavailable, so I’ve escalated this case to the owner for follow-up. You can continue adding details here; never share your password, OTP or payment PIN.";
+     await pool.query("UPDATE support_tickets SET status='escalated',priority='high',escalation_reason='Live AI assistant is unavailable or not configured',updated_at=NOW() WHERE id=$1",[req.params.id]);
+    }
+   }catch{answer="I’m unable to resolve this right now, so I’ve passed your case to the owner. You can continue adding details here.";provider="unavailable";await pool.query("UPDATE support_tickets SET status='escalated',priority='high',escalation_reason='AI assistant unavailable',updated_at=NOW() WHERE id=$1",[req.params.id]);}
   }
-  await pool.query("INSERT INTO support_messages(ticket_id,sender_type,body,metadata) VALUES($1,'assistant',$2,$3)",[req.params.id,answer,JSON.stringify({provider,escalated:!!risk||provider==="unavailable"})]);
+  await pool.query("INSERT INTO support_messages(ticket_id,sender_type,body,metadata) VALUES($1,'assistant',$2,$3)",[req.params.id,answer,JSON.stringify({provider,escalated:!!risk||provider!=="openai"})]);
   const updated=await pool.query("SELECT status,priority FROM support_tickets WHERE id=$1",[req.params.id]);
   res.json({reply:answer,status:updated.rows[0].status,priority:updated.rows[0].priority,escalated:updated.rows[0].status==="escalated"});
  }catch(e){await client.query("ROLLBACK").catch(()=>{});console.error("support message failed",e.message);res.status(500).json({error:"Could not send your support message."});}
