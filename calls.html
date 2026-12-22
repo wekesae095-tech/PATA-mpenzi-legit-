@@ -18,10 +18,10 @@ button,select{font:inherit;border-radius:12px;padding:11px 13px;border:1px solid
 <body><main>
 <header class="top"><div class="brand">Pata Mpenzi <span>Legit ❤️</span></div><a href="./index.html">Back to app</a></header>
 <h1>Private voice & video calls</h1>
-<p class="muted">Calls are available between verified mutual matches with an active paid call allowance. Every accepted call is limited to 105 seconds.</p>
+<p class="muted">Calls are available between verified mutual matches with an active paid call allowance. Every accepted call is limited to 45 seconds.</p>
 <section class="card"><h2>Start a call</h2><div class="row"><select id="match"><option value="">Loading your matches…</option></select><select id="mode" aria-label="Call type"><option value="voice">Voice call</option><option value="video">Video call</option></select><button id="start" class="primary" disabled>Call</button></div><p id="status" class="status" aria-live="polite">Checking your secure session…</p></section>
 <section class="card"><div class="row" style="justify-content:space-between"><h2>Incoming & active calls</h2><button id="refresh">Refresh</button></div><div id="calls"><p class="muted">Loading calls…</p></div></section>
-<section class="card"><h2 id="stage-title">Call stage</h2><div id="timer">01:45</div><div id="stage"></div><div class="row" style="justify-content:center;margin-top:12px"><button id="end" disabled>End call</button></div><p id="media-status" class="status">No active call.</p></section>
+<section class="card"><h2 id="stage-title">Call stage</h2><div id="timer">00:45</div><div id="stage"></div><div class="row" style="justify-content:center;margin-top:12px"><button id="end" disabled>End call</button></div><p id="media-status" class="status">No active call.</p></section>
 </main>
 <script type="module">
 import {Room,RoomEvent,createLocalTracks} from "https://esm.sh/livekit-client@2.13.3";
@@ -65,9 +65,9 @@ async function connectCall(call){
   localTracks=await createLocalTracks({audio:true,video:call.mode==="video"?{facingMode:"user"}:false});
   for(const t of localTracks){await room.localParticipant.publishTrack(t);if(t.kind==="video")attach(t,true)}
   $("stage").style.display="grid";$("end").disabled=false;$("stage-title").textContent=call.mode==="video"?"Video call":"Voice call";
-  $("media-status").textContent="Connected securely. Keep this screen open; the server ends the call at 105 seconds.";
+  $("media-status").textContent="Connected securely. Keep this screen open; the server ends the call at 45 seconds.";
   let left=grant.secondsRemaining;const formatTime=s=>String(Math.floor(s/60)).padStart(2,"0")+":"+String(s%60).padStart(2,"0");$("timer").textContent=formatTime(left);
-  stopTimer();timerHandle=setInterval(()=>{left--;if(left<=0){stopTimer();$("timer").textContent="00:00";disconnect().then(()=>{$("media-status").textContent="The 105-second call has ended.";refreshCalls()});return}$("timer").textContent=formatTime(left)},1000);
+  stopTimer();timerHandle=setInterval(()=>{left--;if(left<=0){stopTimer();$("timer").textContent="00:00";disconnect().then(()=>{$("media-status").textContent="The 45-second call has ended.";refreshCalls()});return}$("timer").textContent=formatTime(left)},1000);
  }catch(e){await disconnect();$("media-status").textContent=e.message}
 }
 async function refreshCalls(){
