@@ -799,7 +799,9 @@ memberHome.innerHTML='<div class="roadmap-head"><h2>Welcome to Pata Mpenzi ❤�
 discoveryPanel.insertAdjacentElement("beforebegin",memberHome);
 memberHome.querySelectorAll("[data-home-page]").forEach(b=>b.addEventListener("click",()=>showJourneyPage(b.dataset.homePage)));
 (async()=>{try{const me=await apiRequest("/api/auth/me");const m=me.member||{};const id=String(m.id||"");const idNode=memberHome.querySelector("#member-public-id");if(idNode)idNode.textContent=id?"Your Pata Mpenzi ID: PML-"+id.replace(/-/g,"").slice(0,8).toUpperCase():"Profile ID unavailable";const vr=await apiRequest("/api/verification");const isVerified=vr.verified===true;const badge=memberHome.querySelector("#member-verification-badge");if(badge)badge.textContent=isVerified?"VERIFIED":"NOT VERIFIED";const plan=memberHome.querySelector("#member-plan-status");if(plan){if(isVerified){try{const sub=await apiRequest("/api/subscriptions");const active=(sub.subscriptions||[]).find(x=>x.status==="active"&&(!x.ends_at||new Date(x.ends_at)>new Date()));plan.textContent=active?"Membership: "+String(active.plan_key).replaceAll("_"," ").toUpperCase()+" · Active until "+new Date(active.ends_at).toLocaleString():"Membership: No active subscription";}catch(e){plan.textContent="Membership status: "+e.message;}}else plan.textContent="Subscriptions are available now. Complete camera verification to unlock dating and member services.";}}catch(e){const n=memberHome.querySelector("#member-public-id");if(n)n.textContent="Sign in to view your Profile ID and membership status.";}})();
+let verificationPollTimer=null;
 async function renderHubPage(page){
+ if(verificationPollTimer){clearInterval(verificationPollTimer);verificationPollTimer=null;}
  const titles={plans:"Membership plans",chats:"Chats",night:"Night Session · 23:55–03:55",wallet:"Wallet & subscriptions",gifts:"Virtual gifts",verification:"Camera verification",profile:"My profile"};
  memberHub.querySelector("#hub-title").textContent=titles[page]||"Member services";
  const content=memberHub.querySelector("#hub-content"),status=memberHub.querySelector("#hub-status");
@@ -919,6 +921,20 @@ async function renderHubPage(page){
    if(pending||approved){
     ["#verify-start","#verify-capture","#verify-retake","#verify-submit","#biometric-consent"].forEach(selector=>{const el=content.querySelector(selector);if(el)el.hidden=true;});
     cameraStatus.textContent=approved?"Your verification is approved.": "Your automatic provider decision is pending. Your account remains locked.";
+   }
+   if(pending){
+    verificationPollTimer=setInterval(async()=>{
+     try{
+      const latest=await apiRequest("/api/verification");
+      if(latest.verified===true){
+       if(verificationPollTimer){clearInterval(verificationPollTimer);verificationPollTimer=null;}
+       onboardingVerified=true;
+       const verificationStatus=document.querySelector("#verify-status");
+       if(verificationStatus)verificationStatus.textContent="Approved and verified ✓";
+       showJourneyPage("discovery");
+      }
+     }catch{}
+    },7000);
    }
   }catch(e){content.querySelector("#verify-status").textContent=e.message;}
   let checks=null;
