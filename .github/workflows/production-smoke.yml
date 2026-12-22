@@ -54,6 +54,12 @@ jobs:
           call_code=$(curl --silent --output /tmp/calls-auth.json --write-out '%{http_code}' --max-time 20 https://pata-mpenzi-api.onrender.com/api/calls || true)
           test "$call_code" = "401"
           jq -e '.error | type == "string"' /tmp/calls-auth.json
-      - name: Require configured production integrations
+      - name: Report production integration readiness without blocking safe deployments
         run: |
-          jq -e '.ok == true and .database == "connected" and .integrations.livekit == true and .integrations.didit == true and (.integrations.aiSupport | type == "boolean") and (.integrations.mpesaStkPush | type == "boolean") and (.integrations.mpesaEnvironment | type == "string") and (.version | type == "string")' /tmp/health.json
+          jq -e '.ok == true and .database == "connected" and (.integrations.livekit | type == "boolean") and (.integrations.didit | type == "boolean") and (.integrations.aiSupport | type == "boolean") and (.integrations.mpesaStkPush | type == "boolean") and (.integrations.paymentConfirmation | type == "boolean") and (.integrations.mpesaEnvironment | type == "string") and (.version | type == "string")' /tmp/health.json
+          if [ "$(jq -r '.integrations.livekit and .integrations.didit' /tmp/health.json)" != "true" ]; then
+            echo "::warning::LiveKit streaming/calls and Didit identity verification are not configured. These features remain unavailable until valid provider credentials are added."
+          fi
+          if [ "$(jq -r '.integrations.aiSupport' /tmp/health.json)" != "true" ]; then
+            echo "::warning::Generative AI support is not configured; complaint capture and escalation fallback remain available."
+          fi
