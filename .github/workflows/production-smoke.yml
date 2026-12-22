@@ -44,7 +44,8 @@ jobs:
             head -c 1200 /tmp/health.json 2>/dev/null || true
             exit 1
           fi
-          jq -e '.ok == true and .database == "connected" and .integrations.livekit == true and .integrations.didit == true and (.integrations.aiSupport | type == "boolean") and (.integrations.mpesaStkPush | type == "boolean") and (.integrations.mpesaEnvironment | type == "string") and (.version | type == "string")' /tmp/health.json
+          echo "Safe integration status (no secrets):"
+          jq '{ok, database, version, integrations: {livekit, didit, aiSupport, mpesaStkPush, mpesaEnvironment}}' /tmp/health.json
       - name: Verify protected API rejects anonymous access
         run: |
           code=$(curl --silent --output /tmp/auth.json --write-out '%{http_code}' --max-time 20 https://pata-mpenzi-api.onrender.com/api/auth/me || true)
@@ -53,3 +54,6 @@ jobs:
           call_code=$(curl --silent --output /tmp/calls-auth.json --write-out '%{http_code}' --max-time 20 https://pata-mpenzi-api.onrender.com/api/calls || true)
           test "$call_code" = "401"
           jq -e '.error | type == "string"' /tmp/calls-auth.json
+      - name: Require configured production integrations
+        run: |
+          jq -e '.ok == true and .database == "connected" and .integrations.livekit == true and .integrations.didit == true and (.integrations.aiSupport | type == "boolean") and (.integrations.mpesaStkPush | type == "boolean") and (.integrations.mpesaEnvironment | type == "string") and (.version | type == "string")' /tmp/health.json
