@@ -947,6 +947,7 @@ function showJourneyPage(page){
  journey.querySelectorAll("button[data-page]").forEach(button=>{
   const allowed=onboardingVerified||button.dataset.page==="profile";
   button.hidden=!allowed;
+  button.style.display=allowed?"":"none";
   button.disabled=!allowed;
   button.setAttribute("aria-hidden",String(!allowed));
  });
