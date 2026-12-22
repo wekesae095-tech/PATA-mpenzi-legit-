@@ -8,7 +8,7 @@ permissions:
 jobs:
   production-smoke:
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 15
     steps:
       - name: Wait for frontend deployment
         run: |
@@ -29,13 +29,21 @@ jobs:
           test -s /tmp/admin.html
       - name: Wait for backend and verify database health
         run: |
-          for attempt in $(seq 1 30); do
+          healthy=false
+          code=000
+          for attempt in $(seq 1 40); do
             code=$(curl --silent --output /tmp/health.json --write-out '%{http_code}' --max-time 15 https://pata-mpenzi-api.onrender.com/healthz || true)
-            if [ "$code" = "200" ] && jq -e '.ok == true and .database == "connected"' /tmp/health.json >/dev/null; then
+            if [ "$code" = "200" ] && jq -e '.ok == true and .database == "connected"' /tmp/health.json >/dev/null 2>&1; then
+              healthy=true
               break
             fi
             sleep 10
           done
+          if [ "$healthy" != "true" ]; then
+            echo "Backend health check did not return healthy JSON (HTTP $code). Last response:"
+            head -c 1200 /tmp/health.json 2>/dev/null || true
+            exit 1
+          fi
           jq -e '.ok == true and .database == "connected" and (.integrations.livekit | type == "boolean") and (.integrations.mpesaStkPush | type == "boolean") and (.integrations.mpesaEnvironment | type == "string") and (.version | type == "string")' /tmp/health.json
       - name: Verify protected API rejects anonymous access
         run: |
