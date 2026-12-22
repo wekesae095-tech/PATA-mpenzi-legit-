@@ -1546,14 +1546,25 @@ app.post("/api/support/tickets",requireAuth,async(req,res)=>{
   await client.query("INSERT INTO support_messages(ticket_id,sender_type,sender_id,body) VALUES($1,'member',$2,$3)",[id,req.member.id,first]);
   await client.query("INSERT INTO audit_events(actor_id,action,target_id,details) VALUES($1,'support.ticket.created',$2,$3)",[req.member.id,id,JSON.stringify({category,priority,escalated:!!risk})]);
   await client.query("COMMIT");
-  let answer;
+  let answer,provider="openai",escalated=!!risk;
   if(risk)answer="I’m sorry this happened. I’ve sent your complaint to the Pata Mpenzi owner for personal review. Your case is marked "+priority+" priority. Please keep any evidence; never share your password, OTP or M-Pesa PIN here.";
   else{
-   try{const ai=await supportAssistantReply(id,first,[]);answer=ai.text;if(ai.provider==="fallback")answer+=" A support case has been saved so the owner can review it if needed.";}
-   catch{answer="I’ve saved your complaint, but the assistant service is temporarily unavailable. I’m forwarding this case to the owner for follow-up.";await pool.query("UPDATE support_tickets SET status='escalated',priority='high',escalation_reason='AI assistant unavailable',updated_at=NOW() WHERE id=$1",[id]);}
+   try{
+    const ai=await supportAssistantReply(id,first,[]);answer=ai.text;provider=ai.provider;
+    if(provider!=="openai"){
+     escalated=true;provider="fallback";
+     answer+=" The live AI service is not connected, so I’ve sent this case to the owner for follow-up.";
+     await pool.query("UPDATE support_tickets SET status='escalated',priority='high',escalation_reason='Live AI assistant is not configured',updated_at=NOW() WHERE id=$1",[id]);
+    }
+   }catch{
+    answer="I’ve saved your complaint, but the assistant service is temporarily unavailable. I’m forwarding this case to the owner for follow-up.";
+    provider="unavailable";escalated=true;
+    await pool.query("UPDATE support_tickets SET status='escalated',priority='high',escalation_reason='AI assistant unavailable',updated_at=NOW() WHERE id=$1",[id]);
+   }
   }
-  await pool.query("INSERT INTO support_messages(ticket_id,sender_type,body,metadata) VALUES($1,'assistant',$2,$3)",[id,answer,JSON.stringify({provider:process.env.OPENAI_API_KEY?"openai":"fallback",escalated:!!risk})]);
-  res.status(201).json({ticket:{id,status:risk?"escalated":"open",priority,category},reply:answer,escalated:!!risk,aiConfigured:!!process.env.OPENAI_API_KEY});
+  await pool.query("INSERT INTO support_messages(ticket_id,sender_type,body,metadata) VALUES($1,'assistant',$2,$3)",[id,answer,JSON.stringify({provider,escalated})]);
+  const saved=await pool.query("SELECT status,priority FROM support_tickets WHERE id=$1",[id]);
+  res.status(201).json({ticket:{id,status:saved.rows[0].status,priority:saved.rows[0].priority,category},reply:answer,escalated:saved.rows[0].status==="escalated",aiConfigured:!!process.env.OPENAI_API_KEY});
  }catch(e){await client.query("ROLLBACK").catch(()=>{});console.error("support ticket create failed",e.message);res.status(500).json({error:"Could not save your complaint."});}
  finally{client.release();}
 });
