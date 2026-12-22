@@ -371,7 +371,15 @@ async function requireMemberVerified(req,res,next){
   return next();
  }catch(e){console.error("member verification gate failed",e.message);return res.status(503).json({error:"Verification status is temporarily unavailable. Please try again."})}
 }
-app.get("/healthz", async (_req,res) => {
+// Liveness must not depend on PostgreSQL: Render uses this route to decide
+// whether the Node process itself is alive and should receive traffic.
+app.get("/healthz", (_req,res) => {
+  res.set("Cache-Control","no-store");
+  res.json({ ok:true, status:"alive", version:process.env.RENDER_GIT_COMMIT||"unknown" });
+});
+
+// Readiness is the separate database/integration-aware production check.
+app.get("/readyz", async (_req,res) => {
   try {
     await pool.query("SELECT 1");
     res.set("Cache-Control","no-store");
@@ -389,7 +397,7 @@ app.get("/healthz", async (_req,res) => {
       }
     });
   } catch (error) {
-    console.error("health check failed", error?.code || "database_error");
+    console.error("readiness check failed", error?.code || "database_error");
     res.set("Cache-Control","no-store");
     res.status(503).json({ ok:false, database:"unavailable", version:process.env.RENDER_GIT_COMMIT||"unknown" });
   }
