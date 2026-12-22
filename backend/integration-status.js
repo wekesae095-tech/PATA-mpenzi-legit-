@@ -7,6 +7,7 @@ export function getIntegrationStatus(env = process.env) {
     env.MPESA_SHORTCODE &&
     env.MPESA_CALLBACK_URL
   );
+  const aiProvider = env.GROQ_API_KEY ? "Groq" : env.OPENAI_API_KEY ? "OpenAI" : "Not configured";
 
   return {
     identityVerification: {
@@ -18,8 +19,8 @@ export function getIntegrationStatus(env = process.env) {
       provider: "LiveKit"
     },
     aiSupport: {
-      configured: Boolean(env.OPENAI_API_KEY),
-      provider: "OpenAI"
+      configured: Boolean(env.GROQ_API_KEY || env.OPENAI_API_KEY),
+      provider: aiProvider
     },
     payments: {
       configured: paymentMode === "production" && hasMpesaCredentials,
