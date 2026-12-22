@@ -44,6 +44,12 @@ jobs:
             head -c 1200 /tmp/health.json 2>/dev/null || true
             exit 1
           fi
+          actual_version=$(jq -r '.version // ""' /tmp/health.json)
+          if [ "$actual_version" != "$GITHUB_SHA" ]; then
+            echo "Backend deployment mismatch: expected $GITHUB_SHA, got $actual_version"
+            exit 1
+          fi
+          echo "Backend is serving the exact workflow commit: $actual_version"
           echo "Safe integration status (no secrets):"
           jq '{ok, database, version, integrations: (.integrations | {livekit, didit, aiSupport, mpesaStkPush, paymentConfirmation, mpesaEnvironment})}' /tmp/health.json
       - name: Verify protected API rejects anonymous access
