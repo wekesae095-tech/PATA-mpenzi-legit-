@@ -31,30 +31,27 @@ jobs:
           grep -qi 'Pata Mpenzi' /tmp/member.html
           grep -qi 'Private voice & video calls' /tmp/calls.html
           test -s /tmp/admin.html
-      - name: Wait for backend and verify database health
+      - name: Wait for backend deployment and verify database health
         run: |
+          expected_backend_sha=$(git log -1 --format=%H -- backend)
           healthy=false
           code=000
+          actual_version=""
           for attempt in $(seq 1 40); do
             code=$(curl --silent --output /tmp/health.json --write-out '%{http_code}' --max-time 15 https://pata-mpenzi-api.onrender.com/readyz || true)
-            if [ "$code" = "200" ] && jq -e '.ok == true and .database == "connected"' /tmp/health.json >/dev/null 2>&1; then
+            actual_version=$(jq -r '.version // ""' /tmp/health.json 2>/dev/null || true)
+            if [ "$code" = "200" ] && jq -e --arg sha "$expected_backend_sha" '.ok == true and .database == "connected" and .version == $sha' /tmp/health.json >/dev/null 2>&1; then
               healthy=true
               break
             fi
             sleep 10
           done
           if [ "$healthy" != "true" ]; then
-            echo "Backend health check did not return healthy JSON (HTTP $code). Last response:"
+            echo "Backend did not become healthy on the expected source commit (HTTP $code; expected $expected_backend_sha; observed $actual_version). Last response:"
             head -c 1200 /tmp/health.json 2>/dev/null || true
             exit 1
           fi
-          expected_backend_sha=$(git log -1 --format=%H -- backend)
-          actual_version=$(jq -r '.version // ""' /tmp/health.json)
-          if [ "$actual_version" != "$expected_backend_sha" ]; then
-            echo "Backend deployment mismatch: expected $expected_backend_sha, got $actual_version"
-            exit 1
-          fi
-          echo "Backend is serving the latest backend source commit: $actual_version"
+          echo "Backend is healthy and serving the latest backend source commit: $actual_version"
           echo "Safe integration status (no secrets):"
           jq '{ok, database, version, integrations: (.integrations | {livekit, didit, aiSupport, mpesaStkPush, paymentConfirmation, mpesaEnvironment})}' /tmp/health.json
       - name: Verify protected API rejects anonymous access
