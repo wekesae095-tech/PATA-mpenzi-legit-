@@ -1553,7 +1553,7 @@ app.post("/api/support/tickets",requireAuth,async(req,res)=>{
     const ai=await supportAssistantReply(id,first,[]);answer=ai.text;provider=ai.provider;
     if(provider!=="openai"){
      escalated=true;provider="fallback";
-     answer+=" The live AI service is not connected, so I’ve sent this case to the owner for follow-up.";
+     answer="Your complaint has been saved. The live AI service is not connected, so I’ve sent this case to the owner for follow-up. Please do not share your password, OTP or M-Pesa PIN.";
      await pool.query("UPDATE support_tickets SET status='escalated',priority='high',escalation_reason='Live AI assistant is not configured',updated_at=NOW() WHERE id=$1",[id]);
     }
    }catch{
