@@ -32,7 +32,7 @@ jobs:
           healthy=false
           code=000
           for attempt in $(seq 1 40); do
-            code=$(curl --silent --output /tmp/health.json --write-out '%{http_code}' --max-time 15 https://pata-mpenzi-api.onrender.com/healthz || true)
+            code=$(curl --silent --output /tmp/health.json --write-out '%{http_code}' --max-time 15 https://pata-mpenzi-api.onrender.com/readyz || true)
             if [ "$code" = "200" ] && jq -e '.ok == true and .database == "connected"' /tmp/health.json >/dev/null 2>&1; then
               healthy=true
               break
