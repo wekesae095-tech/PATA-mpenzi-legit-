@@ -12,6 +12,7 @@ import { CALL_MAX_SECONDS, callRoomName, callSecondsRemaining } from "./call-pol
 import { isValidRecipientId, normalizeMessageBody } from "./message-policy.js";
 import { AccessToken, RoomServiceClient } from "livekit-server-sdk";
 import { normalizeMpesaPhone } from "./mpesa.js";
+import { supportRisk } from "./support-policy.js";
 
 const app = express();
 const { Pool } = pg;
@@ -1506,16 +1507,6 @@ const requireSupportOwner=(req,res,next)=>{
  const ownerEmail=(process.env.OWNER_EMAIL||"").trim().toLowerCase();
  if(!ownerEmail||req.member.email.toLowerCase()!==ownerEmail)return res.status(403).json({error:"Owner access required."});
  next();
-};
-const supportRisk=(text)=>{
- const t=String(text||"").toLowerCase();
- if(/suicid|self[- ]harm|kill myself|rape|sexual assault|underage|child abuse|immediate danger|threaten to kill|blackmail/.test(t))return {priority:"urgent",category:"safety",reason:"Urgent safety concern"};
- if(/harass|stalk|threat|abuse|unsafe|scam|fraud|stolen|hacked|unauthori[sz]ed|payment|paid|mpesa|m-pesa|refund|missing subscription|verification|identity|face match|liveness/.test(t)){
-  const category=/payment|paid|mpesa|m-pesa|refund|subscription/.test(t)?"payment":(/verif|identity|face match|liveness/.test(t)?"verification":(/hack|unauthori[sz]ed/.test(t)?"security":"safety"));
-  return {priority:"high",category,reason:"Requires human review"};
- }
- if(/human|owner|admin|speak to (a )?person|talk to (a )?person|you are not helping|not resolved/.test(t))return {priority:"high",category:"general",reason:"Member requested human support"};
- return null;
 };
 async function supportAssistantReply(ticketId,memberMessage,history){
  const key=process.env.OPENAI_API_KEY;
