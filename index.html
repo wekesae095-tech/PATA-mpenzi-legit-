@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#09070b"><meta name="description" content="Pata Mpenzi Legit — Love, Chat, Connect, Belong"><meta name="app-build" content="pata-main-release-2026-12-22-readiness-endpoint-fix">
+<meta name="theme-color" content="#09070b"><meta name="description" content="Pata Mpenzi Legit — Love, Chat, Connect, Belong"><meta name="app-build" content="pata-main-release-2026-12-22-verification-navigation-gate">
 <title>Pata Mpenzi Legit ❤️</title>
 <link rel="manifest" href="./manifest.webmanifest"><link rel="icon" href="./icons/pata-icon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="./icons/pata-icon.svg">
 <style>
@@ -940,7 +940,16 @@ liveStage.className="live-stage";
 liveStage.innerHTML='<div><div class="live-dot">🔴</div><h3>Live Streaming</h3><p class="muted">Explore live creators and viewer rooms.</p><p class="muted">Broadcasting and paid access activate only after the streaming and payment services are connected.</p></div>';
 livePanel.insertBefore(liveStage,livePanel.querySelector("#start-live"));
 function showJourneyPage(page){
- if(!["profile","verification","plans","wallet"].includes(page)&&!onboardingVerified){page=window.pendingOnboardingSelfieBlob?"profile":"verification";}
+ // Before provider verification, a member may open only Profile and Verification.
+ // This UI gate complements the backend requireMemberVerified middleware.
+ if(!onboardingVerified&&!["profile","verification"].includes(page)){page=window.pendingOnboardingSelfieBlob?"profile":"verification";}
+ // Hide every member-service tab until verification has actually passed.
+ journey.querySelectorAll("button[data-page]").forEach(button=>{
+  const allowed=onboardingVerified||button.dataset.page==="profile";
+  button.hidden=!allowed;
+  button.disabled=!allowed;
+  button.setAttribute("aria-hidden",String(!allowed));
+ });
  // The hub is created hidden; explicitly reveal it for every hub destination.
  // Without this, navigation handlers run but Profile, Wallet and Verification remain invisible.
  const showHub=!["discovery","chats"].includes(page);
