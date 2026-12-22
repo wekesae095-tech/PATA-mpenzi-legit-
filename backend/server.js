@@ -159,7 +159,7 @@ BEGIN
       AND conname = 'call_sessions_duration_limit'
   ) THEN
     ALTER TABLE call_sessions ADD CONSTRAINT call_sessions_duration_limit
-      CHECK (ended_at IS NULL OR started_at IS NULL OR ended_at <= started_at + INTERVAL '105 seconds');
+      CHECK (ended_at IS NULL OR started_at IS NULL OR ended_at <= started_at + INTERVAL '45 seconds');
   END IF;
 END
 $migration$`);
@@ -252,7 +252,7 @@ await pool.query(`
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(), caller_id UUID NOT NULL REFERENCES members(id), recipient_id UUID NOT NULL REFERENCES members(id),
     mode TEXT NOT NULL CHECK(mode IN ('voice','video')), status TEXT NOT NULL DEFAULT 'requested' CHECK(status IN ('requested','accepted','ended','declined','expired')),
     requested_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), started_at TIMESTAMPTZ, ended_at TIMESTAMPTZ,
-    CHECK(caller_id <> recipient_id), CHECK(ended_at IS NULL OR started_at IS NULL OR ended_at <= started_at + INTERVAL '105 seconds')
+    CHECK(caller_id <> recipient_id), CHECK(ended_at IS NULL OR started_at IS NULL OR ended_at <= started_at + INTERVAL '45 seconds')
   );
   CREATE TABLE IF NOT EXISTS safety_acknowledgements (
     member_id UUID NOT NULL REFERENCES members(id), reminder_due_at TIMESTAMPTZ NOT NULL, acknowledged_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -1164,9 +1164,9 @@ async function closeLiveCall(id){
 }
 async function expireLiveCall(id){
  try{
-  const ended=await pool.query("UPDATE call_sessions SET status='ended',ended_at=LEAST(NOW(),started_at+INTERVAL '105 seconds') WHERE id=$1 AND status='accepted' AND started_at<=NOW()-INTERVAL '105 seconds' RETURNING id",[id]);
+  const ended=await pool.query("UPDATE call_sessions SET status='ended',ended_at=LEAST(NOW(),started_at+INTERVAL '45 seconds') WHERE id=$1 AND status='accepted' AND started_at<=NOW()-INTERVAL '45 seconds' RETURNING id",[id]);
   if(ended.rowCount)await closeLiveCall(id);
- }catch(e){console.error("105-second call expiry failed",e.message);}
+ }catch(e){console.error("45-second call expiry failed",e.message);}
 }
 app.get("/api/calls",requireAuth,requireMemberVerified,async(req,res)=>{
  try{
@@ -1194,7 +1194,7 @@ app.post("/api/calls",requireAuth,requireMemberVerified,async(req,res)=>{
   const allowed=await client.query("SELECT EXISTS(SELECT 1 FROM member_likes a JOIN member_likes b ON b.from_member=a.to_member AND b.to_member=a.from_member WHERE a.from_member=$1 AND a.to_member=$2) AND NOT EXISTS(SELECT 1 FROM member_blocks bl WHERE (bl.blocker_id=$1 AND bl.blocked_id=$2) OR (bl.blocker_id=$2 AND bl.blocked_id=$1)) AS ok",[req.member.id,recipient]);
   if(!allowed.rows[0]?.ok)return res.status(403).json({error:"Calls are available only between mutual matches."});
   const available=await client.query("SELECT id FROM subscriptions WHERE member_id=$1 AND status='active' AND starts_at<=NOW() AND ends_at>NOW() AND CASE WHEN $2='voice' THEN voice_minutes>0 ELSE video_minutes>0 END ORDER BY ends_at DESC LIMIT 1",[req.member.id,mode]);
-  if(!available.rowCount)return res.status(402).json({error:"Your active paid subscription has no remaining allowance for this call type. One accepted voice or video call uses one allowance and lasts at most 105 seconds."});
+  if(!available.rowCount)return res.status(402).json({error:"Your active paid subscription has no remaining allowance for this call type. One accepted voice or video call uses one allowance and lasts at most 45 seconds."});
   const r=await client.query("INSERT INTO call_sessions(caller_id,recipient_id,mode) VALUES($1,$2,$3) RETURNING id,mode,status,requested_at",[req.member.id,recipient,mode]);
   await audit(req.member.id,"call.requested",r.rows[0].id,{mode,maxSeconds:CALL_MAX_SECONDS,allowanceConsumed:false});
   res.status(201).json({call:r.rows[0],maxDurationSeconds:CALL_MAX_SECONDS,message:"Call request created. Allowance is deducted only if accepted. Real-time media still requires a connected calling provider."});
@@ -1216,7 +1216,7 @@ app.post("/api/calls/:id/accept",requireAuth,requireMemberVerified,async(req,res
   await client.query("COMMIT");
   await audit(req.member.id,"call.accepted",req.params.id,{maxSeconds:CALL_MAX_SECONDS,callerAllowanceConsumed:1});
   const timer=setTimeout(()=>{expireLiveCall(req.params.id);},CALL_MAX_SECONDS*1000);timer.unref?.();
-  res.json({call:r.rows[0],maxDurationSeconds:CALL_MAX_SECONDS,roomName:liveCallRoom(req.params.id),message:"Call connected securely. The server will end the media room after 105 seconds."});
+  res.json({call:r.rows[0],maxDurationSeconds:CALL_MAX_SECONDS,roomName:liveCallRoom(req.params.id),message:"Call connected securely. The server will end the media room after 45 seconds."});
  }catch(e){await client.query("ROLLBACK").catch(()=>{});res.status(500).json({error:"Could not accept call."})}
  finally{client.release()}
 });
@@ -1236,7 +1236,7 @@ app.get("/api/calls/:id/token",requireAuth,requireMemberVerified,async(req,res)=
 });
 app.post("/api/calls/:id/end",requireAuth,requireMemberVerified,async(req,res)=>{
  try{
-  const r=await pool.query("UPDATE call_sessions SET status='ended',ended_at=CASE WHEN started_at IS NULL THEN NOW() ELSE LEAST(NOW(),started_at+INTERVAL '105 seconds') END WHERE id=$1 AND (caller_id=$2 OR recipient_id=$2) AND status IN ('requested','accepted') RETURNING id,status,started_at,ended_at",[req.params.id,req.member.id]);
+  const r=await pool.query("UPDATE call_sessions SET status='ended',ended_at=CASE WHEN started_at IS NULL THEN NOW() ELSE LEAST(NOW(),started_at+INTERVAL '45 seconds') END WHERE id=$1 AND (caller_id=$2 OR recipient_id=$2) AND status IN ('requested','accepted') RETURNING id,status,started_at,ended_at",[req.params.id,req.member.id]);
   if(!r.rowCount)return res.status(404).json({error:"Call session not found."});
   await closeLiveCall(req.params.id);await audit(req.member.id,"call.ended",req.params.id,{hardLimitSeconds:CALL_MAX_SECONDS});res.json({call:r.rows[0],maxDurationSeconds:CALL_MAX_SECONDS});
  }catch(e){res.status(500).json({error:"Could not end call."})}
