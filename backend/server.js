@@ -16,6 +16,8 @@ import { supportRisk } from "./support-policy.js";
 import { supportAssistantReply, isSupportAIConfigured } from "./support-assistant.js";
 import { isMemberVerificationApproved, canApproveVerification } from "./verification-policy.js";
 import { getIntegrationStatus } from "./integration-status.js";
+import { SESSION_TTL_SECONDS, SESSION_COOKIE_MAX_AGE_MS } from "./session-policy.js";
+import { createPasswordResetToken, hashPasswordResetToken } from "./password-reset.js";
 
 const app = express();
 const { Pool } = pg;
@@ -63,7 +65,7 @@ app.use((req,res,next)=>{
 });
 app.use(cookieParser());
 const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 10, standardHeaders: "draft-7", legacyHeaders: false, message: { error: "Too many attempts. Try again later." } });
-const cookieOptions = { httpOnly: true, secure: true, sameSite: "none", path: "/", maxAge: 30 * 24 * 60 * 60 * 1000 };
+const cookieOptions = { httpOnly: true, secure: true, sameSite: "none", path: "/", maxAge: SESSION_COOKIE_MAX_AGE_MS };
 
 let databaseSchemaReady = false;
 app.get("/readyz", async (_req,res) => {
@@ -215,6 +217,8 @@ await pool.query("ALTER TABLE members ADD COLUMN IF NOT EXISTS admin_totp_secret
 await pool.query("ALTER TABLE members ADD COLUMN IF NOT EXISTS admin_totp_enabled BOOLEAN NOT NULL DEFAULT FALSE");
 await pool.query(`CREATE TABLE IF NOT EXISTS auth_sessions (id UUID PRIMARY KEY, member_id UUID NOT NULL REFERENCES members(id) ON DELETE CASCADE, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), revoked_at TIMESTAMPTZ)`);
 await pool.query("CREATE INDEX IF NOT EXISTS auth_sessions_member_idx ON auth_sessions(member_id,created_at DESC)");
+await pool.query(`CREATE TABLE IF NOT EXISTS password_reset_tokens (id UUID PRIMARY KEY, member_id UUID NOT NULL REFERENCES members(id) ON DELETE CASCADE, token_hash TEXT NOT NULL UNIQUE, expires_at TIMESTAMPTZ NOT NULL, used_at TIMESTAMPTZ, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
+await pool.query("CREATE INDEX IF NOT EXISTS password_reset_tokens_member_idx ON password_reset_tokens(member_id,created_at DESC)");
 
 await pool.query(`
   CREATE TABLE IF NOT EXISTS audit_events (
@@ -402,7 +406,7 @@ function decryptTotpSecret(value){
 async function issueSession(res, member) {
   const sessionId = crypto.randomUUID();
   await pool.query("INSERT INTO auth_sessions(id,member_id) VALUES($1,$2)", [sessionId, member.id]);
-  const token = jwt.sign({ sub: member.id, email: member.email, ver: Number(member.token_version || 0), jti: sessionId }, JWT_SECRET, { expiresIn: "30d", issuer: "pata-mpenzi-api", audience: "pata-mpenzi-app" });
+  const token = jwt.sign({ sub: member.id, email: member.email, ver: Number(member.token_version || 0), jti: sessionId }, JWT_SECRET, { expiresIn: SESSION_TTL_SECONDS, issuer: "pata-mpenzi-api", audience: "pata-mpenzi-app" });
   res.cookie("pata_session", token, cookieOptions);
   return token;
 }
@@ -476,6 +480,44 @@ app.post("/api/auth/login", authLimiter, async (req,res) => {
     const sessionToken = await issueSession(res,member);
     res.json({ member:{id:member.id,email:member.email,created_at:member.created_at,is_admin:isAdmin,admin_role:isAdmin?(roleCheck.rows[0]?.role||"owner"):null}, sessionToken, message:"Signed in." });
   } catch(e) { console.error("login failed",e.message); res.status(500).json({ error:"Could not sign in right now." }); }
+});
+app.post("/api/auth/forgot-password", authLimiter, async (req,res) => {
+  const email=String(req.body?.email||"").trim().toLowerCase();
+  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||email.length>254)return res.status(400).json({error:"Enter a valid email address."});
+  const apiKey=process.env.RESEND_API_KEY,from=process.env.RESEND_FROM_EMAIL;
+  if(!apiKey||!from)return res.status(503).json({error:"Password recovery email is not configured yet. The owner must connect a verified email sender before recovery can be used."});
+  try{
+    const found=await pool.query("SELECT id,email FROM members WHERE email=$1 AND status='active'",[email]);
+    if(found.rowCount){
+      const member=found.rows[0],rawToken=createPasswordResetToken(),tokenHash=hashPasswordResetToken(rawToken);
+      await pool.query("UPDATE password_reset_tokens SET used_at=NOW() WHERE member_id=$1 AND used_at IS NULL",[member.id]);
+      await pool.query("INSERT INTO password_reset_tokens(id,member_id,token_hash,expires_at) VALUES($1,$2,$3,NOW()+INTERVAL '30 minutes')",[crypto.randomUUID(),member.id,tokenHash]);
+      const origin=(process.env.APP_ORIGIN||"https://pata-mpenzi-legit.onrender.com").replace(/\/$/,"");
+      const resetUrl=origin+"/?resetToken="+encodeURIComponent(rawToken);
+      const mail=await fetch("https://api.resend.com/emails",{method:"POST",headers:{"Authorization":"Bearer "+apiKey,"Content-Type":"application/json"},body:JSON.stringify({from,to:[member.email],subject:"Reset your Pata Mpenzi password",html:"<p>We received a request to reset your Pata Mpenzi password.</p><p><a href='"+resetUrl+"'>Reset password</a></p><p>This link expires in 30 minutes. If you did not request this, ignore this email.</p>"})});
+      if(!mail.ok){const detail=await mail.text();console.error("password reset email failed",mail.status,detail.slice(0,300));return res.status(502).json({error:"We could not send the recovery email. Please try again later."});}
+    }
+    return res.json({message:"If an active account matches that email, a password-reset link has been sent."});
+  }catch(e){console.error("forgot password failed",e.message);return res.status(500).json({error:"Could not start password recovery right now."});}
+});
+app.post("/api/auth/reset-password", authLimiter, async (req,res) => {
+  const token=String(req.body?.token||""),newPassword=String(req.body?.newPassword||"");
+  if(!token||token.length>200)return res.status(400).json({error:"This password-reset link is invalid or expired."});
+  if(newPassword.length<10||newPassword.length>128)return res.status(400).json({error:"Use a new password between 10 and 128 characters."});
+  const client=await pool.connect();
+  try{
+    await client.query("BEGIN");
+    const found=await client.query("SELECT id,member_id FROM password_reset_tokens WHERE token_hash=$1 AND used_at IS NULL AND expires_at>NOW() FOR UPDATE",[hashPasswordResetToken(token)]);
+    if(!found.rowCount){await client.query("ROLLBACK");return res.status(400).json({error:"This password-reset link is invalid or expired. Request a new one."});}
+    const passwordHash=await bcrypt.hash(newPassword,12),row=found.rows[0];
+    await client.query("UPDATE members SET password_hash=$1,token_version=token_version+1 WHERE id=$2",[passwordHash,row.member_id]);
+    await client.query("UPDATE auth_sessions SET revoked_at=NOW() WHERE member_id=$1 AND revoked_at IS NULL",[row.member_id]);
+    await client.query("UPDATE password_reset_tokens SET used_at=NOW() WHERE member_id=$1 AND used_at IS NULL",[row.member_id]);
+    await client.query("COMMIT");
+    res.clearCookie("pata_session",{...cookieOptions,maxAge:undefined});
+    return res.json({message:"Password changed. Sign in again with your new password."});
+  }catch(e){await client.query("ROLLBACK").catch(()=>{});console.error("password reset failed",e.message);return res.status(500).json({error:"Could not reset your password right now."});}
+  finally{client.release();}
 });
 app.get("/api/auth/me", requireAuth, (req,res) => res.json({ member:req.member }));
 app.post("/api/auth/change-password", requireAuth, authLimiter, async (req,res) => {
