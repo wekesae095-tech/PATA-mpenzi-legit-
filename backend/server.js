@@ -72,7 +72,14 @@ app.get("/readyz", async (_req,res) => {
     return res.status(503).json({ ok:false, database:"initializing", version:process.env.RENDER_GIT_COMMIT||"unknown" });
   }
   try {
-    await pool.query("SELECT 1");
+    const schemaCheck = await pool.query(
+      "SELECT name FROM unnest($1::text[]) AS required(name) WHERE to_regclass('public.' || name) IS NULL",
+      [["members","member_profiles","member_likes","messages","wallet_transactions","subscriptions","verification_requests","call_sessions","support_tickets","support_messages"]]
+    );
+    if (schemaCheck.rowCount) {
+      res.set("Cache-Control","no-store");
+      return res.status(503).json({ ok:false, database:"schema_incomplete", missingTables:schemaCheck.rows.map(row => row.name), version:process.env.RENDER_GIT_COMMIT||"unknown" });
+    }
     res.set("Cache-Control","no-store");
     return res.json({
       ok:true,
