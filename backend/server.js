@@ -90,6 +90,22 @@ app.get("/readyz", async (_req,res) => {
     return res.status(503).json({ ok:false, database:"unavailable", version:process.env.RENDER_GIT_COMMIT||"unknown" });
   }
 });
+// Public, non-secret integration readiness for the member app and dedicated call/live pages.
+// This endpoint reports configuration presence only; provider decisions still happen in their own authenticated flows.
+app.get("/api/integrations/status", (_req,res) => {
+  const diditConfigured=!!(process.env.DIDIT_API_KEY&&process.env.DIDIT_WORKFLOW_ID&&process.env.DIDIT_WEBHOOK_SECRET);
+  const liveKitConfigured=!!(process.env.LIVEKIT_URL&&process.env.LIVEKIT_API_KEY&&process.env.LIVEKIT_API_SECRET);
+  const paymentMode=String(process.env.MPESA_ENVIRONMENT||"sandbox").toLowerCase();
+  const paymentsConfigured=paymentMode==="production"&&!!(process.env.MPESA_CONSUMER_KEY&&process.env.MPESA_CONSUMER_SECRET&&process.env.MPESA_PASSKEY&&process.env.MPESA_SHORTCODE&&process.env.MPESA_CALLBACK_URL);
+  res.set("Cache-Control","no-store");
+  res.json({
+    identityVerification:{configured:diditConfigured,provider:"Didit"},
+    liveStreaming:{configured:liveKitConfigured,provider:"LiveKit"},
+    aiSupport:{configured:!!process.env.OPENAI_API_KEY,provider:"OpenAI"},
+    payments:{configured:paymentsConfigured,mode:paymentMode}
+  });
+});
+
 app.use((req,res,next) => {
   if (!databaseSchemaReady && req.path !== "/healthz" && req.path !== "/readyz") {
     return res.status(503).json({ error:"Service is starting; retry shortly.", code:"SERVICE_INITIALIZING" });
