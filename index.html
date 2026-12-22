@@ -905,8 +905,9 @@ async function renderHubPage(page){
     cameraStatus.textContent=approved?"Your verification is approved.": "Your automatic provider decision is pending. Your account remains locked.";
    }
   }catch(e){content.querySelector("#verify-status").textContent=e.message;}
+  let checks=null;
   try{
-   const checks=await apiRequest("/api/integrations/status");
+   checks=await apiRequest("/api/integrations/status");
    const rows=[
     ["M-Pesa payments",checks.payments?.configured?(checks.payments.mode==="sandbox"?"Connected · sandbox":"Connected · "+checks.payments.mode):"Till/Pochi instructions only · trusted confirmation not connected"],
     ["Live streaming",checks.liveStreaming?.configured?"Provider credentials present":"Needs LiveKit credentials"],
@@ -916,7 +917,7 @@ async function renderHubPage(page){
    const box=content.querySelector("#integration-status");box.replaceChildren();
    rows.forEach(([label,value])=>{const line=document.createElement("p");line.style.margin="6px 0";line.textContent=label+": "+value;box.append(line);});
   }catch(e){content.querySelector("#integration-status").textContent="Connection checks unavailable: "+e.message;}
-  status.textContent=checks.identityVerification?.configured?"Camera, four-photo face matching and hosted liveness are connected. Verification unlocks only after Didit confirms a pass.":"Camera capture is available, but Didit credentials are not configured. Verification remains locked until the provider is connected.";return;
+  status.textContent=checks?.identityVerification?.configured?"Camera, four-photo face matching and hosted liveness are connected. Verification unlocks only after Didit confirms a pass.":"Camera capture is available, but Didit credentials are not configured. Verification remains locked until the provider is connected.";return;
  
  }
 }
