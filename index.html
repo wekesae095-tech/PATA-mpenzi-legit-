@@ -941,6 +941,10 @@ liveStage.innerHTML='<div><div class="live-dot">🔴</div><h3>Live Streaming</h3
 livePanel.insertBefore(liveStage,livePanel.querySelector("#start-live"));
 function showJourneyPage(page){
  if(!["profile","verification","plans","wallet"].includes(page)&&!onboardingVerified){page=window.pendingOnboardingSelfieBlob?"profile":"verification";}
+ // The hub is created hidden; explicitly reveal it for every hub destination.
+ // Without this, navigation handlers run but Profile, Wallet and Verification remain invisible.
+ const showHub=!["discovery","chats"].includes(page);
+ memberHub.style.display=showHub?"block":"none";
  document.body.classList.toggle("page-discovery",page==="discovery");
  document.body.classList.toggle("page-live",page==="live");
  document.body.classList.toggle("page-hub",!["discovery","live"].includes(page));
