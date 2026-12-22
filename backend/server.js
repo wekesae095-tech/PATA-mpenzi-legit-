@@ -184,38 +184,6 @@ await pool.query(`
  CREATE INDEX IF NOT EXISTS verification_selfies_member_idx ON verification_selfies(member_id,created_at DESC);
 `);
 
-await pool.query("ALTER TABLE verification_requests ADD COLUMN IF NOT EXISTS review_method TEXT NOT NULL DEFAULT 'didit'");
-await pool.query("ALTER TABLE wallet_transactions ADD COLUMN IF NOT EXISTS mpesa_checkout_request_id TEXT");
-await pool.query("ALTER TABLE wallet_transactions ADD COLUMN IF NOT EXISTS mpesa_merchant_request_id TEXT");
-await pool.query("ALTER TABLE wallet_transactions ADD COLUMN IF NOT EXISTS mpesa_phone_number TEXT");
-await pool.query("CREATE UNIQUE INDEX IF NOT EXISTS wallet_transactions_mpesa_checkout_idx ON wallet_transactions(mpesa_checkout_request_id) WHERE mpesa_checkout_request_id IS NOT NULL");
-
-await pool.query("ALTER TABLE verification_requests ADD COLUMN IF NOT EXISTS didit_session_id TEXT");
-await pool.query("CREATE UNIQUE INDEX IF NOT EXISTS verification_requests_didit_session_idx ON verification_requests(didit_session_id) WHERE didit_session_id IS NOT NULL");
-// Upgrade the call duration constraint on databases created by earlier releases.
-await pool.query(`DO $migration$
-DECLARE old_constraint TEXT;
-BEGIN
-  FOR old_constraint IN
-    SELECT conname FROM pg_constraint
-    WHERE conrelid = 'call_sessions'::regclass
-      AND contype = 'c'
-      AND pg_get_constraintdef(oid) ILIKE '%ended_at%'
-      AND pg_get_constraintdef(oid) ILIKE '%started_at%'
-  LOOP
-    EXECUTE format('ALTER TABLE call_sessions DROP CONSTRAINT %I', old_constraint);
-  END LOOP;
-  IF NOT EXISTS (
-    SELECT 1 FROM pg_constraint
-    WHERE conrelid = 'call_sessions'::regclass
-      AND conname = 'call_sessions_duration_limit'
-  ) THEN
-    ALTER TABLE call_sessions ADD CONSTRAINT call_sessions_duration_limit
-      CHECK (ended_at IS NULL OR started_at IS NULL OR ended_at <= started_at + INTERVAL '45 seconds');
-  END IF;
-END
-$migration$`);
-
 await pool.query("CREATE TABLE IF NOT EXISTS didit_webhook_events (event_id TEXT PRIMARY KEY, session_id TEXT NOT NULL, status TEXT NOT NULL, received_at TIMESTAMPTZ NOT NULL DEFAULT NOW())");
 
 await pool.query("ALTER TABLE members ADD COLUMN IF NOT EXISTS token_version INTEGER NOT NULL DEFAULT 0");
@@ -377,6 +345,40 @@ await pool.query(`
  );
  CREATE INDEX IF NOT EXISTS support_messages_ticket_idx ON support_messages(ticket_id,created_at);
 `);
+
+// Apply upgrades only after every base table exists (safe on a new database).
+await pool.query("ALTER TABLE verification_requests ADD COLUMN IF NOT EXISTS review_method TEXT NOT NULL DEFAULT 'didit'");
+await pool.query("ALTER TABLE wallet_transactions ADD COLUMN IF NOT EXISTS mpesa_checkout_request_id TEXT");
+await pool.query("ALTER TABLE wallet_transactions ADD COLUMN IF NOT EXISTS mpesa_merchant_request_id TEXT");
+await pool.query("ALTER TABLE wallet_transactions ADD COLUMN IF NOT EXISTS mpesa_phone_number TEXT");
+await pool.query("CREATE UNIQUE INDEX IF NOT EXISTS wallet_transactions_mpesa_checkout_idx ON wallet_transactions(mpesa_checkout_request_id) WHERE mpesa_checkout_request_id IS NOT NULL");
+
+await pool.query("ALTER TABLE verification_requests ADD COLUMN IF NOT EXISTS didit_session_id TEXT");
+await pool.query("CREATE UNIQUE INDEX IF NOT EXISTS verification_requests_didit_session_idx ON verification_requests(didit_session_id) WHERE didit_session_id IS NOT NULL");
+// Upgrade the call duration constraint on databases created by earlier releases.
+await pool.query(`DO $migration$
+DECLARE old_constraint TEXT;
+BEGIN
+  FOR old_constraint IN
+    SELECT conname FROM pg_constraint
+    WHERE conrelid = 'call_sessions'::regclass
+      AND contype = 'c'
+      AND pg_get_constraintdef(oid) ILIKE '%ended_at%'
+      AND pg_get_constraintdef(oid) ILIKE '%started_at%'
+  LOOP
+    EXECUTE format('ALTER TABLE call_sessions DROP CONSTRAINT %I', old_constraint);
+  END LOOP;
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conrelid = 'call_sessions'::regclass
+      AND conname = 'call_sessions_duration_limit'
+  ) THEN
+    ALTER TABLE call_sessions ADD CONSTRAINT call_sessions_duration_limit
+      CHECK (ended_at IS NULL OR started_at IS NULL OR ended_at <= started_at + INTERVAL '45 seconds');
+  END IF;
+END
+$migration$`);
+
 
 databaseSchemaReady = true;
 
