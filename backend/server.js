@@ -707,7 +707,8 @@ app.post("/api/messages", requireAuth,requireMemberVerified, async (req,res) => 
 app.get("/api/matches", requireAuth,requireMemberVerified, async (req,res) => {
   try {
     const result=await pool.query(`
-      SELECT p.member_id AS id,p.display_name,p.age,p.city,p.about
+      SELECT p.member_id AS id,p.display_name,p.age,p.city,p.about,
+        ARRAY(SELECT ph.id FROM member_profile_photos ph WHERE ph.member_id=p.member_id ORDER BY ph.sort_order,ph.created_at LIMIT 6) AS photo_ids
       FROM member_likes mine
       JOIN member_likes theirs ON theirs.from_member=mine.to_member AND theirs.to_member=mine.from_member
       JOIN member_profiles p ON p.member_id=mine.to_member
