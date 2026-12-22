@@ -10,6 +10,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
+      - name: Check out source
+        uses: actions/checkout@v4
       - name: Wait for frontend deployment
         run: |
           for attempt in $(seq 1 30); do
@@ -44,12 +46,13 @@ jobs:
             head -c 1200 /tmp/health.json 2>/dev/null || true
             exit 1
           fi
+          expected_backend_sha=$(git log -1 --format=%H -- backend)
           actual_version=$(jq -r '.version // ""' /tmp/health.json)
-          if [ "$actual_version" != "$GITHUB_SHA" ]; then
-            echo "Backend deployment mismatch: expected $GITHUB_SHA, got $actual_version"
+          if [ "$actual_version" != "$expected_backend_sha" ]; then
+            echo "Backend deployment mismatch: expected $expected_backend_sha, got $actual_version"
             exit 1
           fi
-          echo "Backend is serving the exact workflow commit: $actual_version"
+          echo "Backend is serving the latest backend source commit: $actual_version"
           echo "Safe integration status (no secrets):"
           jq '{ok, database, version, integrations: (.integrations | {livekit, didit, aiSupport, mpesaStkPush, paymentConfirmation, mpesaEnvironment})}' /tmp/health.json
       - name: Verify protected API rejects anonymous access
