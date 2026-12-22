@@ -53,6 +53,36 @@ app.use((req,res,next)=>{
 app.use(cookieParser());
 const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 10, standardHeaders: "draft-7", legacyHeaders: false, message: { error: "Too many attempts. Try again later." } });
 const cookieOptions = { httpOnly: true, secure: true, sameSite: "none", path: "/", maxAge: 30 * 24 * 60 * 60 * 1000 };
+
+let databaseSchemaReady = false;
+// Start the HTTP process before database migrations so Render can check liveness.
+app.get("/healthz", (_req,res) => {
+  res.set("Cache-Control","no-store");
+  res.json({ ok:true, status:"alive", version:process.env.RENDER_GIT_COMMIT||"unknown" });
+});
+app.get("/readyz", async (_req,res) => {
+  if (!databaseSchemaReady) {
+    res.set("Cache-Control","no-store");
+    return res.status(503).json({ ok:false, database:"initializing", version:process.env.RENDER_GIT_COMMIT||"unknown" });
+  }
+  try {
+    await pool.query("SELECT 1");
+    res.set("Cache-Control","no-store");
+    return res.json({ ok:true, database:"connected", version:process.env.RENDER_GIT_COMMIT||"unknown" });
+  } catch (error) {
+    console.error("readiness check failed", error?.code || "database_error");
+    res.set("Cache-Control","no-store");
+    return res.status(503).json({ ok:false, database:"unavailable", version:process.env.RENDER_GIT_COMMIT||"unknown" });
+  }
+});
+app.use((req,res,next) => {
+  if (!databaseSchemaReady && req.path !== "/healthz" && req.path !== "/readyz") {
+    return res.status(503).json({ error:"Service is starting; retry shortly.", code:"SERVICE_INITIALIZING" });
+  }
+  next();
+});
+app.listen(PORT,"0.0.0.0",()=>console.log("Pata Mpenzi API listening on "+PORT));
+
 await pool.query(`
   CREATE TABLE IF NOT EXISTS members (
     id UUID PRIMARY KEY,
@@ -326,6 +356,8 @@ await pool.query(`
  CREATE INDEX IF NOT EXISTS support_messages_ticket_idx ON support_messages(ticket_id,created_at);
 `);
 
+databaseSchemaReady = true;
+
 function totpEncryptionKey(){return crypto.createHash("sha256").update(JWT_SECRET+"|pata-admin-totp-v1").digest()}
 function encryptTotpSecret(secret){
  const iv=crypto.randomBytes(12),cipher=crypto.createCipheriv("aes-256-gcm",totpEncryptionKey(),iv),encrypted=Buffer.concat([cipher.update(secret,"utf8"),cipher.final()]);
@@ -371,37 +403,6 @@ async function requireMemberVerified(req,res,next){
   return next();
  }catch(e){console.error("member verification gate failed",e.message);return res.status(503).json({error:"Verification status is temporarily unavailable. Please try again."})}
 }
-// Liveness must not depend on PostgreSQL: Render uses this route to decide
-// whether the Node process itself is alive and should receive traffic.
-app.get("/healthz", (_req,res) => {
-  res.set("Cache-Control","no-store");
-  res.json({ ok:true, status:"alive", version:process.env.RENDER_GIT_COMMIT||"unknown" });
-});
-
-// Readiness is the separate database/integration-aware production check.
-app.get("/readyz", async (_req,res) => {
-  try {
-    await pool.query("SELECT 1");
-    res.set("Cache-Control","no-store");
-    res.json({
-      ok:true,
-      database:"connected",
-      version:process.env.RENDER_GIT_COMMIT||"unknown",
-      integrations:{
-        didit:!!(process.env.DIDIT_API_KEY&&process.env.DIDIT_WORKFLOW_ID&&process.env.DIDIT_WEBHOOK_SECRET),
-        livekit:!!(process.env.LIVEKIT_URL&&process.env.LIVEKIT_API_KEY&&process.env.LIVEKIT_API_SECRET),
-        mpesaStkPush:!!(process.env.MPESA_CONSUMER_KEY&&process.env.MPESA_CONSUMER_SECRET&&process.env.MPESA_PASSKEY&&process.env.MPESA_SHORTCODE&&process.env.MPESA_CALLBACK_URL),
-        paymentConfirmation:!!(String(process.env.MPESA_ENVIRONMENT||"sandbox").toLowerCase()==="production"&&process.env.MPESA_CONSUMER_KEY&&process.env.MPESA_CONSUMER_SECRET&&process.env.MPESA_PASSKEY&&process.env.MPESA_SHORTCODE&&process.env.MPESA_CALLBACK_URL),
-        mpesaEnvironment:String(process.env.MPESA_ENVIRONMENT||"sandbox").toLowerCase(),
-        aiSupport:!!process.env.OPENAI_API_KEY
-      }
-    });
-  } catch (error) {
-    console.error("readiness check failed", error?.code || "database_error");
-    res.set("Cache-Control","no-store");
-    res.status(503).json({ ok:false, database:"unavailable", version:process.env.RENDER_GIT_COMMIT||"unknown" });
-  }
-});
 app.post("/api/auth/register", authLimiter, async (req,res) => {
   const email = String(req.body?.email || "").trim().toLowerCase();
   const password = String(req.body?.password || "");
@@ -1596,4 +1597,3 @@ app.get("/api/integrations/status",requireAuth,async(_req,res)=>{
  res.json({payments:{configured:paymentProviderConfigured,provider:"M-Pesa Till/Pochi instructions",mode:"instructions_only"},liveStreaming:{configured:livekit},aiSupport:{configured:openai},identityVerification:{configured:didit,provider:"Didit",mode:didit?"hosted_v3":"not_configured",faceMatchAndLiveness:didit}});
 });
 app.use((_req,res)=>res.status(404).json({error:"Not found"}));
-app.listen(PORT,"0.0.0.0",()=>console.log("Pata Mpenzi API listening on "+PORT));
