@@ -9,6 +9,7 @@ import pg from "pg";
 import crypto from "node:crypto";
 import { base32Encode, verifyTotp } from "./security.js";
 import { CALL_MAX_SECONDS, callRoomName, callSecondsRemaining } from "./call-policy.js";
+import { isValidRecipientId, normalizeMessageBody } from "./message-policy.js";
 import { AccessToken, RoomServiceClient } from "livekit-server-sdk";
 import { normalizeMpesaPhone } from "./mpesa.js";
 
@@ -684,10 +685,10 @@ app.get("/api/messages/:memberId", requireAuth,requireMemberVerified, async (req
 });
 app.post("/api/messages", requireAuth,requireMemberVerified, async (req,res) => {
  const recipient=String(req.body?.recipientId||"");
- const body=String(req.body?.body||"").trim();
- if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(recipient)||recipient===req.member.id)
+ const body=normalizeMessageBody(req.body?.body);
+ if(!isValidRecipientId(recipient)||recipient===req.member.id)
   return res.status(400).json({error:"Choose a valid match."});
- if(!body||body.length>105)return res.status(400).json({error:"Messages must contain 1–105 characters."});
+ if(!body)return res.status(400).json({error:"Messages must contain 1–105 characters."});
  const client=await pool.connect();
  try{
   await client.query("BEGIN");
