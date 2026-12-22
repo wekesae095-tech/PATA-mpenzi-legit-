@@ -974,13 +974,19 @@ function showJourneyPage(page){
  // Before provider verification, a member may open only Profile and Verification.
  // This UI gate complements the backend requireMemberVerified middleware.
  if(!onboardingVerified&&!["profile","verification"].includes(page)){page=window.pendingOnboardingSelfieBlob?"profile":"verification";}
- // Hide every member-service tab until verification has actually passed.
+ // Keep the complete navigation visible. Unverified members can see every section,
+ // but selecting a protected section routes them to Verification until approval.
  journey.querySelectorAll("button[data-page]").forEach(button=>{
-  const allowed=onboardingVerified||["profile","verification"].includes(button.dataset.page);
-  button.hidden=!allowed;
-  button.style.display=allowed?"":"none";
-  button.disabled=!allowed;
-  button.setAttribute("aria-hidden",String(!allowed));
+  button.hidden=false;
+  button.style.display="";
+  const locked=!onboardingVerified&&!["profile","verification"].includes(button.dataset.page);
+  button.disabled=false;
+  button.setAttribute("aria-hidden","false");
+  button.setAttribute("aria-disabled",String(locked));
+  button.classList.toggle("locked",locked);
+  const label=button.querySelector("b");
+  if(label&&!button.dataset.originalLabel)button.dataset.originalLabel=label.textContent;
+  if(label)label.textContent=(button.dataset.originalLabel||label.textContent)+(locked?" · 🔒":"");
  });
  // The hub is created hidden; explicitly reveal it for every hub destination.
  // Without this, navigation handlers run but Profile, Wallet and Verification remain invisible.
