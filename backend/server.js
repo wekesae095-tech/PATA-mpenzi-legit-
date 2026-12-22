@@ -520,6 +520,15 @@ app.post("/api/auth/reset-password", authLimiter, async (req,res) => {
   finally{client.release();}
 });
 app.get("/api/auth/me", requireAuth, (req,res) => res.json({ member:req.member }));
+app.post("/api/auth/refresh", requireAuth, async (req,res) => {
+  try {
+    await pool.query("UPDATE auth_sessions SET created_at=NOW() WHERE id=$1 AND member_id=$2 AND revoked_at IS NULL",[req.authSessionId,req.member.id]);
+    const sessionToken=jwt.sign({sub:req.member.id,email:req.member.email,ver:Number(req.member.token_version||0),jti:req.authSessionId},JWT_SECRET,{expiresIn:SESSION_TTL_SECONDS,issuer:"pata-mpenzi-api",audience:"pata-mpenzi-app"});
+    res.cookie("pata_session",sessionToken,cookieOptions);
+    return res.json({member:req.member,sessionToken,message:"Session renewed on this device."});
+  } catch(e) { console.error("session refresh failed",e.message); return res.status(500).json({error:"Could not renew your session. Please sign in again."}); }
+});
+
 app.post("/api/auth/change-password", requireAuth, authLimiter, async (req,res) => {
   const currentPassword=String(req.body?.currentPassword||"");
   const newPassword=String(req.body?.newPassword||"");
