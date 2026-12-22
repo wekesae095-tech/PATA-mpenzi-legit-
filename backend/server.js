@@ -13,6 +13,7 @@ import { isValidRecipientId, normalizeMessageBody } from "./message-policy.js";
 import { AccessToken, RoomServiceClient } from "livekit-server-sdk";
 import { normalizeMpesaPhone } from "./mpesa.js";
 import { supportRisk } from "./support-policy.js";
+import { supportAssistantReply } from "./support-assistant.js";
 import { isMemberVerificationApproved, canApproveVerification } from "./verification-policy.js";
 import { getIntegrationStatus } from "./integration-status.js";
 
@@ -1518,20 +1519,7 @@ const requireSupportOwner=(req,res,next)=>{
  if(!ownerEmail||req.member.email.toLowerCase()!==ownerEmail)return res.status(403).json({error:"Owner access required."});
  next();
 };
-async function supportAssistantReply(ticketId,memberMessage,history){
- const key=process.env.OPENAI_API_KEY;
- if(!key)return {text:"Thanks for telling me. I’m the Pata Mpenzi support assistant. I can record your complaint and help with general app guidance, but the live AI service is not connected yet. Please share what happened, when it happened, and any transaction/reference number (never send your PIN or password). If this is urgent or involves safety, payments, fraud or account security, I’ll pass it to the owner.",provider:"fallback"};
- const prior=history.slice(-12);
- const last=prior[prior.length-1];
- const withoutCurrent=last&&last.sender_type==="member"&&last.body===memberMessage?prior.slice(0,-1):prior;
- const transcript=withoutCurrent.map(m=>({role:m.sender_type==="assistant"?"assistant":"user",content:m.body}));
- const response=await fetch("https://api.openai.com/v1/chat/completions",{method:"POST",headers:{"Authorization":"Bearer "+key,"Content-Type":"application/json"},body:JSON.stringify({model:process.env.OPENAI_MODEL||"gpt-4o-mini",temperature:0.2,max_tokens:450,messages:[{role:"system",content:"You are Pata Mpenzi Legit's first-line member support assistant. Be warm, concise and factual. Help with navigation and explain published app rules only. Never claim you performed an action unless a trusted tool confirms it. Never ask for passwords, OTPs, M-Pesa PINs, full card numbers or private intimate images. Do not approve refunds, payment disputes, identity verification, bans or sanctions. Escalate safety, harassment, threats, fraud, payment, verification, account-security issues, unresolved complaints, and any request for the owner to a human owner. Tell the member clearly when a case is escalated. Do not invent policies, transaction status or account details."},...transcript,{role:"user",content:memberMessage}] }),signal:AbortSignal.timeout(15000)});
- if(!response.ok)throw new Error("AI provider request failed");
- const data=await response.json();
- const answer=String(data.choices?.[0]?.message?.content||"").trim();
- if(!answer)throw new Error("AI provider returned an empty response");
- return {text:answer.slice(0,4000),provider:"openai"};
-}
+
 app.get("/api/support/tickets",requireAuth,async(req,res)=>{
  try{const r=await pool.query("SELECT id,subject,category,priority,status,escalation_reason,created_at,updated_at FROM support_tickets WHERE member_id=$1 ORDER BY updated_at DESC LIMIT 30",[req.member.id]);res.json({tickets:r.rows,aiConfigured:!!process.env.OPENAI_API_KEY});}
  catch(e){res.status(500).json({error:"Could not load support cases."});}
@@ -1551,7 +1539,7 @@ app.post("/api/support/tickets",requireAuth,async(req,res)=>{
   if(risk)answer="I’m sorry this happened. I’ve sent your complaint to the Pata Mpenzi owner for personal review. Your case is marked "+priority+" priority. Please keep any evidence; never share your password, OTP or M-Pesa PIN here.";
   else{
    try{
-    const ai=await supportAssistantReply(id,first,[]);answer=ai.text;provider=ai.provider;
+    const ai=await supportAssistantReply({memberMessage:first,history:[]});answer=ai.text;provider=ai.provider;
     if(provider!=="openai"){
      escalated=true;provider="fallback";
      answer="Your complaint has been saved. The live AI service is not connected, so I’ve sent this case to the owner for follow-up. Please do not share your password, OTP or M-Pesa PIN.";
@@ -1587,7 +1575,7 @@ app.post("/api/support/tickets/:id/messages",requireAuth,async(req,res)=>{
   if(risk)answer="I understand. I’m escalating this case to the owner now so a person can take over. Your complaint and conversation are saved for review. Please do not share passwords, OTPs or payment PINs.";
   else{
    try{
-    const ai=await supportAssistantReply(req.params.id,message,history.rows.reverse());answer=ai.text;provider=ai.provider;
+    const ai=await supportAssistantReply({memberMessage:message,history:history.rows.reverse()});answer=ai.text;provider=ai.provider;
     if(provider!=="openai"){
      answer="Your message is saved. The live AI service is unavailable, so I’ve escalated this case to the owner for follow-up. You can continue adding details here; never share your password, OTP or payment PIN.";
      await pool.query("UPDATE support_tickets SET status='escalated',priority='high',escalation_reason='Live AI assistant is unavailable or not configured',updated_at=NOW() WHERE id=$1",[req.params.id]);
