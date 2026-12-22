@@ -240,7 +240,7 @@ body.flow-mode .welcome-gate{display:none!important}
 </head>
 <body class="flow-mode"><main class="app">
 <header class="top"><div class="brand">Pata Mpenzi <span>Legit ❤️</span></div><details class="account-menu" id="account-menu"><summary aria-label="Account options" title="Account options">👤</summary><div class="account-menu-panel"><b id="auth-state">Not signed in</b><p class="muted">One account · Member + Admin access when authorized</p><button type="button" class="action ghost" id="open-profile" style="width:100%">My Profile</button><button type="button" class="action ghost" id="open-wallet" style="width:100%">My Wallet</button><a id="admin-dashboard-link" href="./admin.html" hidden style="display:block;margin:10px 0;padding:11px;border:1px solid #e7bd62;border-radius:11px;text-align:center;text-decoration:none;color:#ffe5b0">Open Admin Dashboard</a><button class="action ghost" id="logout-btn" disabled>Log out</button></div></details></header>
-<section class="room" id="auth-panel"><h2>🔐 Account access</h2><p class="muted">Choose Register to create your account, or Login if you already have one.</p><div class="access-actions" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:14px 0"><button class="action" type="button" onclick="openAccessForm(\'register\')">Register</button><button class="action" type="button" onclick="openAccessForm(\'login\')">Login</button><button class="action ghost" type="button" id="forgot-password-btn">Forgot Password</button></div><div class="feature-grid"><div class="mini-card" id="register-form" hidden><h3>Register</h3><label>Email<input class="field" id="reg-email" type="email" autocomplete="email" placeholder="you@example.com"></label><label>Password<input class="field" id="reg-pass" type="password" autocomplete="new-password" minlength="10" placeholder="At least 10 characters"></label><label>Confirm password<input class="field" id="reg-confirm" type="password" autocomplete="new-password" placeholder="Repeat password"></label><label><input id="reg-adult" type="checkbox"> I confirm I am 18 or older</label><button class="action" id="register-btn">Create account</button><button class="action ghost" type="button" onclick="openAccessForm('login')">Already registered? Login</button></div><div class="mini-card" id="login-form" hidden><h3>Login</h3><label>Email<input class="field" id="login-email" type="email" autocomplete="username" placeholder="you@example.com"></label><label>Password<input class="field" id="login-pass" type="password" autocomplete="current-password" placeholder="Your password"></label><label>Administrator authenticator code (staff/owner only)<input class="field" id="login-totp" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" placeholder="6-digit code · leave blank for members"></label><button class="action" id="login-btn">Login</button><button class="action ghost" type="button" onclick="openAccessForm('register')">New here? Register</button></div></div><div class="mini-card" style="margin-top:12px"><p class="muted" id="auth-message" aria-live="polite">Your account status will appear here.</p></div></section>
+<section class="room" id="auth-panel"><h2>🔐 Account access</h2><p class="muted">Choose Register to create your account, or Login if you already have one.</p><div class="access-actions" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:14px 0"><button class="action" type="button" onclick="openAccessForm(\'register\')">Register</button><button class="action" type="button" onclick="openAccessForm(\'login\')">Login</button><button class="action ghost" type="button" id="forgot-password-btn">Forgot Password</button></div><div class="feature-grid"><div class="mini-card" id="register-form" hidden><h3>Register</h3><label>Email<input class="field" id="reg-email" type="email" autocomplete="email" placeholder="you@example.com"></label><label>Password<input class="field" id="reg-pass" type="password" autocomplete="new-password" minlength="10" placeholder="At least 10 characters"></label><label>Confirm password<input class="field" id="reg-confirm" type="password" autocomplete="new-password" placeholder="Repeat password"></label><label><input id="reg-adult" type="checkbox"> I confirm I am 18 or older</label><button class="action" id="register-btn">Create account</button><button class="action ghost" type="button" onclick="openAccessForm('login')">Already registered? Login</button></div><div class="mini-card" id="login-form" hidden><h3>Login</h3><label>Email<input class="field" id="login-email" type="email" autocomplete="username" placeholder="you@example.com"></label><label>Password<input class="field" id="login-pass" type="password" autocomplete="current-password" placeholder="Your password"></label><label>Administrator authenticator code (staff/owner only)<input class="field" id="login-totp" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" placeholder="6-digit code · leave blank for members"></label><button class="action" id="login-btn">Login</button><button class="action ghost" type="button" onclick="openAccessForm('register')">New here? Register</button></div></div><div class="mini-card" id="reset-password-form" hidden style="margin-top:12px"><h3>Choose a new password</h3><label>New password<input class="field" id="reset-new-password" type="password" autocomplete="new-password" minlength="10" placeholder="At least 10 characters"></label><label>Confirm new password<input class="field" id="reset-confirm-password" type="password" autocomplete="new-password" minlength="10" placeholder="Repeat new password"></label><button class="action" id="reset-password-btn" type="button">Save new password</button></div><div class="mini-card" style="margin-top:12px"><p class="muted" id="auth-message" aria-live="polite">Your account status will appear here.</p></div></section>
 
 
 <section class="grid" aria-label="App sections">
@@ -403,14 +403,14 @@ async function apiRequest(path,body){
  try{
   const headers=body?{"Content-Type":"application/json"}:{};
   // Render's separate onrender.com subdomains may not share browser cookies.
-  // Keep the short-lived session token in this tab and send it explicitly.
-  const sessionToken=sessionStorage.getItem("pata_api_session");
-  if(sessionToken)headers.Authorization="Bearer "+sessionToken;
+  // Persist the signed session locally so reloads and browser restarts keep the login.
+  const sessionToken=localStorage.getItem("pata_api_session")||sessionStorage.getItem("pata_api_session");
+  if(sessionToken){localStorage.setItem("pata_api_session",sessionToken);sessionStorage.removeItem("pata_api_session");headers.Authorization="Bearer "+sessionToken;}
   const response=await fetch(API_BASE+path,{method,credentials:"include",headers,body:body?JSON.stringify(body):undefined,signal:controller.signal,cache:"no-store"});
   let data={};try{data=await response.json()}catch{}
   if(!response.ok)throw new Error(data.error||(response.status===502||response.status===503||response.status===504?"Account server is temporarily unavailable. Please retry shortly.":"Account service request failed ("+response.status+")."));
-  if(data.sessionToken)sessionStorage.setItem("pata_api_session",data.sessionToken);
-  if(path==="/api/auth/logout")sessionStorage.removeItem("pata_api_session");
+  if(data.sessionToken){localStorage.setItem("pata_api_session",data.sessionToken);sessionStorage.removeItem("pata_api_session");}
+  if(path==="/api/auth/logout"){localStorage.removeItem("pata_api_session");sessionStorage.removeItem("pata_api_session");}
   return data;
  }catch(error){
   if(error.name==="AbortError")throw new Error("The account server took more than 12 seconds to respond. Please try again.");
@@ -420,7 +420,7 @@ async function apiRequest(path,body){
 }
 async function apiFetch(path,options={}){
  const headers=new Headers(options.headers||{});
- const token=sessionStorage.getItem("pata_api_session");
+ const token=localStorage.getItem("pata_api_session")||sessionStorage.getItem("pata_api_session");
  if(token&&!headers.has("Authorization"))headers.set("Authorization","Bearer "+token);
  return fetch(API_BASE+path,{...options,headers,credentials:options.credentials||"include",cache:options.cache||"no-store"});
 }
@@ -692,7 +692,19 @@ document.querySelector("#discovery-list").addEventListener("click",async e=>{
  }
  catch(err){button.disabled=false;button.textContent="💗 Like profile";document.querySelector("#discovery-status").textContent=err.message}
 });
-document.querySelector("#forgot-password-btn")?.addEventListener("click",async()=>{const email=document.querySelector("#login-email").value.trim().toLowerCase();if(!email){openAccessForm("login");authMsg("Enter your registered email, then tap Forgot Password again.");return;}if(!supabaseReady||!supa){authMsg("Password reset is unavailable until secure email reset is configured. Contact support.");return;}const b=document.querySelector("#forgot-password-btn");b.disabled=true;try{const {error}=await supa.auth.resetPasswordForEmail(email,{redirectTo:location.origin+location.pathname});if(error)throw error;authMsg("Password reset email sent. Check your inbox and spam folder.");}catch(e){authMsg(e.message)}finally{b.disabled=false;}});document.querySelector("#register-btn").addEventListener("click",async()=>{
+document.querySelector("#forgot-password-btn")?.addEventListener("click",async()=>{
+ const email=document.querySelector("#login-email").value.trim().toLowerCase();
+ if(!email){openAccessForm("login");authMsg("Enter your account email in the Login form, then tap Forgot Password.");return;}
+ const button=document.querySelector("#forgot-password-btn");button.disabled=true;
+ try{if(supabaseReady){const {error}=await supa.auth.resetPasswordForEmail(email,{redirectTo:location.origin+location.pathname});if(error)throw error;authMsg("If an account matches that email, a recovery link has been sent.");}
+ else{const result=await apiRequest("/api/auth/forgot-password",{email});authMsg(result.message||"If an account matches that email, a recovery link has been sent.");}}
+ catch(e){authMsg(e.message)}finally{button.disabled=false;}
+});
+document.querySelector("#reset-password-btn")?.addEventListener("click",async()=>{
+ const token=new URLSearchParams(location.search).get("resetToken")||"",password=document.querySelector("#reset-new-password").value,confirm=document.querySelector("#reset-confirm-password").value,button=document.querySelector("#reset-password-btn");
+ if(password!==confirm){authMsg("The new passwords do not match.");return;}if(password.length<10){authMsg("Use at least 10 characters for your new password.");return;}
+ button.disabled=true;try{const result=await apiRequest("/api/auth/reset-password",{token,newPassword:password});authMsg(result.message||"Password changed. Sign in again.");document.querySelector("#reset-password-form").hidden=true;history.replaceState(null,"",location.pathname);openAccessForm("login");}catch(e){authMsg(e.message)}finally{button.disabled=false;}
+});document.querySelector("#register-btn").addEventListener("click",async()=>{
  const email=document.querySelector("#reg-email").value.trim().toLowerCase(),password=document.querySelector("#reg-pass").value,confirm=document.querySelector("#reg-confirm").value,adult=document.querySelector("#reg-adult").checked;
  if(password!==confirm){authMsg("Passwords do not match.");return}if(password.length<10){authMsg("Use at least 10 characters for your password.");return}if(!adult){authMsg("Confirm that you are 18 or older.");return}
  const b=document.querySelector("#register-btn");b.disabled=true;b.textContent="Creating account…";
@@ -702,14 +714,12 @@ document.querySelector("#forgot-password-btn")?.addEventListener("click",async()
    if(data.session){await supa.auth.signOut();}
    authMsg("Registration successful. Log in to take your live camera selfie first, then upload four different profile photos. All checks must pass before your account unlocks.");
   }else{
-   await apiRequest("/api/auth/register",{email,password,adult});
-   await apiRequest("/api/auth/logout",{});
-   authMsg("Registration successful. Next, log in, complete your permanent profile and upload your first profile photo. Add up to 6 clear photos; four-photo face matching runs first, then liveness; passing both automatically earns the verified badge.");
+   const created=await apiRequest("/api/auth/register",{email,password,adult});
+   renderAuth(created.member);authMsg("Registration successful. You are signed in on this device. Continue with account verification.");
+   await loadOnlineProfile();await loadMyPhotos();await refreshOnboardingGate();showJourneyPage("verification");
   }
-  renderAuth(null);
   document.querySelector("#login-email").value=email;
   document.querySelector("#reg-pass").value="";document.querySelector("#reg-confirm").value="";
-  openAccessForm("login");
  }catch(e){authMsg(e.message)}finally{b.disabled=false;b.textContent="Register"}
 });
 document.querySelector("#login-btn").addEventListener("click",async()=>{
@@ -745,6 +755,7 @@ document.querySelector("#save-profile").addEventListener("click",async()=>{
  }catch(e){document.querySelector("#profile-status").textContent=e.message;}finally{b.disabled=false;b.textContent="Save all 10 objectives";}
 });
 (async()=>{
+ const resetToken=new URLSearchParams(location.search).get("resetToken");if(resetToken){document.querySelector("#reset-password-form").hidden=false;authMsg("Enter a new password. This secure link expires after 30 minutes.");}
  try{
   if(supabaseReady){const {data:{session},error}=await supa.auth.getSession();if(error)throw error;renderAuth(session?.user||null);authMsg(session?.user?"Your Supabase session is active.":"Create an account or sign in.");if(session?.user){await loadOnlineProfile();await loadMyPhotos();await refreshOnboardingGate();if(!onboardingVerified)showJourneyPage("verification");else showJourneyPage("discovery");}}
   else{const data=await apiRequest("/api/auth/me");renderAuth(data.member);authMsg("Signed in through the current online service. Your existing session is active; use Admin Dashboard from your account menu whenever you want to return to administration.");await loadOnlineProfile();await loadMyPhotos();await refreshOnboardingGate();if(!onboardingVerified)showJourneyPage("verification");else showJourneyPage("discovery");}
