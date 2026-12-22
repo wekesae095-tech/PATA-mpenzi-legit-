@@ -1,14 +1,15 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { supportAssistantReply } from "../support-assistant.js";
+import { isSupportAIConfigured, supportAssistantReply } from "../support-assistant.js";
 
-test("AI support fails safely to an explicit fallback when no API key is configured", async () => {
+test("AI support safely falls back when no provider key is configured", async () => {
   const result = await supportAssistantReply({ memberMessage: "How do I update my profile?", env: {} });
   assert.equal(result.provider, "fallback");
-  assert.match(result.text, /live AI service is not connected/i);
+  assert.match(result.text, /live AI provider is not connected/i);
+  assert.equal(isSupportAIConfigured({}), false);
 });
 
-test("AI support sends a bounded transcript to the configured provider", async () => {
+test("AI support uses Groq GPT-OSS with the compatible chat completions endpoint", async () => {
   let request;
   const result = await supportAssistantReply({
     memberMessage: "How do I update my profile?",
@@ -16,23 +17,40 @@ test("AI support sends a bounded transcript to the configured provider", async (
       { sender_type: "member", body: "Hello" },
       { sender_type: "assistant", body: "Hi, how can I help?" }
     ],
-    env: { OPENAI_API_KEY: "test-secret", OPENAI_MODEL: "test-model" },
+    env: { GROQ_API_KEY: "groq-test-secret" },
     fetchImpl: async (url, options) => {
       request = { url, options };
       return { ok: true, json: async () => ({ choices: [{ message: { content: "  Open Profile, then Edit.  " } }] }) };
     }
   });
-  assert.equal(result.provider, "openai");
+  assert.equal(result.provider, "groq");
   assert.equal(result.text, "Open Profile, then Edit.");
-  assert.equal(request.url, "https://api.openai.com/v1/chat/completions");
-  assert.equal(request.options.headers.Authorization, "Bearer test-secret");
+  assert.equal(request.url, "https://api.groq.com/openai/v1/chat/completions");
+  assert.equal(request.options.headers.Authorization, "Bearer groq-test-secret");
   const body = JSON.parse(request.options.body);
-  assert.equal(body.model, "test-model");
+  assert.equal(body.model, "openai/gpt-oss-120b");
+  assert.equal(body.max_completion_tokens, 450);
   assert.equal(body.messages.at(-1).content, "How do I update my profile?");
+  assert.equal(isSupportAIConfigured({ GROQ_API_KEY: "x" }), true);
+});
+
+test("OpenAI remains a supported fallback provider", async () => {
+  let request;
+  const result = await supportAssistantReply({
+    memberMessage: "Help",
+    env: { OPENAI_API_KEY: "openai-test-secret", OPENAI_MODEL: "test-model" },
+    fetchImpl: async (url, options) => {
+      request = { url, options };
+      return { ok: true, json: async () => ({ choices: [{ message: { content: "Here is help." } }] }) };
+    }
+  });
+  assert.equal(result.provider, "openai");
+  assert.equal(request.url, "https://api.openai.com/v1/chat/completions");
+  assert.equal(JSON.parse(request.options.body).model, "test-model");
 });
 
 test("AI provider errors and empty responses are rejected for owner escalation", async () => {
-  const env = { OPENAI_API_KEY: "test-secret" };
+  const env = { GROQ_API_KEY: "test-secret" };
   await assert.rejects(
     supportAssistantReply({ memberMessage: "Help", env, fetchImpl: async () => ({ ok: false, json: async () => ({}) }) }),
     /AI provider request failed/
