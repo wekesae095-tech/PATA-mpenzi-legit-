@@ -1617,11 +1617,8 @@ app.post("/api/admin/support/:id/resolve",requireAuth,requireSupportOwner,async(
 });
 
 app.get("/api/integrations/status",requireAuth,async(_req,res)=>{
- const paymentProviderConfigured=!!(process.env.MPESA_CONSUMER_KEY&&process.env.MPESA_CONSUMER_SECRET&&process.env.MPESA_PASSKEY&&process.env.MPESA_SHORTCODE);
- const livekit=!!(process.env.LIVEKIT_URL&&process.env.LIVEKIT_API_KEY&&process.env.LIVEKIT_API_SECRET);
- const openai=!!process.env.OPENAI_API_KEY;
- const didit=!!(process.env.DIDIT_API_KEY&&process.env.DIDIT_WORKFLOW_ID&&process.env.DIDIT_WEBHOOK_SECRET);
  res.set("Cache-Control","no-store");
- res.json({payments:{configured:paymentProviderConfigured,provider:"M-Pesa Till/Pochi instructions",mode:"instructions_only"},liveStreaming:{configured:livekit},aiSupport:{configured:openai},identityVerification:{configured:didit,provider:"Didit",mode:didit?"hosted_v3":"not_configured",faceMatchAndLiveness:didit}});
+ // Keep authenticated and public readiness responses aligned. Never expose credentials.
+ res.json(getIntegrationStatus());
 });
 app.use((_req,res)=>res.status(404).json({error:"Not found"}));
