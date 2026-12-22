@@ -92,7 +92,7 @@ async function refreshCalls(){
 $("start").onclick=async()=>{const id=$("match").value;if(!id)return;const b=$("start");b.disabled=true;show("Calling your match…");try{const r=await api("/api/calls","POST",{recipientId:id,mode:$("mode").value});show(r.message||"Call request sent.");await refreshCalls()}catch(e){show(e.message)}finally{b.disabled=false}};
 $("end").onclick=endCall;$("refresh").onclick=async()=>{await refreshCalls();show("Calls refreshed.")};
 async function init(){
- try{const me=await api("/api/auth/me");window.memberId=me.member.id;const integrations=await api("/api/integrations/status");liveKitReady=!!integrations.liveStreaming?.configured;await loadMatches();await refreshCalls();if(liveKitReady)show("Signed in. Calls are ready for your verified matches.");else show("Your account is signed in, but secure calling is not enabled on the server yet. No call requests or paid allowances will be created.")}catch(e){show(e.message+" Sign in through the main app, then return here.")}
+ try{const me=await api("/api/auth/me");window.memberId=me.member.id;const readiness=await api("/readyz");liveKitReady=!!readiness.ok&&readiness.database==="connected"&&!!readiness.integrations?.livekit;await loadMatches();await refreshCalls();if(liveKitReady)show("Signed in. Calls are ready for your verified matches.");else show("Your account is signed in, but secure calling is not enabled on the server yet. No call requests or paid allowances will be created.")}catch(e){show(e.message+" Sign in through the main app, then return here.")}
  pollHandle=setInterval(refreshCalls,2500);
 }
 window.addEventListener("beforeunload",()=>{if(pollHandle)clearInterval(pollHandle);if(activeRoom)activeRoom.disconnect();stopTimer()});
