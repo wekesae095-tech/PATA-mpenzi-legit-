@@ -946,7 +946,7 @@ function showJourneyPage(page){
  if(page==="discovery"){const id=document.querySelector("#discovery-member-id");if(id&&currentMemberId)id.textContent="Your Discovery ID: PML-"+String(currentMemberId).replace(/-/g,"").slice(0,8).toUpperCase();discoveryPanel.scrollIntoView({behavior:"smooth",block:"start"});}
  else if(page==="chats"){document.body.classList.add("page-discovery");document.body.classList.remove("page-live","page-hub");loadMatches();const matches=document.querySelector("#matches-list");if(matches){matches.scrollIntoView({behavior:"smooth",block:"center"});document.querySelector("#matches-status").textContent="Choose Open chat beside a mutual match. Type your message below and tap Send message.";} }
  else if(page==="live")livePanel.scrollIntoView({behavior:"smooth",block:"start"});
- else{renderHubPage(page);if(page==="profile"){const editor=document.querySelector("#member-profile-card");if(editor){editor.style.display="block";memberHub.querySelector("#hub-content").append(editor);}}memberHub.scrollIntoView({behavior:"smooth",block:"start");}
+ else{renderHubPage(page);if(page==="profile"){const editor=document.querySelector("#member-profile-card");if(editor){editor.style.display="block";memberHub.querySelector("#hub-content").append(editor);}}memberHub.scrollIntoView({behavior:"smooth",block:"start"});}
 }
 journey.querySelectorAll("button").forEach(b=>b.addEventListener("click",()=>{if(b.dataset.page==="calls"){window.location.href="./calls.html";return;}showJourneyPage(b.dataset.page)}));
 document.querySelector("#open-profile").addEventListener("click",()=>{document.querySelector("#account-menu").open=false;showJourneyPage("profile")});
