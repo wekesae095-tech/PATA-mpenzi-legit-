@@ -600,17 +600,9 @@ function stopChatRealtime(){
 async function openChat(memberId,name){
  stopChatRealtime();
  activeChatMember=memberId;document.querySelector("#chat-heading").textContent="Chat with "+name;
- if(supabaseReady&&supa){
-  activeChatChannel=supa.channel("private-chat-"+[currentMemberId,memberId].sort().join("-"))
-   .on("postgres_changes",{event:"INSERT",schema:"public",table:"messages"},payload=>{
-    const m=payload.new||{};
-    if(activeChatMember&&(m.sender_id===activeChatMember||m.sender_id===currentMemberId)&&
-       (m.recipient_id===activeChatMember||m.recipient_id===currentMemberId))loadChatMessages();
-   }).subscribe();
- }else{
-  // Render API fallback: keep both sides in sync even without Supabase credentials.
-  activeChatPollTimer=setInterval(()=>{if(activeChatMember===memberId)loadChatMessages()},2500);
- }
+ // All conversation reads use the authenticated API so verification, mutual-match,
+ // block and ownership checks are identical for every account provider.
+ activeChatPollTimer=setInterval(()=>{if(activeChatMember===memberId)loadChatMessages()},2500);
  document.querySelector("#chat-panel").hidden=false;document.querySelector("#chat-status").textContent="Loading conversation…";
  await loadChatMessages();document.querySelector("#chat-panel").scrollIntoView({behavior:"smooth",block:"nearest"});
 }
@@ -618,13 +610,7 @@ async function loadChatMessages(){
  if(!activeChatMember)return;
  const box=document.querySelector("#chat-messages");box.replaceChildren();
  try{
-  let messages=[];
-  if(supabaseReady){
-   const {data,error}=await supa.from("messages").select("id,sender_id,recipient_id,body,created_at").or("and(sender_id.eq."+currentMemberId+",recipient_id.eq."+activeChatMember+"),and(sender_id.eq."+activeChatMember+",recipient_id.eq."+currentMemberId+")").order("created_at",{ascending:true});
-   if(error)throw error;messages=data;
-  }else{
-   ({messages=[]}=await apiRequest("/api/messages/"+encodeURIComponent(activeChatMember)));
-  }
+  const {messages=[]}=await apiRequest("/api/messages/"+encodeURIComponent(activeChatMember));
   if(!messages.length){const empty=document.createElement("p");empty.className="muted";empty.textContent="Say hello and start your conversation.";box.append(empty)}
   messages.forEach(m=>{const bubble=document.createElement("div");bubble.style.cssText="padding:9px 12px;border-radius:12px;background:"+(m.sender_id===currentMemberId?"#63304b":"#302536")+";justify-self:"+(m.sender_id===currentMemberId?"end":"start");bubble.style.maxWidth="88%";bubble.textContent=m.body;box.append(bubble)});
   document.querySelector("#chat-status").textContent="Messages are private to this matched conversation.";
@@ -640,8 +626,9 @@ document.querySelector("#send-message").addEventListener("click",async()=>{
  if(!activeChatMember||!body)return;if(body.length>105){document.querySelector("#chat-status").textContent="Messages are limited to 105 characters.";return}
  button.disabled=true;
  try{
-  if(supabaseReady){const {error}=await supa.from("messages").insert({sender_id:currentMemberId,recipient_id:activeChatMember,body});if(error)throw error;}
-  else await apiRequest("/api/messages",{recipientId:activeChatMember,body});
+  // The API atomically enforces verified-member access, mutual match, blocks,
+  // active paid message allowance, 105-character limit and database persistence.
+  await apiRequest("/api/messages",{recipientId:activeChatMember,body});
   input.value="";document.querySelector("#chat-count").textContent="0/105";await loadChatMessages()
  }
  catch(e){document.querySelector("#chat-status").textContent=e.message}
