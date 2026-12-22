@@ -19,6 +19,12 @@ import { getIntegrationStatus } from "./integration-status.js";
 const app = express();
 const { Pool } = pg;
 const PORT = process.env.PORT || 10000;
+// Start the HTTP listener before loading middleware and running database migrations.
+app.get("/healthz", (_req,res) => {
+  res.set("Cache-Control","no-store");
+  res.json({ ok:true, status:"alive", version:process.env.RENDER_GIT_COMMIT||"unknown" });
+});
+app.listen(PORT,"0.0.0.0",()=>console.log("Pata Mpenzi API listening on "+PORT));
 const DATABASE_URL = process.env.DATABASE_URL;
 const JWT_SECRET = process.env.JWT_SECRET;
 const APP_ORIGIN = process.env.APP_ORIGIN || "https://pata-mpenzi-legit.onrender.com";
@@ -59,11 +65,6 @@ const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 10, standardHea
 const cookieOptions = { httpOnly: true, secure: true, sameSite: "none", path: "/", maxAge: 30 * 24 * 60 * 60 * 1000 };
 
 let databaseSchemaReady = false;
-// Start the HTTP process before database migrations so Render can check liveness.
-app.get("/healthz", (_req,res) => {
-  res.set("Cache-Control","no-store");
-  res.json({ ok:true, status:"alive", version:process.env.RENDER_GIT_COMMIT||"unknown" });
-});
 app.get("/readyz", async (_req,res) => {
   if (!databaseSchemaReady) {
     res.set("Cache-Control","no-store");
@@ -104,8 +105,6 @@ app.use((req,res,next) => {
   }
   next();
 });
-app.listen(PORT,"0.0.0.0",()=>console.log("Pata Mpenzi API listening on "+PORT));
-
 await pool.query(`
   CREATE TABLE IF NOT EXISTS members (
     id UUID PRIMARY KEY,
