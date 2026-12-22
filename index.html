@@ -418,6 +418,12 @@ async function apiRequest(path,body){
   throw error;
  }finally{clearTimeout(timeout);}
 }
+async function apiFetch(path,options={}){
+ const headers=new Headers(options.headers||{});
+ const token=sessionStorage.getItem("pata_api_session");
+ if(token&&!headers.has("Authorization"))headers.set("Authorization","Bearer "+token);
+ return fetch(API_BASE+path,{...options,headers,credentials:options.credentials||"include",cache:options.cache||"no-store"});
+}
 function authMsg(s){document.querySelector("#auth-message").textContent=s}
 function openAccessForm(mode){const reg=document.querySelector("#register-form"),login=document.querySelector("#login-form");reg.hidden=mode!=="register";login.hidden=mode!=="login";document.querySelector("#auth-panel").scrollIntoView({behavior:"smooth",block:"start"});setTimeout(()=>document.querySelector(mode==="register"?"#reg-email":"#login-email").focus(),250)}
 let currentMemberId=null;
@@ -438,7 +444,7 @@ async function removeMyPhoto(row){
  if(!window.confirm("Remove this profile photo?"))return;
  const status=document.querySelector("#photo-upload-status");
  try{
-  const response=await fetch(API_BASE+"/api/profile/photos/"+encodeURIComponent(row.id),{method:"DELETE",credentials:"include"});
+  const response=await apiFetch("/api/profile/photos/"+encodeURIComponent(row.id),{method:"DELETE"});
   const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.error||"Could not remove photo.");
   await loadMyPhotos();await loadDiscovery();
  }catch(e){status.textContent="Could not remove photo: "+e.message}
@@ -449,10 +455,10 @@ async function loadMyPhotos(){
  myPhotoRows=[];preview.replaceChildren();
  if(!currentMemberId){status.textContent="Sign in to upload and manage your profile photos.";return}
  try{
-  const response=await fetch(API_BASE+"/api/profile/photos",{credentials:"include"});
+  const response=await apiFetch("/api/profile/photos");
   const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.error||"Could not load photos.");
   for(const row of (data.photos||[])){
-   const photoResponse=await fetch(API_BASE+"/api/profile/photos/"+encodeURIComponent(row.id),{credentials:"include"});
+   const photoResponse=await apiFetch("/api/profile/photos/"+encodeURIComponent(row.id));
    if(!photoResponse.ok)continue;
    const objectUrl=URL.createObjectURL(await photoResponse.blob());
    myPhotoRows.push({...row,objectUrl});
@@ -478,11 +484,11 @@ document.querySelector("#profile-photos").addEventListener("change",async e=>{
    const bitmap=await createImageBitmap(file),scale=Math.min(1,1600/Math.max(bitmap.width,bitmap.height)),canvas=document.createElement("canvas");
    canvas.width=Math.max(1,Math.round(bitmap.width*scale));canvas.height=Math.max(1,Math.round(bitmap.height*scale));canvas.getContext("2d").drawImage(bitmap,0,0,canvas.width,canvas.height);bitmap.close();
    const jpeg=await new Promise(resolve=>canvas.toBlob(resolve,"image/jpeg",.88));if(!jpeg)throw new Error("Could not prepare this photo as JPEG.");if(jpeg.size>8*1024*1024)throw new Error("Converted photo exceeds 8 MB.");
-   const response=await fetch(API_BASE+"/api/profile/photos",{method:"POST",credentials:"include",headers:{"Content-Type":"image/jpeg"},body:jpeg});
+   const response=await apiFetch("/api/profile/photos",{method:"POST",headers:{"Content-Type":"image/jpeg"},body:jpeg});
    const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.error||"Photo upload failed.");
   }
   status.textContent="Photos saved securely. Your first photo is the main profile picture.";
-  await loadMyPhotos();if(myPhotoRows.length>=4&&window.pendingOnboardingSelfieBlob){status.textContent="Four photos saved. Submitting your selfie and four photos for private administrator review…";try{const check=await fetch(API_BASE+"/api/verification/selfie",{method:"POST",credentials:"include",headers:{"Content-Type":"image/jpeg","X-Biometric-Consent":"granted"},body:window.pendingOnboardingSelfieBlob});const result=await check.json().catch(()=>({}));if(!check.ok)throw new Error(result.error||"Face-match check failed.");window.pendingOnboardingSelfieBlob=null;
+  await loadMyPhotos();if(myPhotoRows.length>=4&&window.pendingOnboardingSelfieBlob){status.textContent="Four photos saved. Submitting your selfie and four photos for private administrator review…";try{const check=await apiFetch("/api/verification/selfie",{method:"POST",headers:{"Content-Type":"image/jpeg","X-Biometric-Consent":"granted"},body:window.pendingOnboardingSelfieBlob});const result=await check.json().catch(()=>({}));if(!check.ok)throw new Error(result.error||"Face-match check failed.");window.pendingOnboardingSelfieBlob=null;
 if(result.verified){onboardingVerified=true;await refreshOnboardingGate();status.textContent=result.message||"Identity check complete.";showJourneyPage("discovery");}
 else if(result.verificationUrl){
  let target;
@@ -534,7 +540,7 @@ async function getDiscoveryPhotos(profiles){
  for(const profile of profiles){
   const id=profile.id||profile.member_id,urls=[];
   for(const photoId of (profile.photo_ids||[]).slice(0,6)){
-   const response=await fetch(API_BASE+"/api/profile/photos/"+encodeURIComponent(photoId),{credentials:"include"});
+   const response=await apiFetch("/api/profile/photos/"+encodeURIComponent(photoId));
    if(response.ok)urls.push(URL.createObjectURL(await response.blob()));
   }
   if(urls.length)map.set(id,urls);
@@ -860,7 +866,7 @@ async function renderHubPage(page){
    const out=content.querySelector("#account-export-result"),button=content.querySelector("#account-export");button.disabled=true;out.textContent="Preparing your export…";
    try{
     if(supabaseReady)throw new Error("Data export for the connected Supabase account is not yet enabled.");
-    const response=await fetch(API_BASE+"/api/account/export",{credentials:"include"});
+    const response=await apiFetch("/api/account/export");
     if(!response.ok){const data=await response.json().catch(()=>({}));throw new Error(data.error||"Export could not be created.")}
     const blob=await response.blob(),url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="pata-mpenzi-account-export.json";a.click();URL.revokeObjectURL(url);out.textContent="Your account export is ready.";
    }catch(e){out.textContent=e.message}finally{button.disabled=false}
@@ -911,7 +917,7 @@ async function renderHubPage(page){
   content.querySelector("#verify-start").onclick=async()=>{try{if(!navigator.mediaDevices?.getUserMedia)throw new Error("Camera access requires HTTPS and a supported browser.");stopCamera();cameraStream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:"user",width:{ideal:1280},height:{ideal:1280}}});video.srcObject=cameraStream;video.style.display="block";preview.style.display="none";capture.disabled=false;cameraStatus.textContent="Camera is ready. Position your face in the frame and take a selfie.";}catch(e){cameraStatus.textContent="Camera could not open: "+e.message;}};
   capture.onclick=()=>{if(!cameraStream||!video.videoWidth){cameraStatus.textContent="Wait for the camera preview, then try again.";return;}const canvas=content.querySelector("#verify-canvas");canvas.width=video.videoWidth;canvas.height=video.videoHeight;canvas.getContext("2d").drawImage(video,0,0);canvas.toBlob(blob=>{capturedSelfieBlob=blob;submitSelfie.disabled=!blob;},"image/jpeg",.88);preview.src=canvas.toDataURL("image/jpeg",.88);preview.style.display="block";video.style.display="none";stopCamera();retake.disabled=false;cameraStatus.textContent="Selfie captured. Submit securely for automatic Didit face matching and live liveness verification. Your account stays locked until the provider confirms a pass.";};
   retake.onclick=()=>{preview.style.display="none";content.querySelector("#verify-start").click();};
-  submitSelfie.onclick=async()=>{if(!capturedSelfieBlob){cameraStatus.textContent="Capture a selfie first.";return;}if(!content.querySelector("#biometric-consent").checked){cameraStatus.textContent="Please read the biometric privacy notice and tick the consent box.";return;}if(myPhotoRows.length<4){window.pendingOnboardingSelfieBlob=capturedSelfieBlob;cameraStatus.textContent="Live selfie captured securely for this onboarding step. Next, upload four different photos of yourself.";showJourneyPage("profile");return;}submitSelfie.disabled=true;cameraStatus.textContent="Starting automatic liveness and face-match verification…";try{const response=await fetch(API_BASE+"/api/verification/selfie",{method:"POST",credentials:"include",headers:{"Content-Type":"image/jpeg","X-Biometric-Consent":"granted"},body:capturedSelfieBlob});const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.error||"Verification submission failed.");window.pendingOnboardingSelfieBlob=null;cameraStatus.textContent=data.message||"Automatic identity check started.";content.querySelector("#verify-status").textContent="Automatic verification: "+(data.verification?.status||"pending");preview.style.display="none";capturedSelfieBlob=null;retake.disabled=true;if(data.verificationUrl){let target;try{target=new URL(data.verificationUrl);}catch{throw new Error("Didit returned an invalid secure verification link.");}if(!["https://verify.didit.me","https://verification.didit.me"].includes(target.origin))throw new Error("The verification link did not come from the trusted Didit domain.");window.location.assign(target.href);return;}await refreshOnboardingGate();showJourneyPage("verification");}catch(e){cameraStatus.textContent="Submission failed: "+e.message;submitSelfie.disabled=false;}};
+  submitSelfie.onclick=async()=>{if(!capturedSelfieBlob){cameraStatus.textContent="Capture a selfie first.";return;}if(!content.querySelector("#biometric-consent").checked){cameraStatus.textContent="Please read the biometric privacy notice and tick the consent box.";return;}if(myPhotoRows.length<4){window.pendingOnboardingSelfieBlob=capturedSelfieBlob;cameraStatus.textContent="Live selfie captured securely for this onboarding step. Next, upload four different photos of yourself.";showJourneyPage("profile");return;}submitSelfie.disabled=true;cameraStatus.textContent="Starting automatic liveness and face-match verification…";try{const response=await apiFetch("/api/verification/selfie",{method:"POST",headers:{"Content-Type":"image/jpeg","X-Biometric-Consent":"granted"},body:capturedSelfieBlob});const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.error||"Verification submission failed.");window.pendingOnboardingSelfieBlob=null;cameraStatus.textContent=data.message||"Automatic identity check started.";content.querySelector("#verify-status").textContent="Automatic verification: "+(data.verification?.status||"pending");preview.style.display="none";capturedSelfieBlob=null;retake.disabled=true;if(data.verificationUrl){let target;try{target=new URL(data.verificationUrl);}catch{throw new Error("Didit returned an invalid secure verification link.");}if(!["https://verify.didit.me","https://verification.didit.me"].includes(target.origin))throw new Error("The verification link did not come from the trusted Didit domain.");window.location.assign(target.href);return;}await refreshOnboardingGate();showJourneyPage("verification");}catch(e){cameraStatus.textContent="Submission failed: "+e.message;submitSelfie.disabled=false;}};
 
   try{
    const r=await apiRequest("/api/verification");
