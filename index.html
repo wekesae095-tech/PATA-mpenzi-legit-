@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#09070b"><meta name="description" content="Pata Mpenzi Legit — Love, Chat, Connect, Belong"><meta name="app-build" content="pata-main-release-2026-12-22-health-timeout-fix">
+<meta name="theme-color" content="#09070b"><meta name="description" content="Pata Mpenzi Legit — Love, Chat, Connect, Belong"><meta name="app-build" content="pata-main-release-2026-12-22-readiness-endpoint-fix">
 <title>Pata Mpenzi Legit ❤️</title>
 <link rel="manifest" href="./manifest.webmanifest"><link rel="icon" href="./icons/pata-icon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="./icons/pata-icon.svg">
 <style>
@@ -1027,7 +1027,7 @@ if("serviceWorker" in navigator && location.protocol.startsWith("http")) navigat
   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),10000);
   apiPill.dataset.state="";apiLabel.textContent="Account server: checking";
   try{
-   const response=await fetch(API_BASE+"/healthz",{method:"GET",cache:"no-store",credentials:"omit",signal:controller.signal});
+   const response=await fetch(API_BASE+"/readyz",{method:"GET",cache:"no-store",credentials:"omit",signal:controller.signal});
    const data=await response.json().catch(()=>({}));
    if(!response.ok||!data.ok||data.database!=="connected")throw new Error("Service returned "+response.status);
    apiPill.dataset.state="good";apiLabel.textContent="Account server: connected";
