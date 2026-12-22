@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#09070b"><meta name="description" content="Pata Mpenzi Legit — Love, Chat, Connect, Belong"><meta name="app-build" content="pata-main-release-2026-12-22-refresh1">
+<meta name="theme-color" content="#09070b"><meta name="description" content="Pata Mpenzi Legit — Love, Chat, Connect, Belong"><meta name="app-build" content="pata-main-release-2026-12-22-messaging1">
 <title>Pata Mpenzi Legit ❤️</title>
 <link rel="manifest" href="./manifest.webmanifest"><link rel="icon" href="./icons/pata-icon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="./icons/pata-icon.svg">
 <style>
@@ -801,7 +801,7 @@ async function renderHubPage(page){
  memberHub.querySelector("#hub-title").textContent=titles[page]||"Member services";
  const content=memberHub.querySelector("#hub-content"),status=memberHub.querySelector("#hub-status");
  content.replaceChildren();status.textContent="Loading…";
- if(page==="chats"){content.textContent="Open Dating to view mutual matches and private conversations. Messages are limited to 105 characters.";status.textContent="No free messages; paid entitlement required.";return;}
+ if(page==="chats"){content.textContent="Your private conversations are shown under Discovery → Your matches. Choose Open chat beside a mutual match to write a message. Messages are limited to 105 characters and require an active message allowance.";status.textContent="Secure matched-member messaging";return;}
  if(page==="live"){
   content.innerHTML='<div class="mini-card"><h3>🔴 Live Streaming</h3><p class="muted">LiveKit media connection. Creators need an approved camera-evidence review and active creator pass; viewers need an active viewer pass.</p><button class="action" id="live-create">Start creator broadcast</button><button class="action ghost" id="live-refresh">Refresh live rooms</button><div id="live-room-list" class="feature-grid"></div><div id="live-media" class="mini-card" style="display:none;margin-top:12px"><h4>Live room</h4><div id="live-video-grid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px"></div><button class="action ghost" id="live-leave">Leave room</button></div><p id="live-feedback" class="muted" aria-live="polite"></p></div><p class="muted">No ads. No photo or video downloads. Safety reporting and moderation are required before launch.</p>';
   const feedback=content.querySelector("#live-feedback"),list=content.querySelector("#live-room-list");
@@ -944,8 +944,9 @@ function showJourneyPage(page){
  document.body.classList.toggle("page-hub",!["discovery","live"].includes(page));
  journey.querySelectorAll("button").forEach(b=>b.classList.toggle("active",b.dataset.page===page));
  if(page==="discovery"){const id=document.querySelector("#discovery-member-id");if(id&&currentMemberId)id.textContent="Your Discovery ID: PML-"+String(currentMemberId).replace(/-/g,"").slice(0,8).toUpperCase();discoveryPanel.scrollIntoView({behavior:"smooth",block:"start"});}
+ else if(page==="chats"){document.body.classList.add("page-discovery");document.body.classList.remove("page-live","page-hub");loadMatches();const matches=document.querySelector("#matches-list");if(matches){matches.scrollIntoView({behavior:"smooth",block:"center"});document.querySelector("#matches-status").textContent="Choose Open chat beside a mutual match. Type your message below and tap Send message.";} }
  else if(page==="live")livePanel.scrollIntoView({behavior:"smooth",block:"start"});
- else{renderHubPage(page);if(page==="profile"){const editor=document.querySelector("#member-profile-card");if(editor){editor.style.display="block";memberHub.querySelector("#hub-content").append(editor);}}memberHub.scrollIntoView({behavior:"smooth",block:"start"});}
+ else{renderHubPage(page);if(page==="profile"){const editor=document.querySelector("#member-profile-card");if(editor){editor.style.display="block";memberHub.querySelector("#hub-content").append(editor);}}memberHub.scrollIntoView({behavior:"smooth",block:"start");}
 }
 journey.querySelectorAll("button").forEach(b=>b.addEventListener("click",()=>{if(b.dataset.page==="calls"){window.location.href="./calls.html";return;}showJourneyPage(b.dataset.page)}));
 document.querySelector("#open-profile").addEventListener("click",()=>{document.querySelector("#account-menu").open=false;showJourneyPage("profile")});
