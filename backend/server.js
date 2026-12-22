@@ -412,7 +412,7 @@ async function requireMemberVerified(req,res,next){
     (SELECT created_at FROM verification_requests WHERE member_id=$1 ORDER BY created_at DESC LIMIT 1) AS verification_at
   `,[req.member.id]);
   const v=result.rows[0]||{};
-  const approved=v.verification_status==="approved"&&(v.review_method==="manual"||(v.face_match_passed===true&&v.liveness_passed===true))&&Number(v.photo_count)>=4&&v.verification_at&&(!v.latest_photo_at||new Date(v.verification_at)>=new Date(v.latest_photo_at));
+  const approved=v.verification_status==="approved"&&v.face_match_passed===true&&v.liveness_passed===true&&Number(v.photo_count)===4&&v.verification_at&&(!v.latest_photo_at||new Date(v.verification_at)>=new Date(v.latest_photo_at));
   if(!approved)return res.status(403).json({error:"Complete four-photo camera verification before using member sections.",code:"MEMBER_VERIFICATION_REQUIRED",requiredPhotos:4,uploadedPhotos:Number(v.photo_count||0),verificationStatus:v.verification_status||"not_submitted"});
   return next();
  }catch(e){console.error("member verification gate failed",e.message);return res.status(503).json({error:"Verification status is temporarily unavailable. Please try again."})}
@@ -1150,7 +1150,7 @@ app.post("/api/webhooks/didit",async(req,res)=>{
  }catch(e){console.error("Didit webhook processing failed",e.message);return res.status(500).json({error:"Could not process verification decision."});}
 });
 app.get("/api/verification",requireAuth,async(req,res)=>{
- try{const r=await pool.query("SELECT id,status,review_method,face_match_passed,liveness_passed,created_at,reviewed_at FROM verification_requests WHERE member_id=$1 ORDER BY created_at DESC LIMIT 1",[req.member.id]);const v=r.rows[0]||null;res.json({verification:v,verified:!!(v?.status==="approved"&&(v.review_method==="manual"||(v.face_match_passed&&v.liveness_passed)))})}
+ try{const r=await pool.query("SELECT id,status,review_method,face_match_passed,liveness_passed,created_at,reviewed_at FROM verification_requests WHERE member_id=$1 ORDER BY created_at DESC LIMIT 1",[req.member.id]);const v=r.rows[0]||null;res.json({verification:v,verified:!!(v?.status==="approved"&&v.face_match_passed===true&&v.liveness_passed===true)})}
  catch(e){res.status(500).json({error:"Could not load verification status."})}
 });
 app.post("/api/verification",requireAuth,async(req,res)=>{
@@ -1448,8 +1448,7 @@ app.post("/api/admin/verification/:id/review",requireAuth,requireAdmin,requireAd
    FROM verification_requests v WHERE v.id=$1`,[req.params.id]);
   if(!prior.rowCount)return res.status(404).json({error:"Verification request not found."});
   const v=prior.rows[0];
-  if(req.body.status==="approved"&&v.review_method==="manual"&&(v.photos!==4||!v.has_selfie))return res.status(400).json({error:"Manual approval requires one private selfie and exactly four profile photos."});
-  if(req.body.status==="approved"&&v.review_method!=="manual"&&(v.face_match_passed!==true||v.liveness_passed!==true||v.cleared!==4))return res.status(400).json({error:"Automated approval requires all four provider face-match checks and liveness to pass."});
+  if(req.body.status==="approved"&&(v.face_match_passed!==true||v.liveness_passed!==true||v.cleared!==4||v.photos!==4||!v.has_selfie))return res.status(400).json({error:"Approval requires a private selfie, exactly four profile photos, four approved provider face matches and a passed liveness check. Human review cannot bypass these checks."});
   const r=await pool.query("UPDATE verification_requests SET status=$1,reviewer_id=$2,reviewer_note=$3,reviewed_at=NOW() WHERE id=$4 RETURNING id,member_id,status,review_method",[req.body.status,req.member.id,String(req.body.note||"").slice(0,500),req.params.id]);
   if(!r.rowCount)return res.status(404).json({error:"Verification request not found."});
   await audit(req.member.id,"verification.reviewed",String(req.params.id),{status:req.body.status,method:v.review_method,manualHumanReview:v.review_method==="manual"});
