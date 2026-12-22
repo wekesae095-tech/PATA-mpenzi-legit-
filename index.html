@@ -907,7 +907,14 @@ async function renderHubPage(page){
   }catch(e){content.querySelector("#verify-status").textContent=e.message;}
   let checks=null;
   try{
-   checks=await apiRequest("/api/integrations/status");
+   const readiness=await apiRequest("/readyz");
+   const configured=readiness.integrations||{};
+   checks={
+    payments:{configured:!!configured.paymentConfirmation,mode:configured.mpesaEnvironment||"sandbox"},
+    liveStreaming:{configured:!!configured.livekit},
+    aiSupport:{configured:!!configured.aiSupport},
+    identityVerification:{configured:!!configured.didit}
+   };
    const rows=[
     ["M-Pesa payments",checks.payments?.configured?(checks.payments.mode==="sandbox"?"Connected · sandbox":"Connected · "+checks.payments.mode):"Till/Pochi instructions only · trusted confirmation not connected"],
     ["Live streaming",checks.liveStreaming?.configured?"Provider credentials present":"Needs LiveKit credentials"],
