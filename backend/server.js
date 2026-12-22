@@ -29,6 +29,9 @@ app.use(helmet({ crossOriginResourcePolicy: { policy: "cross-origin" } }));
 const allowedOrigins = new Set([APP_ORIGIN, ...(process.env.APP_ORIGINS || "").split(",").map(value => value.trim()).filter(Boolean)]);
 function isAllowedOrigin(origin) {
   if (!origin) return false;
+  // The production frontend is served from Render. Keep this exact origin
+  // allowed even if APP_ORIGIN still contains a retired preview hostname.
+  if (origin === "https://pata-mpenzi-legit.onrender.com") return true;
   if (allowedOrigins.has(origin)) return true;
   try {
     const url = new URL(origin);
