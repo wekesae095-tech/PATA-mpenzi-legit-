@@ -30,6 +30,11 @@ jobs:
         run: node --check backend/server.js
       - name: Run backend unit tests
         run: cd backend && npm test
+      - name: Require AI and fresh-database regression tests
+        run: |
+          test -s backend/support-assistant.js
+          test -s backend/test/support-assistant.test.js
+          test -s backend/test/schema-migration-order.test.js
       - name: Verify hosting and database migration files
         run: |
           test -s _headers
