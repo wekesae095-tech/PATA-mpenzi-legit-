@@ -760,7 +760,7 @@ if(authPanel&&welcomePanel){mainApp.insertBefore(authPanel,welcomePanel);welcome
 const journey=document.createElement("nav");
 journey.className="journey-nav";
 journey.setAttribute("aria-label","Main app pages");
-journey.innerHTML='<button type="button" data-page="discovery" class="active"><span>💞</span><b>Discovery</b></button><button type="button" data-page="live"><span>🔴</span><b>Live Streaming</b></button><button type="button" data-page="night"><span>🌙</span><b>Night Session</b></button><button type="button" data-page="chats"><span>💬</span><b>Messages</b></button><button type="button" data-page="calls"><span>📞</span><b>Calls</b></button><button type="button" data-page="gifts"><span>🎁</span><b>Gifts</b></button><button type="button" data-page="plans"><span>💎</span><b>Plans</b></button><button type="button" data-page="wallet"><span>👛</span><b>Wallet</b></button><button type="button" data-page="profile"><span>👤</span><b>Profile</b></button>';
+journey.innerHTML='<button type="button" data-page="discovery" class="active"><span>💞</span><b>Discovery</b></button><button type="button" data-page="live"><span>🔴</span><b>Live Streaming</b></button><button type="button" data-page="night"><span>🌙</span><b>Night Session</b></button><button type="button" data-page="chats"><span>💬</span><b>Messages</b></button><button type="button" data-page="calls"><span>📞</span><b>Calls</b></button><button type="button" data-page="gifts"><span>🎁</span><b>Gifts</b></button><button type="button" data-page="plans"><span>💎</span><b>Plans</b></button><button type="button" data-page="wallet"><span>👛</span><b>Wallet</b></button><button type="button" data-page="profile"><span>👤</span><b>Profile</b></button><button type="button" data-page="verification"><span>🛡️</span><b>Verify</b></button>';
 authPanel.insertAdjacentElement("afterend",journey);
 const memberHub=document.createElement("section");
 memberHub.id="member-hub";memberHub.className="room";memberHub.style.display="none";
@@ -970,7 +970,7 @@ function showJourneyPage(page){
  if(!onboardingVerified&&!["profile","verification"].includes(page)){page=window.pendingOnboardingSelfieBlob?"profile":"verification";}
  // Hide every member-service tab until verification has actually passed.
  journey.querySelectorAll("button[data-page]").forEach(button=>{
-  const allowed=onboardingVerified||button.dataset.page==="profile";
+  const allowed=onboardingVerified||["profile","verification"].includes(button.dataset.page);
   button.hidden=!allowed;
   button.style.display=allowed?"":"none";
   button.disabled=!allowed;
@@ -1016,8 +1016,8 @@ async function checkSafetyReminder(){
 function enterMemberApp(){
  supportLaunch.hidden=false;
  document.body.classList.add("authenticated");
- showJourneyPage("profile");
- loadMyPhotos().then(async()=>{await refreshOnboardingGate();if(onboardingVerified){showJourneyPage("discovery");loadDiscovery();loadMatches();}else if(onboardingPhotosReady)showJourneyPage("verification");else showJourneyPage("profile");});
+ showJourneyPage("verification");
+ loadMyPhotos().then(async()=>{await refreshOnboardingGate();if(onboardingVerified){showJourneyPage("discovery");loadDiscovery();loadMatches();}else showJourneyPage("verification");});
  checkSafetyReminder();
  if(safetyReminderTimer)clearInterval(safetyReminderTimer);
  safetyReminderTimer=setInterval(checkSafetyReminder,5*60*1000);
