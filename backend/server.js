@@ -404,10 +404,12 @@ async function issueSession(res, member) {
   await pool.query("INSERT INTO auth_sessions(id,member_id) VALUES($1,$2)", [sessionId, member.id]);
   const token = jwt.sign({ sub: member.id, email: member.email, ver: Number(member.token_version || 0), jti: sessionId }, JWT_SECRET, { expiresIn: "30d", issuer: "pata-mpenzi-api", audience: "pata-mpenzi-app" });
   res.cookie("pata_session", token, cookieOptions);
+  return token;
 }
 async function requireAuth(req, res, next) {
   try {
-    const token = req.cookies.pata_session;
+    const bearer = String(req.get("authorization") || "").match(/^Bearer\s+(.+)$/i)?.[1];
+    const token = req.cookies?.pata_session || bearer;
     if (!token) return res.status(401).json({ error: "Please sign in." });
     const claims = jwt.verify(token, JWT_SECRET, { issuer: "pata-mpenzi-api", audience: "pata-mpenzi-app" });
     const result = await pool.query("SELECT m.id,m.email,m.status,m.created_at,m.token_version,(SELECT role FROM admin_roles WHERE member_id=m.id LIMIT 1) AS admin_role,((SELECT COUNT(*) FROM admin_roles WHERE member_id=m.id)>0 OR lower(m.email)=lower($2)) AS is_admin FROM members m JOIN auth_sessions s ON s.member_id=m.id AND s.id=$3 AND s.revoked_at IS NULL WHERE m.id=$1", [claims.sub, process.env.OWNER_EMAIL || "", claims.jti || ""]);
@@ -446,8 +448,8 @@ app.post("/api/auth/register", authLimiter, async (req,res) => {
     const hash = await bcrypt.hash(password, 12);
     const id = crypto.randomUUID();
     const result = await pool.query("INSERT INTO members(id,email,password_hash,age_confirmed) VALUES($1,$2,$3,true) RETURNING id,email,created_at,token_version", [id,email,hash]);
-    await issueSession(res,result.rows[0]);
-    res.status(201).json({ member:result.rows[0], message:"Account created." });
+    const sessionToken = await issueSession(res,result.rows[0]);
+    res.status(201).json({ member:result.rows[0], sessionToken, message:"Account created." });
   } catch (e) {
     if (e.code === "23505") return res.status(409).json({ error:"An account with this email already exists. Please sign in." });
     console.error("register failed",e.message); res.status(500).json({ error:"Could not create account right now." });
@@ -471,8 +473,8 @@ app.post("/api/auth/login", authLimiter, async (req,res) => {
     if(isAdmin&&member.admin_totp_enabled){let secret;try{secret=decryptTotpSecret(member.admin_totp_secret_enc)}catch{return res.status(503).json({error:"Administrator 2FA secret could not be opened. Contact the owner."})}if(!verifyTotp(secret,req.body?.totpCode))return res.status(401).json({error:"Enter the current six-digit administrator authenticator code."})}
     await pool.query("UPDATE members SET last_login_at=NOW() WHERE id=$1",[member.id]);
     await pool.query("INSERT INTO security_notifications(member_id,event_type,details) VALUES($1,$2,$3)",[member.id,"account.login",JSON.stringify({administrator:isAdmin,method:"password"+(isAdmin&&member.admin_totp_enabled?"+totp":"")})]);
-    await issueSession(res,member);
-    res.json({ member:{id:member.id,email:member.email,created_at:member.created_at,is_admin:isAdmin,admin_role:isAdmin?(roleCheck.rows[0]?.role||"owner"):null}, message:"Signed in." });
+    const sessionToken = await issueSession(res,member);
+    res.json({ member:{id:member.id,email:member.email,created_at:member.created_at,is_admin:isAdmin,admin_role:isAdmin?(roleCheck.rows[0]?.role||"owner"):null}, sessionToken, message:"Signed in." });
   } catch(e) { console.error("login failed",e.message); res.status(500).json({ error:"Could not sign in right now." }); }
 });
 app.get("/api/auth/me", requireAuth, (req,res) => res.json({ member:req.member }));
@@ -739,7 +741,8 @@ app.get("/api/matches", requireAuth,requireMemberVerified, async (req,res) => {
 });
 app.post("/api/auth/logout", async (req,res) => {
   try {
-    const token = req.cookies?.pata_session;
+    const bearer = String(req.get("authorization") || "").match(/^Bearer\s+(.+)$/i)?.[1];
+    const token = req.cookies?.pata_session || bearer;
     if (token) {
       const claims = jwt.verify(token, JWT_SECRET, { issuer: "pata-mpenzi-api", audience: "pata-mpenzi-app" });
       if (claims.jti) await pool.query("UPDATE auth_sessions SET revoked_at=NOW() WHERE id=$1 AND member_id=$2 AND revoked_at IS NULL", [claims.jti, claims.sub]);
