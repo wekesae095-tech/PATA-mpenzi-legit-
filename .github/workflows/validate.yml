@@ -165,9 +165,28 @@ jobs:
           let failure = null;
           try {
             registrationAttempted = true;
-            const registration = await call("/api/auth/register", {
+            let registration = await call("/api/auth/register", {
               method: "POST", body: { identifier, password, adult: true }
             });
+            // Render can return a transient 502 while replacing API instances.
+            // If registration reached the database before the proxy failed, recover
+            // the newly-created session by logging in before deciding to retry.
+            if ([502, 503, 504].includes(registration.response.status)) {
+              await new Promise(resolve => setTimeout(resolve, 4000));
+              const recovered = await call("/api/auth/login", {
+                method: "POST", body: { identifier, password }
+              });
+              if (recovered.response.status === 200 && recovered.data.member?.id && recovered.data.sessionToken) {
+                registration = { response: { status: 201 }, data: recovered.data };
+              } else {
+                for (let attempt = 0; attempt < 3 && [502, 503, 504].includes(registration.response.status); attempt++) {
+                  await new Promise(resolve => setTimeout(resolve, 5000));
+                  registration = await call("/api/auth/register", {
+                    method: "POST", body: { identifier, password, adult: true }
+                  });
+                }
+              }
+            }
             accountCreated = registration.response.status === 201 && !!registration.data.member?.id;
             if (registration.response.status === 429) {
               console.warn("Production write smoke test SKIPPED: registration rate limit is active. Readiness and local backend tests passed; no account was created.");
