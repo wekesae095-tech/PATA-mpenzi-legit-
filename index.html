@@ -1059,14 +1059,42 @@ function showJourneyPage(page){
  document.body.classList.toggle("page-discovery",page==="discovery");
  document.body.classList.toggle("page-live",page==="live");
  document.body.classList.toggle("page-hub",!["discovery","live"].includes(page));
- journey.querySelectorAll("button").forEach(b=>b.classList.toggle("active",b.dataset.page===page));
+ journey.querySelectorAll("button[data-page]").forEach(b=>{
+  const active=b.dataset.page===page;
+  b.classList.toggle("active",active);
+  if(active)b.setAttribute("aria-current","page");else b.removeAttribute("aria-current");
+ });
  if(page==="discovery"){const id=document.querySelector("#discovery-member-id");if(id&&currentMemberId)id.textContent="Your Discovery ID: PML-"+String(currentMemberId).replace(/-/g,"").slice(0,8).toUpperCase();discoveryPanel.scrollIntoView({behavior:"smooth",block:"start"});}
  else if(page==="chats"){document.body.classList.add("page-discovery");document.body.classList.remove("page-live","page-hub");loadMatches();const matches=document.querySelector("#matches-list");if(matches){matches.scrollIntoView({behavior:"smooth",block:"center"});document.querySelector("#matches-status").textContent="Choose Open chat beside a mutual match. Type your message below and tap Send message.";} }
  else if(page==="live"){document.body.classList.add("page-hub");renderHubPage("live");memberHub.scrollIntoView({behavior:"smooth",block:"start"});}
  else{renderHubPage(page);if(page==="profile"){const editor=document.querySelector("#member-profile-card");if(editor){editor.style.display="block";memberHub.querySelector("#hub-content").append(editor);}}memberHub.scrollIntoView({behavior:"smooth",block:"start"});}
 }
 document.addEventListener("click",event=>{if(event.target.closest("#open-profile-ai-assistant")){supportLaunch.click();}});
-journey.querySelectorAll("button").forEach(b=>b.addEventListener("click",()=>{if(b.dataset.page==="calls"){if(!onboardingVerified){showJourneyPage("verification");return;}window.location.href="./calls.html";return;}showJourneyPage(b.dataset.page)}));
+// One delegated navigation handler keeps every menu item tappable after the nav is rendered.
+journey.addEventListener("click",event=>{
+ const button=event.target.closest("button[data-page]");
+ if(!button||!journey.contains(button))return;
+ const page=button.dataset.page;
+ if(!["wallet","profile","plans","gifts","discovery","chats","live","night"].includes(page))return;
+ if(!document.body.classList.contains("authenticated"))return;
+ journey.querySelectorAll("button[data-page]").forEach(item=>{
+  const active=item===button;
+  item.classList.toggle("active",active);
+  if(active)item.setAttribute("aria-current","page");else item.removeAttribute("aria-current");
+ });
+ try{history.pushState({pataPage:page},"","#"+page);}catch{}
+ showJourneyPage(page);
+});
+window.addEventListener("popstate",event=>{
+ const page=event.state?.pataPage||location.hash.slice(1);
+ if(["wallet","profile","plans","gifts","discovery","chats","live","night"].includes(page)&&document.body.classList.contains("authenticated")){
+  journey.querySelectorAll("button[data-page]").forEach(item=>{
+   const active=item.dataset.page===page;item.classList.toggle("active",active);
+   if(active)item.setAttribute("aria-current","page");else item.removeAttribute("aria-current");
+  });
+  showJourneyPage(page);
+ }
+});
 document.querySelector("#open-profile").addEventListener("click",()=>{document.querySelector("#account-menu").open=false;showJourneyPage("profile")});
 document.querySelector("#open-wallet").addEventListener("click",()=>{document.querySelector("#account-menu").open=false;showJourneyPage("wallet")});
 let safetyReminderTimer=null;
