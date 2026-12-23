@@ -392,6 +392,7 @@ body.flow-mode .journey-nav{grid-template-columns:repeat(7,minmax(0,1fr))}
 <button class="action" id="save-profile" type="button">Save all 10 objectives</button><span id="profile-status" class="status" aria-live="polite"></span></div><div class="mini-card" style="margin-top:12px">
 <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><h3>People discovery</h3><button class="action ghost" type="button" id="refresh-discovery">Refresh people</button></div>
 <p class="muted">Real adult member profiles from the database. Like someone to save your interest; mutual likes become matches.</p>
+<section id="discovery-id-space" aria-label="Eight Discovery profile ID spaces"><h3>DISCOVERY PROFILE IDs</h3><p>Each person’s ID appears here and on their profile card.</p><div id="discovery-id-slots" class="discovery-id-slots"><div class="discovery-id-slot"><span>PROFILE 1</span><strong>Waiting for member</strong></div><div class="discovery-id-slot"><span>PROFILE 2</span><strong>Waiting for member</strong></div><div class="discovery-id-slot"><span>PROFILE 3</span><strong>Waiting for member</strong></div><div class="discovery-id-slot"><span>PROFILE 4</span><strong>Waiting for member</strong></div><div class="discovery-id-slot"><span>PROFILE 5</span><strong>Waiting for member</strong></div><div class="discovery-id-slot"><span>PROFILE 6</span><strong>Waiting for member</strong></div><div class="discovery-id-slot"><span>PROFILE 7</span><strong>Waiting for member</strong></div><div class="discovery-id-slot"><span>PROFILE 8</span><strong>Waiting for member</strong></div></div></section>
 <div id="discovery-status" class="status" aria-live="polite">Loading member profiles…</div>
 <div id="discovery-list" class="feature-grid" style="margin-top:12px"></div>
 <div id="member-profile-viewer" class="member-profile-viewer" hidden aria-modal="true" role="dialog" aria-label="Member profile">
@@ -644,6 +645,7 @@ async function getDiscoveryPhotos(profiles){
 async function loadDiscovery(){
  const status=document.querySelector("#discovery-status"),list=document.querySelector("#discovery-list");
  status.textContent="Loading real member profiles…";list.replaceChildren();
+ const idSlots=document.querySelector("#discovery-id-slots");if(idSlots)idSlots.innerHTML="<div class=\"discovery-id-slot\"><span>PROFILE 1</span><strong>Waiting for member</strong></div><div class=\"discovery-id-slot\"><span>PROFILE 2</span><strong>Waiting for member</strong></div><div class=\"discovery-id-slot\"><span>PROFILE 3</span><strong>Waiting for member</strong></div><div class=\"discovery-id-slot\"><span>PROFILE 4</span><strong>Waiting for member</strong></div><div class=\"discovery-id-slot\"><span>PROFILE 5</span><strong>Waiting for member</strong></div><div class=\"discovery-id-slot\"><span>PROFILE 6</span><strong>Waiting for member</strong></div><div class=\"discovery-id-slot\"><span>PROFILE 7</span><strong>Waiting for member</strong></div><div class=\"discovery-id-slot\"><span>PROFILE 8</span><strong>Waiting for member</strong></div>";
  try{
   let profiles=[];
   if(supabaseReady){
@@ -662,11 +664,12 @@ async function loadDiscovery(){
   }else{
    ({profiles=[]}=await apiRequest("/api/discovery"));
   }
-  if(!profiles.length){status.textContent="No other complete member profiles are available yet. Complete your profile and invite members to join.";return}
+  if(!profiles.length){status.textContent="No other complete member profiles are available yet. The eight ID spaces are ready and will fill as eligible members appear.";return}
   const photoMap=await getDiscoveryPhotos(profiles);window.__pataDiscoveryProfiles=profiles;window.__pataDiscoveryPhotoMap=photoMap;
   profiles=profiles.filter(p=>(photoMap.get(p.id||p.member_id)||p.photos||[]).some(url=>typeof url==="string"&&/^(https:\/\/|blob:)/i.test(url))||(typeof (p.photo_url||p.avatar_url||p.profile_photo_url||p.photo)==="string"&&/^https:\/\//i.test(p.photo_url||p.avatar_url||p.profile_photo_url||p.photo)));
   if(!profiles.length){status.textContent="No member photos are available yet. Real members appear here after adding at least one profile photo.";return}
   profiles=profiles.slice(0,8);
+  if(idSlots){idSlots.innerHTML="";for(let i=0;i<8;i++){const p=profiles[i];const slot=document.createElement("div");slot.className="discovery-id-slot";const label=document.createElement("span");label.textContent="PROFILE "+(i+1);const value=document.createElement("strong");value.textContent=p?"PML-"+String(p.id||p.member_id||"").replace(/-/g,"").slice(0,8).toUpperCase():"Waiting for member";slot.append(label,value);idSlots.append(slot)}}
   status.textContent="Showing "+profiles.length+" of up to 8 people in Discovery. Each profile displays its own ID.";
   profiles.forEach(p=>{
    const card=document.createElement("article");card.className="member-card";card.dataset.memberProfile=p.id||p.member_id;card.setAttribute("tabindex","0");card.setAttribute("role","button");card.setAttribute("aria-label","Open profile for "+(p.display_name||"member"));
@@ -1465,6 +1468,16 @@ body.first-profile-setup #interactive-dating,body.first-profile-setup #live-demo
 #discovery-list .discovery-profile-id{display:flex;flex-direction:column;gap:3px;margin:8px 0;padding:9px 10px;border:1px solid #d8ae63;border-radius:10px;background:linear-gradient(120deg,#32182d,#17101b);min-width:0}
 #discovery-list .discovery-profile-id span{font-size:9px;font-weight:850;letter-spacing:1.6px;color:#f4d48f}
 #discovery-list .discovery-profile-id strong{font:700 15px Georgia,serif;color:#ffe1a1;letter-spacing:.7px;overflow-wrap:anywhere}
+</style>
+
+<style id="pata-discovery-id-space-style">
+#discovery-id-space{margin:12px 0 18px;padding:15px;border:1px solid #d8ae63;border-radius:16px;background:linear-gradient(135deg,#281524,#100c14)}
+#discovery-id-space h3{margin:0;color:#ffe1a1;font:700 16px Georgia,serif;letter-spacing:1px}
+#discovery-id-space>p{margin:5px 0 12px;color:#d8c6d4;font-size:12px}
+#discovery-id-space .discovery-id-slots{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+#discovery-id-space .discovery-id-slot{min-width:0;padding:10px;border:1px solid #70405c;border-radius:10px;background:#17101b}
+#discovery-id-space .discovery-id-slot span{display:block;color:#f4d48f;font-size:9px;font-weight:800;letter-spacing:1px}
+#discovery-id-space .discovery-id-slot strong{display:block;margin-top:4px;color:#fff0cf;font-size:13px;overflow-wrap:anywhere}
 </style>
 </body></html>
 
