@@ -449,6 +449,7 @@ async function submitAccountAction(button,action,body){
   if(!result.member)throw new Error("The account service did not return an account. Please retry.");
   renderAuth(result.member);
   authMsg(result.message||(action==="register"?"Account created.":"Signed in."));
+  enterMemberApp();
  }catch(error){authMsg(error.message);button.disabled=false;button.textContent=original;return;}
  button.disabled=false;button.textContent=original;
 }
@@ -894,7 +895,13 @@ if("serviceWorker" in navigator && location.protocol.startsWith("http")) navigat
  if(resetToken){document.querySelector("#reset-password-form").hidden=false;document.querySelectorAll("[data-access-mode]").forEach(b=>b.disabled=true);document.querySelector("#reset-new-password").focus();}
  const savedSession=localStorage.getItem("pata_api_session")||sessionStorage.getItem("pata_api_session");
  if(savedSession){
-  apiRequest("/api/auth/me").then(result=>{if(result.member)renderAuth(result.member);else throw new Error("Session expired");}).catch(()=>{localStorage.removeItem("pata_api_session");sessionStorage.removeItem("pata_api_session");});
+  apiRequest("/api/auth/me").then(result=>{
+   if(result.member){renderAuth(result.member);enterMemberApp();}
+   else throw new Error("Session expired");
+  }).catch(()=>{
+   localStorage.removeItem("pata_api_session");sessionStorage.removeItem("pata_api_session");
+   document.body.classList.remove("authenticated");
+  });
  }
  networkState();
 })();
