@@ -832,7 +832,7 @@ app.post("/api/admin/2fa/setup",requireAuth,authLimiter,async(req,res)=>{
 });
 app.post("/api/admin/2fa/verify",requireAuth,authLimiter,async(req,res)=>{
  try{
-  const role=await pool.query("SELECT role FROM admin_roles WHERE member_id=$1",[req.member.id]),isOwner=(process.env.OWNER_EMAIL||"").toLowerCase()===req.member.email.toLowerCase();
+  const role=await pool.query("SELECT role FROM admin_roles WHERE member_id=$1",[req.member.id]),isOwner=(process.env.OWNER_EMAIL||"").toLowerCase()===String(req.member.email||"").toLowerCase();
   if(!isOwner&&!role.rowCount)return res.status(403).json({error:"Administrator access required."});
   const row=await pool.query("SELECT admin_totp_secret_enc FROM members WHERE id=$1",[req.member.id]);
   if(!row.rows[0]?.admin_totp_secret_enc)return res.status(409).json({error:"Start 2FA setup first."});
