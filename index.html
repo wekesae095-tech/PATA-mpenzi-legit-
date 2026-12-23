@@ -1152,4 +1152,31 @@ if("serviceWorker" in navigator && location.protocol.startsWith("http")) navigat
 })();
 </script>
 
+
+<style id="pata-first-screen-only-fix">
+/* Unauthenticated visitors must see account entry only. All member areas are gated until login. */
+body.flow-mode:not(.authenticated) main.app > *:not(.top):not(#auth-panel) {
+  display: none !important;
+}
+body.flow-mode:not(.authenticated) main.app > header.top .account-menu {
+  display: none !important;
+}
+body.flow-mode:not(.authenticated) main.app > #auth-panel {
+  display: block !important;
+  width: min(100%, 760px);
+  margin: 22px auto !important;
+}
+body.flow-mode:not(.authenticated) #auth-panel .access-actions {
+  grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+}
+@media (max-width: 440px) {
+  body.flow-mode:not(.authenticated) #auth-panel .access-actions {
+    grid-template-columns: 1fr !important;
+  }
+}
+body.flow-mode.authenticated main.app > * {
+  /* Signed-in layout continues to be controlled by the existing journey navigation. */
+}
+</style>
+
 </body></html>
