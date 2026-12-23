@@ -130,6 +130,7 @@ jobs:
               if (!response.ok) throw new Error(`API readiness returned HTTP ${response.status}`);
               const data = await response.json();
               if (!data.ok || data.database !== "connected") throw new Error("API database is not ready");
+              if (!data.integrations?.didit) throw new Error("Didit face-match/liveness credentials are not fully configured in production");
               ready = true;
               break;
             } catch (error) {
@@ -189,6 +190,26 @@ jobs:
             if (saved.response.status !== 200 || saved.data.profile?.display_name !== "Pata E2E Test") throw new Error("Profile save did not persist");
             const photos = await call("/api/profile/photos", { token });
             if (photos.response.status !== 200 || !Array.isArray(photos.data.photos)) throw new Error("Profile photo list did not load");
+            const photoA = Buffer.from([255,216,255,1,217]);
+            const photoB = Buffer.from([255,216,255,2,217]);
+            async function uploadTestPhoto(bytes) {
+              const response = await fetch(apiUrl + "/api/profile/photos", {
+                method: "POST",
+                headers: { Origin: origin, Authorization: "Bearer " + token, "Content-Type": "image/jpeg" },
+                body: bytes, signal: AbortSignal.timeout(20000), cache: "no-store"
+              });
+              const data = await response.json().catch(() => ({}));
+              if (response.status !== 201 || !data.photo?.id) throw new Error(`Test photo upload failed: HTTP ${response.status} ${data.error || ""}`);
+              return data.photo.id;
+            }
+            const firstPhotoId = await uploadTestPhoto(photoA);
+            const secondPhotoId = await uploadTestPhoto(photoB);
+            const selected = await call("/api/profile/photos/" + encodeURIComponent(secondPhotoId) + "/main", { method: "PUT", token });
+            if (selected.response.status !== 200 || selected.data.mainPhotoId !== secondPhotoId) throw new Error("Main Discovery photo selection failed");
+            const reordered = await call("/api/profile/photos", { token });
+            const selectedRow = reordered.data.photos?.find(photo => photo.id === secondPhotoId);
+            const previousRow = reordered.data.photos?.find(photo => photo.id === firstPhotoId);
+            if (selectedRow?.sort_order !== 0 || previousRow?.sort_order !== 1) throw new Error("Selected Discovery photo was not saved as the first photo");
             const discovery = await call("/api/discovery", { token });
             if (discovery.response.status !== 403 || discovery.data.code !== "MEMBER_VERIFICATION_REQUIRED") throw new Error("Unverified account was not kept behind the verification gate");
             const wrongPassword = await call("/api/auth/login", {
