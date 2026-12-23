@@ -1440,14 +1440,15 @@ body.first-profile-setup #interactive-dating,body.first-profile-setup #live-demo
  const value=document.getElementById("my-discovery-id-value");
  const button=document.getElementById("copy-my-discovery-id");
  if(!value||!button)return;
+ let signedInMemberId=null;
  const update=()=>{
-  const id=window.currentMemberId||null;
+  const id=signedInMemberId;
   value.textContent=id?"PML-"+String(id).replace(/-/g,"").slice(0,8).toUpperCase():"Sign in to view your ID";
   button.disabled=!id;
  };
  const original=window.renderAuth;
  if(typeof original==="function"){
-  window.renderAuth=function(member){const result=original.apply(this,arguments);update();return result;};
+  window.renderAuth=function(member){signedInMemberId=member?.id||null;const result=original.apply(this,arguments);update();return result;};
  }
  button.addEventListener("click",async()=>{
   const id=value.textContent;
