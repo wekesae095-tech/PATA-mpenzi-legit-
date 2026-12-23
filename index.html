@@ -654,7 +654,8 @@ async function loadDiscovery(){
    card.append(photo);
    const body=document.createElement("div");body.className="member-card-body";
    const name=document.createElement("h4");name.textContent=p.display_name||"Pata Mpenzi member";body.append(name);const profileId=document.createElement("p");profileId.className="member-meta";profileId.textContent="Profile ID: PML-"+String(p.id||p.member_id||"").replace(/-/g,"").slice(0,8).toUpperCase();body.append(profileId);
-   const details=document.createElement("p");details.className="member-meta";details.textContent=[p.age?p.age+" years":"Age not shared",p.city||"Location not shared"].join(" · ");body.append(details);
+   const details=document.createElement("p");details.className="member-meta";details.textContent=[p.age?p.age+" years":"Age not shared",[p.city,p.region,p.country].filter(Boolean).join(", ")||"Location not shared",p.gender].filter(Boolean).join(" · ");body.append(details);
+   if(p.relationship_intent){const intention=document.createElement("p");intention.className="member-meta";intention.textContent="Relationship intention: "+p.relationship_intent;body.append(intention)}
    const about=document.createElement("p");about.textContent=p.about||"Open to making a genuine connection.";body.append(about);const looking=document.createElement("p");looking.className="member-meta";looking.textContent="Looking for: "+(p.looking_for||p.lookingFor||"A genuine, respectful connection.");body.append(looking);
    if(p.liked_you){const mutual=document.createElement("p");mutual.textContent="💗 This member has liked you — like back to create a match.";body.append(mutual)}
    const actions=document.createElement("div");actions.className="member-card-actions";
