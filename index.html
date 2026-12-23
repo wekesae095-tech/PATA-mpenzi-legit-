@@ -1330,6 +1330,7 @@ body.first-profile-setup #interactive-dating,body.first-profile-setup #live-demo
    document.getElementById("first-profile-photo-status").textContent=chosenFiles.length+" picture(s) selected. Four different pictures are needed for identity verification.";
  });
  async function showSetupForNewMember(){
+   panel.hidden=false;panel.style.removeProperty("display");
    try{
      const result=await apiRequest("/api/profile");
      const p=result.profile||{};
@@ -1416,10 +1417,15 @@ body.first-profile-setup #interactive-dating,body.first-profile-setup #live-demo
      chosenFiles=[];
      fileInput.value="";
      document.body.classList.remove("first-profile-setup");
+     panel.hidden=true;
+     panel.style.setProperty("display","none","important");
+     const appStage=document.getElementById("interactive-dating");
+     if(appStage){appStage.hidden=false;appStage.style.removeProperty("display");}
+     const navStage=document.querySelector(".journey-nav");
+     if(navStage){navStage.hidden=false;navStage.style.removeProperty("display");}
      await refreshOnboardingGate();
-     // Saving a complete profile must always take the member to the Discovery
-     // destination. The server-side verification gate still controls whether
-     // member cards can be returned; navigation itself is not verification.
+     // Explicitly dismiss the fixed first-login overlay before routing.
+     // Keep identity checks as a content gate, not a navigation blocker.
      showJourneyPage("discovery");
      await loadDiscovery();
      await loadMatches();
