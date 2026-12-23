@@ -237,6 +237,22 @@ body.flow-mode .welcome-gate{display:none!important}
 #auth-panel .access-actions button{min-height:46px}
 @media(max-width:390px){#pata-connectivity .conn-pill{font-size:11px}.password-control button{padding:8px}}
 </style>
+
+<style id="pata-access-first-screen-fix">
+/* Hard gate: unauthenticated visitors see only the existing app header and access panel. */
+body:not(.authenticated) main.app > :not(.top):not(#auth-panel){display:none!important}
+body:not(.authenticated) #auth-panel{display:block!important;visibility:visible!important;max-width:620px;margin:clamp(24px,8vh,72px) auto 20px;padding:clamp(18px,4vw,30px);border:1px solid #d8ae63;border-radius:22px;background:linear-gradient(145deg,rgba(42,20,37,.98),rgba(12,9,15,.99));box-shadow:0 20px 60px #0009}
+body:not(.authenticated) #auth-panel > p.muted{display:none!important}
+body:not(.authenticated) #auth-panel > .mini-card:last-child{display:none!important}
+body:not(.authenticated) #auth-panel .access-actions{display:grid!important;grid-template-columns:1fr!important;gap:10px!important;margin:12px 0 0!important}
+body:not(.authenticated) #auth-panel .access-actions button{width:100%;min-height:54px;margin:0;border-radius:14px;font-size:16px;font-weight:800}
+body:not(.authenticated) #auth-panel .access-actions button:first-child{background:linear-gradient(120deg,#ff4b98,#c9005a);border:1px solid #ffc0d9}
+body:not(.authenticated) #auth-panel .access-actions button:nth-child(2){background:#211522;border:1px solid #e7bd62;color:#ffe5b0}
+body:not(.authenticated) #auth-panel .access-actions button:nth-child(3){background:#17101b;border:1px solid #a45a7d;color:#ffd5e6}
+body:not(.authenticated) #auth-panel .feature-grid{display:block!important}
+body:not(.authenticated) #auth-panel .feature-grid > .mini-card[hidden],body:not(.authenticated) #auth-panel #reset-password-form[hidden]{display:none!important}
+body:not(.authenticated) .journey-nav,body:not(.authenticated) .account-menu{display:none!important}
+</style>
 </head>
 <body class="flow-mode"><main class="app">
 <header class="top"><div class="brand">Pata Mpenzi <span>Legit ❤️</span></div><details class="account-menu" id="account-menu"><summary aria-label="Account options" title="Account options">👤</summary><div class="account-menu-panel"><b id="auth-state">Not signed in</b><p class="muted">One account · Member + Admin access when authorized</p><button type="button" class="action ghost" id="open-profile" style="width:100%">My Profile</button><button type="button" class="action ghost" id="open-wallet" style="width:100%">My Wallet</button><a id="admin-dashboard-link" href="./admin.html" hidden style="display:block;margin:10px 0;padding:11px;border:1px solid #e7bd62;border-radius:11px;text-align:center;text-decoration:none;color:#ffe5b0">Open Admin Dashboard</a><button class="action ghost" id="logout-btn" disabled>Log out</button></div></details></header>
