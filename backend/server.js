@@ -872,11 +872,14 @@ app.post("/api/admin/2fa/verify",requireAuth,authLimiter,async(req,res)=>{
 async function requireAdmin(req,res,next) {
   try {
     const role=await pool.query("SELECT role FROM admin_roles WHERE member_id=$1",[req.member.id]);
+    const configuredOwner=(process.env.OWNER_EMAIL||"").trim().toLowerCase();
+    const isOwner=!!configuredOwner&&String(req.member.email||"").trim().toLowerCase()===configuredOwner;
+    // Check the actual administrator allow-list BEFORE showing the 2FA setup gate.
+    // Ordinary members must never be offered an administrator setup path.
+    if(!isOwner&&!role.rowCount)return res.status(403).json({error:"Administrator access required. This account is not authorized for the admin dashboard."});
     const twofa=await pool.query("SELECT admin_totp_enabled FROM members WHERE id=$1",[req.member.id]);
     if(!twofa.rows[0]?.admin_totp_enabled)return res.status(403).json({error:"Administrator access is locked until you enable authenticator two-factor authentication in the dashboard."});
-    const configuredOwner=(process.env.OWNER_EMAIL||"").toLowerCase();
-    if(configuredOwner && String(req.member.email||"").toLowerCase()===configuredOwner) { req.adminRole="owner"; return next(); }
-    if(!role.rowCount) return res.status(403).json({error:"Administrator access required."});
+    if(isOwner){req.adminRole="owner";return next();}
     req.adminRole=role.rows[0].role; next();
   } catch { return res.status(500).json({error:"Could not verify administrator access."}); }
 }
