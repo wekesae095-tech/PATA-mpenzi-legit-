@@ -802,7 +802,7 @@ if(authPanel&&welcomePanel){mainApp.insertBefore(authPanel,welcomePanel);welcome
 const journey=document.createElement("nav");
 journey.className="journey-nav";
 journey.setAttribute("aria-label","Main app pages");
-journey.innerHTML='<button type="button" data-page="wallet"><span>👛</span><b>Wallet</b></button><button type="button" data-page="profile"><span>👤</span><b>Profile</b></button><button type="button" data-page="plans"><span>💎</span><b>Subscription</b></button><button type="button" data-page="discovery" class="active"><span>💞</span><b>Discovery</b></button><button type="button" data-page="chats"><span>💬</span><b>Messages</b></button><button type="button" data-page="calls"><span>📞</span><b>Calls</b></button><button type="button" data-page="night"><span>🌙</span><b>Night Session</b></button>';
+journey.innerHTML='<button type="button" data-page="wallet"><span>👛</span><b>Wallet</b></button><button type="button" data-page="profile"><span>👤</span><b>Profile</b></button><button type="button" data-page="plans"><span>💎</span><b>Subscription</b></button><button type="button" data-page="discovery" class="active"><span>💞</span><b>Discovery</b></button>';
 authPanel.insertAdjacentElement("afterend",journey);
 const memberHub=document.createElement("section");
 memberHub.id="member-hub";memberHub.className="room";memberHub.style.display="none";
