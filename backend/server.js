@@ -1609,6 +1609,7 @@ app.post("/api/admin/verification/:id/review",requireAuth,requireAdmin,requireAd
   const v=prior.rows[0];
   if(req.body.status==="approved"){
    if(v.review_method==="manual"){
+    if(!String(req.body.note||"").trim())return res.status(400).json({error:"A reviewer note is required for manual identity approval."});
     if(!v.has_liveness_video)return res.status(409).json({error:"Manual approval requires the member's private live camera challenge recording."});
     if(!v.reviewer_watched_liveness)return res.status(409).json({error:"Open and watch the private liveness video before approving this member."});
     if(req.body.confirmFaceMatch!==true||req.body.confirmLiveLiveness!==true)return res.status(400).json({error:"The safety reviewer must explicitly confirm the four-photo face match and observed live challenge."});
