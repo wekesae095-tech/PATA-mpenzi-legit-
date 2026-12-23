@@ -109,7 +109,7 @@ jobs:
           grep -q 'partner_age_min' backend/server.js
           test -s supabase/member-profile-objectives.sql
 
-      - name: Production authentication smoke test
+      - name: Production registration, login and profile smoke test
         env:
           APP_URL: https://pata-mpenzi-legit.onrender.com
           API_URL: https://pata-mpenzi-api.onrender.com
@@ -117,17 +117,16 @@ jobs:
           node --input-type=module <<'NODE'
           const appUrl = process.env.APP_URL;
           const apiUrl = process.env.API_URL;
+          const origin = new URL(appUrl).origin;
           const deadline = Date.now() + 180000;
           let ready = false;
           while (Date.now() < deadline) {
             try {
-              const page = await fetch(appUrl, { cache: "no-store" });
+              const page = await fetch(appUrl, { cache: "no-store", signal: AbortSignal.timeout(15000) });
               if (!page.ok) throw new Error(`Frontend returned HTTP ${page.status}`);
               const html = await page.text();
-              if (!html.includes('pata-main-release-2026-12-23-three-choice-entry-v22')) {
-                throw new Error("Latest v22 frontend is not live yet");
-              }
-              const response = await fetch(apiUrl + "/readyz", { headers: { Origin: appUrl } });
+              if (!html.includes('pata-main-release-2026-12-23-three-choice-entry-v22')) throw new Error("Latest v22 frontend is not live yet");
+              const response = await fetch(apiUrl + "/readyz", { headers: { Origin: origin }, signal: AbortSignal.timeout(20000) });
               if (!response.ok) throw new Error(`API readiness returned HTTP ${response.status}`);
               const data = await response.json();
               if (!data.ok || data.database !== "connected") throw new Error("API database is not ready");
@@ -139,16 +138,77 @@ jobs:
             }
           }
           if (!ready) throw new Error("Production services did not become ready");
-          const origin = new URL(appUrl).origin;
-          const identifier = `pata-smoke-${process.env.GITHUB_RUN_ID}@example.invalid`;
-          const login = await fetch(apiUrl + "/api/auth/login", {
-            method: "POST",
-            headers: { Origin: origin, "Content-Type": "application/json" },
-            body: JSON.stringify({ identifier, password: "PataSmokeTest-NotARealAccount-2026!" })
-          });
-          if (login.status !== 401) throw new Error(`Login endpoint returned unexpected HTTP ${login.status}`);
-          if (login.headers.get("access-control-allow-origin") !== origin) throw new Error("Login CORS response did not allow the production frontend");
-          const result = await login.json();
-          if (result.error !== "Email or password is incorrect.") throw new Error("Login endpoint returned an unexpected credential response");
-          console.log("Production frontend, database readiness, login route and CORS smoke test passed.");
+          const identifier = `pata-e2e-${process.env.GITHUB_RUN_ID}@example.invalid`;
+          const password = `PataE2E-${process.env.GITHUB_RUN_ID}-Temporary!`;
+          async function call(path, { method = "GET", body, token } = {}) {
+            const headers = { Origin: origin };
+            if (body !== undefined) headers["Content-Type"] = "application/json";
+            if (token) headers.Authorization = "Bearer " + token;
+            const response = await fetch(apiUrl + path, {
+              method, headers, body: body === undefined ? undefined : JSON.stringify(body),
+              signal: AbortSignal.timeout(20000), cache: "no-store"
+            });
+            const data = await response.json().catch(() => ({}));
+            return { response, data };
+          }
+          let token = null;
+          let accountCreated = false;
+          let failure = null;
+          try {
+            const registration = await call("/api/auth/register", {
+              method: "POST", body: { identifier, password, adult: true }
+            });
+            if (registration.response.status !== 201 || !registration.data.member?.id || !registration.data.sessionToken) {
+              throw new Error(`Registration failed: HTTP ${registration.response.status} ${registration.data.error || ""}`);
+            }
+            accountCreated = true;
+            const memberId = registration.data.member.id;
+            token = registration.data.sessionToken;
+            const login = await call("/api/auth/login", {
+              method: "POST", body: { identifier, password }
+            });
+            if (login.response.status !== 200 || login.data.member?.id !== memberId || !login.data.sessionToken) {
+              throw new Error(`Login failed: HTTP ${login.response.status} ${login.data.error || ""}`);
+            }
+            token = login.data.sessionToken;
+            if (login.response.headers.get("access-control-allow-origin") !== origin) throw new Error("Login CORS response rejected the production frontend");
+            const me = await call("/api/auth/me", { token });
+            if (me.response.status !== 200 || me.data.member?.id !== memberId) throw new Error("Authenticated session did not restore the same member");
+            const profile = await call("/api/profile", { token });
+            if (profile.response.status !== 200) throw new Error("New member profile could not be loaded");
+            const saved = await call("/api/profile", {
+              method: "PUT", token,
+              body: {
+                displayName: "Pata E2E Test", age: 28, country: "Kenya", region: "Nairobi County",
+                city: "Nairobi", relationshipIntent: "Serious dating", lookingFor: "Release verification",
+                partnerAgeMin: 18, partnerAgeMax: 99, publicConsent: true, rulesConsent: true
+              }
+            });
+            if (saved.response.status !== 200 || saved.data.profile?.display_name !== "Pata E2E Test") throw new Error("Profile save did not persist");
+            const photos = await call("/api/profile/photos", { token });
+            if (photos.response.status !== 200 || !Array.isArray(photos.data.photos)) throw new Error("Profile photo list did not load");
+            const discovery = await call("/api/discovery", { token });
+            if (discovery.response.status !== 403 || discovery.data.code !== "MEMBER_VERIFICATION_REQUIRED") throw new Error("Unverified account was not kept behind the verification gate");
+            const wrongPassword = await call("/api/auth/login", {
+              method: "POST", body: { identifier, password: "DefinitelyWrong-" + process.env.GITHUB_RUN_ID }
+            });
+            if (wrongPassword.response.status !== 401) throw new Error("Incorrect password was not rejected");
+            console.log("Production register, login, session restore, profile save, photo-list access and verification gate passed.");
+          } catch (error) {
+            failure = error;
+          } finally {
+            if (accountCreated) {
+              if (!token) {
+                const recovered = await call("/api/auth/login", { method: "POST", body: { identifier, password } });
+                if (recovered.response.status === 200) token = recovered.data.sessionToken;
+              }
+              if (!token) throw new Error("E2E test account was created but no session token was available for safe cleanup");
+              const closed = await call("/api/account/close", { method: "POST", token, body: { password } });
+              if (closed.response.status !== 200 || closed.data.closed !== true) throw new Error("Could not close the temporary E2E account after testing");
+              const stale = await call("/api/auth/me", { token });
+              if (stale.response.status !== 401) throw new Error("Closed test account session was not revoked");
+              console.log("Temporary production test account closed and its session revoked.");
+            }
+          }
+          if (failure) throw failure;
           NODE
