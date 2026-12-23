@@ -57,7 +57,7 @@ function isAllowedOrigin(origin) {
 app.use(cors({ origin(origin, callback) {
   if (!origin || isAllowedOrigin(origin)) return callback(null, true);
   return callback(new Error("Origin not allowed."));
-}, credentials: true, methods: ["GET","POST","PUT","DELETE","OPTIONS"], allowedHeaders: ["Content-Type","Authorization","X-Biometric-Consent"], optionsSuccessStatus: 204 }));
+}, credentials: true, methods: ["GET","POST","PUT","DELETE","OPTIONS"], allowedHeaders: ["Content-Type","Authorization","X-Biometric-Consent","X-Liveness-Challenge","X-Liveness-Duration"], optionsSuccessStatus: 204 }));
 app.use(express.json({ limit: "20kb" }));
 app.use((req,res,next)=>{
   if (["POST","PUT","PATCH","DELETE"].includes(req.method)) {
@@ -1601,15 +1601,19 @@ app.post("/api/admin/verification/:id/review",requireAuth,requireAdmin,requireAd
   const prior=await pool.query(`SELECT v.review_method,v.face_match_passed,v.liveness_passed,
    (CASE WHEN v.review_method='manual' THEN (SELECT COUNT(*) FROM verification_evidence_photos p WHERE p.verification_request_id=v.id) ELSE (SELECT COUNT(*) FROM didit_verification_jobs j WHERE j.verification_request_id=v.id AND j.status='approved') END)::int AS cleared,
    (SELECT COUNT(*) FROM verification_evidence_photos p WHERE p.verification_request_id=v.id)::int AS photos,
-   EXISTS(SELECT 1 FROM verification_selfies s WHERE v.selfie_storage_key='db-selfie:'||s.id::text AND s.member_id=v.member_id) AS has_selfie
-   FROM verification_requests v WHERE v.id=$1`,[req.params.id]);
+   EXISTS(SELECT 1 FROM verification_selfies s WHERE v.selfie_storage_key='db-selfie:'||s.id::text AND s.member_id=v.member_id) AS has_selfie,
+   EXISTS(SELECT 1 FROM verification_liveness_evidence l WHERE l.verification_request_id=v.id AND l.member_id=v.member_id) AS has_liveness_video,
+   EXISTS(SELECT 1 FROM audit_events a WHERE a.actor_id=$2 AND a.action='verification.evidence.viewed' AND a.target_id=v.id AND a.details->>'kind'='liveness_video') AS reviewer_watched_liveness
+   FROM verification_requests v WHERE v.id=$1`,[req.params.id,req.member.id]);
   if(!prior.rowCount)return res.status(404).json({error:"Verification request not found."});
   const v=prior.rows[0];
   if(req.body.status==="approved"){
    if(v.review_method==="manual"){
-    return res.status(409).json({error:"Manual approval is paused: this app does not yet capture or store a verifiable live liveness challenge. A still selfie and reviewer checkbox cannot prove liveness. Connect a trusted liveness provider or implement recorded challenge evidence before approving."});
-   }
-   if(!canApproveVerification({faceMatchPassed:v.face_match_passed,livenessPassed:v.liveness_passed,approvedPhotoMatches:v.cleared,photoCount:v.photos,hasSelfie:v.has_selfie}))return res.status(400).json({error:"Approval requires a private selfie, exactly four profile photos, four approved provider face matches and a passed liveness check."});
+    if(!v.has_liveness_video)return res.status(409).json({error:"Manual approval requires the member's private live camera challenge recording."});
+    if(!v.reviewer_watched_liveness)return res.status(409).json({error:"Open and watch the private liveness video before approving this member."});
+    if(req.body.confirmFaceMatch!==true||req.body.confirmLiveLiveness!==true)return res.status(400).json({error:"The safety reviewer must explicitly confirm the four-photo face match and observed live challenge."});
+    if(!canApproveVerification({faceMatchPassed:true,livenessPassed:true,approvedPhotoMatches:v.cleared,photoCount:v.photos,hasSelfie:v.has_selfie}))return res.status(400).json({error:"Approval requires a private selfie, exactly four profile photos and a recorded liveness challenge."});
+   }else if(!canApproveVerification({faceMatchPassed:v.face_match_passed,livenessPassed:v.liveness_passed,approvedPhotoMatches:v.cleared,photoCount:v.photos,hasSelfie:v.has_selfie}))return res.status(400).json({error:"Approval requires a private selfie, exactly four profile photos, four approved provider face matches and a passed liveness check."});
   }
   const r=await pool.query("UPDATE verification_requests SET status=$1,face_match_passed=CASE WHEN review_method='manual' AND $1='approved' THEN TRUE ELSE face_match_passed END,liveness_passed=CASE WHEN review_method='manual' AND $1='approved' THEN TRUE ELSE liveness_passed END,reviewer_id=$2,reviewer_note=$3,reviewed_at=NOW() WHERE id=$4 RETURNING id,member_id,status,review_method",[req.body.status,req.member.id,String(req.body.note||"").slice(0,500),req.params.id]);
   if(!r.rowCount)return res.status(404).json({error:"Verification request not found."});
