@@ -441,6 +441,47 @@ async function apiFetch(path,options={}){
 }
 function authMsg(s){document.querySelector("#auth-message").textContent=s}
 function openAccessForm(mode){const reg=document.querySelector("#register-form"),login=document.querySelector("#login-form"),forgot=document.querySelector("#forgot-form");reg.hidden=mode!=="register";login.hidden=mode!=="login";forgot.hidden=mode!=="forgot";document.querySelector("#reset-password-form").hidden=true;document.querySelector("#auth-panel").scrollIntoView({behavior:"smooth",block:"start"});const target=mode==="register"?"#reg-email":mode==="login"?"#login-email":"#forgot-email";setTimeout(()=>document.querySelector(target)?.focus(),250)}
+document.querySelectorAll("[data-access-mode]").forEach(button=>button.addEventListener("click",()=>openAccessForm(button.dataset.accessMode)));
+async function submitAccountAction(button,action,body){
+ const original=button.textContent;button.disabled=true;button.textContent=action==="register"?"Creating account…":"Signing in…";
+ try{
+  const result=await apiRequest("/api/auth/"+action,body);
+  if(!result.member)throw new Error("The account service did not return an account. Please retry.");
+  renderAuth(result.member);
+  authMsg(result.message||(action==="register"?"Account created.":"Signed in."));
+ }catch(error){authMsg(error.message);button.disabled=false;button.textContent=original;return;}
+ button.disabled=false;button.textContent=original;
+}
+document.querySelector("#register-btn")?.addEventListener("click",async()=>{
+ const identifier=document.querySelector("#reg-email").value.trim();
+ const password=document.querySelector("#reg-pass").value;
+ const confirm=document.querySelector("#reg-confirm").value;
+ const adult=document.querySelector("#reg-adult").checked;
+ if(!identifier){authMsg("Enter your email address or Kenyan mobile number.");document.querySelector("#reg-email").focus();return;}
+ if(password.length<10){authMsg("Use a password with at least 10 characters.");document.querySelector("#reg-pass").focus();return;}
+ if(password!==confirm){authMsg("Your passwords do not match.");document.querySelector("#reg-confirm").focus();return;}
+ if(!adult){authMsg("Confirm that you are 18 or older to continue.");return;}
+ await submitAccountAction(document.querySelector("#register-btn"),"register",{identifier,password,adult});
+});
+document.querySelector("#login-btn")?.addEventListener("click",async()=>{
+ const identifier=document.querySelector("#login-email").value.trim();
+ const password=document.querySelector("#login-pass").value;
+ const totpCode=document.querySelector("#login-totp")?.value.trim()||"";
+ if(!identifier||!password){authMsg("Enter your email/mobile number and password.");return;}
+ await submitAccountAction(document.querySelector("#login-btn"),"login",{identifier,password,totpCode});
+});
+document.querySelector("#reset-password-btn")?.addEventListener("click",async()=>{
+ const token=new URLSearchParams(location.search).get("resetToken")||"";
+ const password=document.querySelector("#reset-new-password").value;
+ const confirm=document.querySelector("#reset-confirm-password").value;
+ if(!token){authMsg("Open the password-reset link sent to your email first.");return;}
+ if(password.length<10){authMsg("Use a new password with at least 10 characters.");return;}
+ if(password!==confirm){authMsg("Your new passwords do not match.");return;}
+ const button=document.querySelector("#reset-password-btn");button.disabled=true;button.textContent="Saving…";
+ try{const result=await apiRequest("/api/auth/reset-password",{token,newPassword:password});authMsg(result.message||"Password changed. Please sign in.");history.replaceState({},"",location.pathname);document.querySelector("#reset-password-form").hidden=true;openAccessForm("login");}
+ catch(error){authMsg(error.message);}finally{button.disabled=false;button.textContent="Save new password";}
+});
+
 let currentMemberId=null;
 function renderAuth(member){currentMemberId=member?.id||null;document.querySelector("#auth-state").textContent=member?"Signed in as "+(member.email||member.phone_e164||"your account"):"Not signed in";document.querySelector("#logout-btn").disabled=!member;document.querySelector("#account-menu").hidden=false;const role=String(member?.role||member?.app_role||member?.user_metadata?.role||"").toLowerCase();const isAdmin=member?.is_admin===true||member?.is_owner===true||["owner","admin","super_admin"].includes(role);const adminLink=document.querySelector("#admin-dashboard-link");if(adminLink)adminLink.hidden=!(member&&isAdmin);if(isAdmin)authMsg("Your single account has Member access and authorized Admin access. Choose Admin Dashboard from your account menu whenever you need it.");}
 let myPhotoRows=[];
