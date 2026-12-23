@@ -654,6 +654,20 @@ app.get("/api/profile/photos/:id",requireAuth,async(req,res)=>{
   res.set("Content-Type",r.rows[0].content_type).set("Cache-Control","private, no-store").set("X-Content-Type-Options","nosniff").send(r.rows[0].image_data);
  }catch(e){console.error("profile photo fetch failed",e.message);res.status(500).json({error:"Could not load this photo."})}
 });
+app.put("/api/profile/photos/:id/main",requireAuth,async(req,res)=>{
+ const client=await pool.connect();
+ try{
+  await client.query("BEGIN");
+  const chosen=await client.query("SELECT id,sort_order FROM member_profile_photos WHERE id=$1 AND member_id=$2 FOR UPDATE",[req.params.id,req.member.id]);
+  if(!chosen.rowCount){await client.query("ROLLBACK");return res.status(404).json({error:"That photo is not in your profile."});}
+  const selectedOrder=Number(chosen.rows[0].sort_order);
+  await client.query("UPDATE member_profile_photos SET sort_order=CASE WHEN id=$1 THEN 0 WHEN sort_order<$2 THEN sort_order+1 ELSE sort_order END WHERE member_id=$3",[req.params.id,selectedOrder,req.member.id]);
+  await client.query("INSERT INTO audit_events(actor_id,action,target_id,details) VALUES($1,'member.profile.main_photo_changed',$2,$3)",[req.member.id,req.params.id,JSON.stringify({previousOrder:selectedOrder})]);
+  await client.query("COMMIT");
+  res.json({selected:true,mainPhotoId:req.params.id,message:"Your Discovery picture has been updated."});
+ }catch(e){await client.query("ROLLBACK").catch(()=>{});console.error("main profile photo update failed",e.message);res.status(500).json({error:"Could not update your Discovery picture."});}
+ finally{client.release()}
+});
 app.delete("/api/profile/photos/:id",requireAuth,async(req,res)=>{
  const client=await pool.connect();
  try{
