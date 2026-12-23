@@ -129,6 +129,9 @@ await pool.query(`
     last_login_at TIMESTAMPTZ
   );
   CREATE INDEX IF NOT EXISTS members_created_at_idx ON members(created_at DESC);
+  ALTER TABLE members ALTER COLUMN email DROP NOT NULL;
+  ALTER TABLE members ADD COLUMN IF NOT EXISTS phone_e164 TEXT;
+  CREATE UNIQUE INDEX IF NOT EXISTS members_phone_e164_unique ON members(phone_e164) WHERE phone_e164 IS NOT NULL;
   CREATE TABLE IF NOT EXISTS member_profiles (
     member_id UUID PRIMARY KEY REFERENCES members(id) ON DELETE CASCADE,
     display_name VARCHAR(40) NOT NULL DEFAULT '',
@@ -445,43 +448,48 @@ async function requireMemberVerified(req,res,next){
  }catch(e){console.error("member verification gate failed",e.message);return res.status(503).json({error:"Verification status is temporarily unavailable. Please try again."})}
 }
 app.post("/api/auth/register", authLimiter, async (req,res) => {
-  const email = String(req.body?.email || "").trim().toLowerCase();
+  const identifier = String(req.body?.identifier || req.body?.email || "").trim();
+  const email = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(identifier) && identifier.length <= 254 ? identifier.toLowerCase() : null;
+  const phone = email ? null : normalizeMpesaPhone(identifier);
   const password = String(req.body?.password || "");
   const adult = req.body?.adult === true;
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) return res.status(400).json({ error:"Enter a valid email address." });
+  if (!email && !phone) return res.status(400).json({ error:"Enter a valid email address or Kenyan mobile number." });
   if (password.length < 10 || password.length > 128) return res.status(400).json({ error:"Use a password between 10 and 128 characters." });
   if (!adult) return res.status(400).json({ error:"You must confirm you are 18 or older." });
   try {
     const hash = await bcrypt.hash(password, 12);
     const id = crypto.randomUUID();
-    const result = await pool.query("INSERT INTO members(id,email,password_hash,age_confirmed) VALUES($1,$2,$3,true) RETURNING id,email,created_at,token_version", [id,email,hash]);
+    const result = await pool.query("INSERT INTO members(id,email,phone_e164,password_hash,age_confirmed) VALUES($1,$2,$3,$4,true) RETURNING id,email,phone_e164,created_at,token_version", [id,email,phone,hash]);
     const sessionToken = await issueSession(res,result.rows[0]);
     res.status(201).json({ member:result.rows[0], sessionToken, message:"Account created." });
   } catch (e) {
-    if (e.code === "23505") return res.status(409).json({ error:"An account with this email already exists. Please sign in." });
+    if (e.code === "23505") return res.status(409).json({ error:"An account with this email or mobile number already exists. Please sign in." });
     console.error("register failed",e.message); res.status(500).json({ error:"Could not create account right now." });
   }
 });
 app.post("/api/auth/login", authLimiter, async (req,res) => {
-  const email = String(req.body?.email || "").trim().toLowerCase();
+  const identifier = String(req.body?.identifier || req.body?.email || "").trim();
+  const email = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(identifier) && identifier.length <= 254 ? identifier.toLowerCase() : null;
+  const phone = email ? null : normalizeMpesaPhone(identifier);
   const password = String(req.body?.password || "");
+  if (!email && !phone) return res.status(400).json({ error:"Enter your registered email or Kenyan mobile number." });
   try {
-    const result = await pool.query("SELECT id,email,password_hash,status,created_at,token_version,admin_totp_secret_enc,admin_totp_enabled FROM members WHERE email=$1", [email]);
+    const result = await pool.query("SELECT id,email,phone_e164,password_hash,status,created_at,token_version,admin_totp_secret_enc,admin_totp_enabled FROM members WHERE ($1::text IS NOT NULL AND email=$1) OR ($2::text IS NOT NULL AND phone_e164=$2) LIMIT 1", [email,phone]);
     const member = result.rows[0];
     if (!member || !(await bcrypt.compare(password,member.password_hash))) return res.status(401).json({ error:"Email or password is incorrect." });
     if (member.status !== "active") return res.status(403).json({ error:"This account is not active. Contact support." });
     const configuredOwner=(process.env.OWNER_EMAIL||"").trim().toLowerCase();
-    if(configuredOwner && configuredOwner===member.email.toLowerCase()){
+    if(configuredOwner && configuredOwner===String(member.email||"").toLowerCase()){
       await pool.query("INSERT INTO admin_roles(member_id,role) VALUES($1,'owner') ON CONFLICT(member_id) DO UPDATE SET role='owner'",[member.id]);
       await pool.query("INSERT INTO audit_events(actor_id,action,target_id,details) VALUES($1,'admin.owner.provisioned',$2,$3)",[member.id,member.id,JSON.stringify({source:"verified_owner_email_login"})]);
     }
     const roleCheck=await pool.query("SELECT role FROM admin_roles WHERE member_id=$1",[member.id]);
-    const isAdmin=roleCheck.rowCount>0||(process.env.OWNER_EMAIL||"").toLowerCase()===member.email.toLowerCase();
+    const isAdmin=roleCheck.rowCount>0||(process.env.OWNER_EMAIL||"").toLowerCase()===String(member.email||"").toLowerCase();
     if(isAdmin&&member.admin_totp_enabled){let secret;try{secret=decryptTotpSecret(member.admin_totp_secret_enc)}catch{return res.status(503).json({error:"Administrator 2FA secret could not be opened. Contact the owner."})}if(!verifyTotp(secret,req.body?.totpCode))return res.status(401).json({error:"Enter the current six-digit administrator authenticator code."})}
     await pool.query("UPDATE members SET last_login_at=NOW() WHERE id=$1",[member.id]);
     await pool.query("INSERT INTO security_notifications(member_id,event_type,details) VALUES($1,$2,$3)",[member.id,"account.login",JSON.stringify({administrator:isAdmin,method:"password"+(isAdmin&&member.admin_totp_enabled?"+totp":"")})]);
     const sessionToken = await issueSession(res,member);
-    res.json({ member:{id:member.id,email:member.email,created_at:member.created_at,is_admin:isAdmin,admin_role:isAdmin?(roleCheck.rows[0]?.role||"owner"):null}, sessionToken, message:"Signed in." });
+    res.json({ member:{id:member.id,email:member.email,phone_e164:member.phone_e164,created_at:member.created_at,is_admin:isAdmin,admin_role:isAdmin?(roleCheck.rows[0]?.role||"owner"):null}, sessionToken, message:"Signed in." });
   } catch(e) { console.error("login failed",e.message); res.status(500).json({ error:"Could not sign in right now." }); }
 });
 app.post("/api/auth/forgot-password", authLimiter, async (req,res) => {
@@ -812,7 +820,7 @@ async function audit(actorId, action, targetId=null, details={}) {
 app.post("/api/admin/2fa/setup",requireAuth,authLimiter,async(req,res)=>{
  try{
   const role=await pool.query("SELECT role FROM admin_roles WHERE member_id=$1",[req.member.id]);
-  const isOwner=(process.env.OWNER_EMAIL||"").toLowerCase()===req.member.email.toLowerCase();
+  const isOwner=(process.env.OWNER_EMAIL||"").toLowerCase()===String(req.member.email||"").toLowerCase();
   if(!isOwner&&!role.rowCount)return res.status(403).json({error:"Administrator access required."});
   const secret=base32Encode(crypto.randomBytes(20));
   await pool.query("UPDATE members SET admin_totp_secret_enc=$1,admin_totp_enabled=FALSE WHERE id=$2",[encryptTotpSecret(secret),req.member.id]);
@@ -841,7 +849,7 @@ async function requireAdmin(req,res,next) {
     const twofa=await pool.query("SELECT admin_totp_enabled FROM members WHERE id=$1",[req.member.id]);
     if(!twofa.rows[0]?.admin_totp_enabled)return res.status(403).json({error:"Administrator access is locked until you enable authenticator two-factor authentication in the dashboard."});
     const configuredOwner=(process.env.OWNER_EMAIL||"").toLowerCase();
-    if(configuredOwner && req.member.email.toLowerCase()===configuredOwner) { req.adminRole="owner"; return next(); }
+    if(configuredOwner && String(req.member.email||"").toLowerCase()===configuredOwner) { req.adminRole="owner"; return next(); }
     if(!role.rowCount) return res.status(403).json({error:"Administrator access required."});
     req.adminRole=role.rows[0].role; next();
   } catch { return res.status(500).json({error:"Could not verify administrator access."}); }
@@ -1589,7 +1597,7 @@ app.post("/api/payments/provider-confirmation",async(req,res)=>{
 
 const requireSupportOwner=(req,res,next)=>{
  const ownerEmail=(process.env.OWNER_EMAIL||"").trim().toLowerCase();
- if(!ownerEmail||req.member.email.toLowerCase()!==ownerEmail)return res.status(403).json({error:"Owner access required."});
+ if(!ownerEmail||String(req.member.email||"").toLowerCase()!==ownerEmail)return res.status(403).json({error:"Owner access required."});
  next();
 };
 
