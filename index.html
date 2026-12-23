@@ -1075,6 +1075,10 @@ journey.addEventListener("click",event=>{
  const button=event.target.closest("button[data-page]");
  if(!button||!journey.contains(button))return;
  const page=button.dataset.page;
+ if(page==="calls"){
+  if(!onboardingVerified){showJourneyPage("verification");return;}
+  window.location.href="./calls.html";return;
+ }
  if(!["wallet","profile","plans","gifts","discovery","chats","live","night"].includes(page))return;
  if(!document.body.classList.contains("authenticated"))return;
  journey.querySelectorAll("button[data-page]").forEach(item=>{
