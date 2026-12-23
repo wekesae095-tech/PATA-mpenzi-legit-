@@ -989,6 +989,146 @@ body.flow-mode:not(.authenticated) #auth-panel #auth-message{display:block!impor
  }
 })();
 </script>
+
+<style id="pata-first-login-setup-style">
+#first-login-setup{display:none;max-width:720px;margin:18px auto;padding:20px;border:1px solid #d8ae63;border-radius:22px;background:linear-gradient(145deg,#281725,#100b13);box-shadow:0 18px 48px #0009}
+body.first-profile-setup #first-login-setup{display:block}
+body.first-profile-setup #interactive-dating,body.first-profile-setup #live-demo,body.first-profile-setup .journey-nav{display:none!important}
+#first-login-setup h2{color:#ffd5e6;font:italic 27px Georgia,serif}
+#first-login-setup label{display:block;margin:12px 0;color:#f7dce8}
+#first-login-setup .field{width:100%;margin-top:6px}
+#first-login-setup button{min-height:50px;touch-action:manipulation}
+</style>
+<section id="first-login-setup" aria-labelledby="first-login-title">
+ <h2 id="first-login-title">Let's set up your profile ❤️</h2>
+ <p class="muted">Start with the basics. Your profile is saved to your account.</p>
+ <label>Your name<input id="first-profile-name" class="field" maxlength="40" autocomplete="name" placeholder="What should people call you?"></label>
+ <label>Your age (18–99)<input id="first-profile-age" class="field" type="number" min="18" max="99" inputmode="numeric" placeholder="Your age"></label>
+ <label>Your profile pictures (up to four)<input id="first-profile-pics" class="field" type="file" accept="image/jpeg,image/png,image/webp" multiple></label>
+ <p class="muted" id="first-profile-photo-status">Add at least one clear picture. Four different pictures are required for identity verification before Discovery unlocks.</p>
+ <label>Country<input id="first-profile-country" class="field" maxlength="60" autocomplete="country-name" placeholder="Country"></label>
+ <label>County / Region<input id="first-profile-region" class="field" maxlength="60" placeholder="County or region"></label>
+ <label>City / Town<input id="first-profile-city" class="field" maxlength="60" autocomplete="address-level2" placeholder="City or town"></label>
+ <label>Why are you here?<select id="first-profile-reason" class="field"><option value="">Choose your intention</option><option>Marriage</option><option>Long-term relationship</option><option>Serious dating</option><option>Friendship first</option><option>Casual dating</option></select></label>
+ <label>Tell people what you are looking for<textarea id="first-profile-looking" class="field" maxlength="240" rows="3" placeholder="A few words about the connection you hope to find"></textarea></label>
+ <label><input id="first-profile-public" type="checkbox"> I agree that my chosen profile details and pictures may be shown to eligible adults.</label>
+ <label><input id="first-profile-rules" type="checkbox"> I agree to follow the community and safety rules.</label>
+ <button id="first-profile-save" class="action" type="button">Save profile and continue</button>
+ <p id="first-profile-status" class="status" role="status" aria-live="polite"></p>
+</section>
+<script id="pata-first-login-flow-repair">
+(()=>{
+ const panel=document.getElementById("first-login-setup");
+ if(!panel)return;
+ const status=document.getElementById("first-profile-status");
+ const save=document.getElementById("first-profile-save");
+ const fileInput=document.getElementById("first-profile-pics");
+ let chosenFiles=[];
+ fileInput.addEventListener("change",()=>{
+   chosenFiles=[...(fileInput.files||[])];
+   document.getElementById("first-profile-photo-status").textContent=chosenFiles.length+" picture(s) selected. Four different pictures are needed for identity verification.";
+ });
+ async function showSetupForNewMember(){
+   try{
+     const result=await apiRequest("/api/profile");
+     const p=result.profile||{};
+     if(p.display_name){
+       document.body.classList.remove("first-profile-setup");
+       if(typeof refreshOnboardingGate==="function"){
+         await loadMyPhotos();
+         await refreshOnboardingGate();
+         showJourneyPage(onboardingVerified?"discovery":"verification");
+         if(onboardingVerified){loadDiscovery();loadMatches();}
+       }
+       return;
+     }
+     document.getElementById("first-profile-name").value=p.display_name||"";
+     document.getElementById("first-profile-age").value=p.age||"";
+     document.getElementById("first-profile-country").value=p.country||"";
+     document.getElementById("first-profile-region").value=p.region||"";
+     document.getElementById("first-profile-city").value=p.city||"";
+     document.getElementById("first-profile-reason").value=p.relationship_intent||"";
+     document.getElementById("first-profile-looking").value=p.looking_for||"";
+     document.body.classList.add("first-profile-setup");
+     panel.scrollIntoView({behavior:"smooth",block:"start"});
+   }catch(e){authMsg("Signed in, but your profile setup could not load: "+e.message);}
+ }
+ const previousEnter=window.enterMemberApp;
+ if(typeof previousEnter==="function"){
+   window.enterMemberApp=function(){
+     previousEnter();
+     if(currentMemberId)setTimeout(showSetupForNewMember,0);
+   };
+ }
+ // Capture the auth tap before any legacy handler so each tap submits exactly once.
+ document.addEventListener("click",async event=>{
+   const button=event.target.closest("#login-btn,#register-btn");
+   if(!button)return;
+   event.preventDefault();event.stopImmediatePropagation();
+   if(window.__pataAuthInFlight)return;
+   const isRegister=button.id==="register-btn";
+   const identifier=document.getElementById(isRegister?"reg-email":"login-email").value.trim();
+   const password=document.getElementById(isRegister?"reg-pass":"login-pass").value;
+   if(!identifier){authMsg("Enter your email address or mobile number.");return;}
+   if(!password){authMsg("Enter your password.");return;}
+   if(isRegister){
+     const confirm=document.getElementById("reg-confirm").value;
+     if(password.length<10){authMsg("Use a password with at least 10 characters.");return;}
+     if(password!==confirm){authMsg("Your passwords do not match.");return;}
+     if(!document.getElementById("reg-adult").checked){authMsg("Confirm that you are 18 or older.");return;}
+   }
+   window.__pataAuthInFlight=true;
+   try{
+     const body=isRegister?{identifier,password,adult:true}:{identifier,password,totpCode:document.getElementById("login-totp")?.value.trim()||""};
+     await submitAccountAction(button,isRegister?"register":"login",body);
+   }catch(error){authMsg(error.message||"Sign-in could not finish. Please retry.");}
+   finally{window.__pataAuthInFlight=false;}
+ },true);
+ save.addEventListener("click",async()=>{
+   const displayName=document.getElementById("first-profile-name").value.trim();
+   const age=Number(document.getElementById("first-profile-age").value);
+   const country=document.getElementById("first-profile-country").value.trim();
+   const region=document.getElementById("first-profile-region").value.trim();
+   const city=document.getElementById("first-profile-city").value.trim();
+   const reason=document.getElementById("first-profile-reason").value;
+   const lookingFor=document.getElementById("first-profile-looking").value.trim();
+   if(!displayName||!Number.isInteger(age)||age<18||age>99||!city||!country||!reason){status.textContent="Please complete your name, age, country, city and reason for joining.";return;}
+   if(!document.getElementById("first-profile-public").checked||!document.getElementById("first-profile-rules").checked){status.textContent="Please accept both profile visibility and community rules to continue.";return;}
+   save.disabled=true;save.textContent="Saving profile…";
+   try{
+     const result=await apiRequest("/api/profile",{
+       displayName,age,country,region,city,relationshipIntent:reason,lookingFor,
+       partnerAgeMin:18,partnerAgeMax:99,publicConsent:true,rulesConsent:true
+     });
+     status.textContent=result.message||"Profile saved.";
+     for(const file of chosenFiles.slice(0,4)){
+       if(!/^image\/(jpeg|png|webp)$/.test(file.type)||file.size>8*1024*1024)throw new Error("Use JPG, PNG or WebP pictures up to 8 MB each.");
+       const bitmap=await createImageBitmap(file);
+       const scale=Math.min(1,1600/Math.max(bitmap.width,bitmap.height));
+       const canvas=document.createElement("canvas");
+       canvas.width=Math.max(1,Math.round(bitmap.width*scale));canvas.height=Math.max(1,Math.round(bitmap.height*scale));
+       canvas.getContext("2d").drawImage(bitmap,0,0,canvas.width,canvas.height);bitmap.close();
+       const jpeg=await new Promise(resolve=>canvas.toBlob(resolve,"image/jpeg",.88));
+       if(!jpeg)throw new Error("Could not prepare one of the pictures.");
+       const response=await apiFetch("/api/profile/photos",{method:"POST",headers:{"Content-Type":"image/jpeg"},body:jpeg});
+       const data=await response.json().catch(()=>({}));
+       if(!response.ok)throw new Error(data.error||"A picture could not be saved.");
+     }
+     await loadMyPhotos();
+     document.body.classList.remove("first-profile-setup");
+     await refreshOnboardingGate();
+     if(onboardingVerified){
+       showJourneyPage("discovery");await loadDiscovery();await loadMatches();
+     }else{
+       showJourneyPage("verification");
+       status.textContent="Profile saved. Complete the four-photo and live identity check to unlock Discovery.";
+     }
+   }catch(error){status.textContent="Could not finish profile setup: "+error.message;}
+   finally{save.disabled=false;save.textContent="Save profile and continue";}
+ });
+})();
+</script>
+
 </body></html>
 
 <style id="pata-mobile-auth-touch-repair">
