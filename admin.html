@@ -16,6 +16,9 @@ body{background:radial-gradient(ellipse at 50% -10%,#54203e 0,#1a101b 42%,#07060
 .field{background:#0b080e;border-color:#71405c}
 .warning{background:#261b12;border-color:#b07a36;color:#ffe4b0}
 a{color:#ff9bc4}th{color:#ffd0e2}
+/* The admin workspace stays hidden until the server confirms an authorized admin session. */
+.wrap>.hero,.wrap>.grid,.wrap>.layout,.wrap>.foot{display:none!important}
+body.admin-authorized .wrap>.hero,body.admin-authorized .wrap>.grid,body.admin-authorized .wrap>.layout,body.admin-authorized .wrap>.foot{display:revert!important}
 </style></head>
 <body><main class="wrap">
 <header class="top"><div class="brand">Pata Mpenzi <span>Legit ❤️</span> · Owner Dashboard</div><div class="row"><span class="tag" id="admin-connection">SECURE ADMIN CHECK</span><a href="./" id="member-app-link">Open Member App</a><button class="btn" id="admin-logout" type="button">Sign out</button></div></header>
@@ -63,6 +66,12 @@ function renderTwoFactorSetup(){
  verify.addEventListener("click",async()=>{verify.disabled=true;result.textContent="Checking code…";try{const r=await fetch(ADMIN_API+"/api/admin/2fa/verify",{method:"POST",credentials:"include",headers:{"Content-Type":"application/json"},body:JSON.stringify({code:code.value.trim()})}),d=await r.json();if(!r.ok)throw new Error(d.error||"Verification failed.");result.textContent=d.message;setTimeout(loadAdmin,700)}catch(e){result.textContent=e.message;verify.disabled=false}});
  notice.append(box);
 }
+function showAdminDenied(message){
+ const notice=document.querySelector("#admin-notice");notice.replaceChildren();
+ const heading=document.createElement("b");heading.textContent="ADMIN ACCESS DENIED";notice.append(heading);
+ const copy=document.createElement("p");copy.textContent=message||"This account is a member account, not an authorized administrator. The admin dashboard remains locked.";notice.append(copy);
+ const link=document.createElement("a");link.href="./";link.textContent="Return to Pata Mpenzi";notice.append(link);
+}
 function showAdminLogin(message){
  const notice=document.querySelector("#admin-notice");notice.replaceChildren();
  const heading=document.createElement("b");heading.textContent="Sign in to your Pata Mpenzi account";notice.append(heading);
@@ -84,8 +93,11 @@ async function loadAdmin(){
   tag.textContent="BACKEND + DATABASE READY";
   const me=await fetch(ADMIN_API+"/api/auth/me",{credentials:"include"});
   if(!me.ok){tag.textContent="SIGN-IN REQUIRED";showAdminLogin("Your account session is not active on this dashboard. Sign in here with the same permanent account; you do not need to register again.");return;}
+  const meData=await me.json().catch(()=>({}));
+  if(!meData.member?.is_admin){tag.textContent="ACCESS DENIED";showAdminDenied("This account is not assigned the Owner or an approved staff role. Ordinary members cannot open the admin dashboard.");return;}
   const overview=await fetch(ADMIN_API+"/api/admin/overview",{credentials:"include"});const data=await overview.json();
   if(!overview.ok){tag.textContent="ACCESS RESTRICTED";if(String(data.error||"").toLowerCase().includes("two-factor authentication")){renderTwoFactorSetup();return;}showAdminLogin(data.error||"This account is not authorized for administration.");return;}
+  document.body.classList.add("admin-authorized");
   document.querySelector("#metric-members").textContent=data.members;
   document.querySelector("#metric-subs").textContent=data.activeSubscriptions;
   document.querySelector("#metric-reports").textContent=data.openReports;
