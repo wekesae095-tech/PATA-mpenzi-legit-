@@ -602,7 +602,7 @@ app.post("/api/account/close",requireAuth,authLimiter,async(req,res)=>{
   await client.query("DELETE FROM member_profiles WHERE member_id=$1",[req.member.id]);
   await client.query("DELETE FROM member_likes WHERE from_member=$1 OR to_member=$1",[req.member.id]);
   await client.query("DELETE FROM member_blocks WHERE blocker_id=$1 OR blocked_id=$1",[req.member.id]);
-  await client.query("INSERT INTO audit_events(actor_id,action,target_id,details) VALUES($1,'account.closed',$1,$2)",[req.member.id,JSON.stringify({financialAndSafetyEvidenceRetained:true,profileAndSocialGraphRemoved:true})]);
+  await client.query("INSERT INTO audit_events(actor_id,action,target_id,details) VALUES($1,'account.closed',$2,$3)",[req.member.id,req.member.id,JSON.stringify({financialAndSafetyEvidenceRetained:true,profileAndSocialGraphRemoved:true})]);
   await client.query("COMMIT");
   res.clearCookie("pata_session",{...cookieOptions,maxAge:undefined});
   res.json({closed:true,message:"Account closed. Financial, safety and moderation records are retained where required; public profile and social connections have been removed."});
