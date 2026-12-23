@@ -1571,8 +1571,9 @@ app.post("/api/admin/verification/:id/review",requireAuth,requireAdmin,requireAd
   const v=prior.rows[0];
   if(req.body.status==="approved"){
    if(v.review_method==="manual"){
-    if(req.body.confirmFaceMatch!==true||req.body.confirmLiveLiveness!==true||Number(v.cleared)!==4||Number(v.photos)!==4||v.has_selfie!==true)return res.status(400).json({error:"Manual approval requires reviewer confirmation of all four face matches and a live liveness challenge, plus the stored selfie and four photos."});
-   }else if(!canApproveVerification({faceMatchPassed:v.face_match_passed,livenessPassed:v.liveness_passed,approvedPhotoMatches:v.cleared,photoCount:v.photos,hasSelfie:v.has_selfie}))return res.status(400).json({error:"Approval requires a private selfie, exactly four profile photos, four approved provider face matches and a passed liveness check."});
+    return res.status(409).json({error:"Manual approval is paused: this app does not yet capture or store a verifiable live liveness challenge. A still selfie and reviewer checkbox cannot prove liveness. Connect a trusted liveness provider or implement recorded challenge evidence before approving."});
+   }
+   if(!canApproveVerification({faceMatchPassed:v.face_match_passed,livenessPassed:v.liveness_passed,approvedPhotoMatches:v.cleared,photoCount:v.photos,hasSelfie:v.has_selfie}))return res.status(400).json({error:"Approval requires a private selfie, exactly four profile photos, four approved provider face matches and a passed liveness check."});
   }
   const r=await pool.query("UPDATE verification_requests SET status=$1,face_match_passed=CASE WHEN review_method='manual' AND $1='approved' THEN TRUE ELSE face_match_passed END,liveness_passed=CASE WHEN review_method='manual' AND $1='approved' THEN TRUE ELSE liveness_passed END,reviewer_id=$2,reviewer_note=$3,reviewed_at=NOW() WHERE id=$4 RETURNING id,member_id,status,review_method",[req.body.status,req.member.id,String(req.body.note||"").slice(0,500),req.params.id]);
   if(!r.rowCount)return res.status(404).json({error:"Verification request not found."});
