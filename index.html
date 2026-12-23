@@ -1036,7 +1036,7 @@ liveStage.className="live-stage";
 liveStage.innerHTML='<div><div class="live-dot">🔴</div><h3>Live Streaming</h3><p class="muted">Explore live creators and viewer rooms.</p><p class="muted">Broadcasting and paid access activate only after the streaming and payment services are connected.</p></div>';
 livePanel.insertBefore(liveStage,livePanel.querySelector("#start-live"));
 function showJourneyPage(page){
- if(!["profile","verification","plans","wallet"].includes(page)&&!onboardingVerified){page=window.pendingOnboardingSelfieBlob?"profile":"verification";}
+ if(!["profile","verification","plans","wallet","discovery"].includes(page)&&!onboardingVerified){page=window.pendingOnboardingSelfieBlob?"profile":"verification";}
 
  // The hub is created hidden; explicitly reveal it for every hub destination.
  // Without this, navigation handlers run but Profile, Wallet and Verification remain invisible.
