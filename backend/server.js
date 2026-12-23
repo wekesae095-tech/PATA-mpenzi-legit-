@@ -91,7 +91,8 @@ app.get("/readyz", async (_req,res) => {
       database:"connected",
       version:process.env.RENDER_GIT_COMMIT||"unknown",
       integrations:{
-        didit:!!(process.env.DIDIT_API_KEY&&process.env.DIDIT_WORKFLOW_ID&&process.env.DIDIT_WEBHOOK_SECRET),
+        didit:!!(process.env.DIDIT_API_KEY?.trim()&&process.env.DIDIT_WORKFLOW_ID?.trim()&&process.env.DIDIT_WEBHOOK_SECRET?.trim()),
+        diditConfig:{apiKey:!!process.env.DIDIT_API_KEY?.trim(),workflowId:!!process.env.DIDIT_WORKFLOW_ID?.trim(),webhookSecret:!!process.env.DIDIT_WEBHOOK_SECRET?.trim()},
         livekit:!!(process.env.LIVEKIT_URL&&process.env.LIVEKIT_API_KEY&&process.env.LIVEKIT_API_SECRET),
         mpesaStkPush:!!(process.env.MPESA_CONSUMER_KEY&&process.env.MPESA_CONSUMER_SECRET&&process.env.MPESA_PASSKEY&&process.env.MPESA_SHORTCODE&&process.env.MPESA_CALLBACK_URL),
         paymentConfirmation:!!(String(process.env.MPESA_ENVIRONMENT||"sandbox").toLowerCase()==="production"&&process.env.MPESA_CONSUMER_KEY&&process.env.MPESA_CONSUMER_SECRET&&process.env.MPESA_PASSKEY&&process.env.MPESA_SHORTCODE&&process.env.MPESA_CALLBACK_URL),
