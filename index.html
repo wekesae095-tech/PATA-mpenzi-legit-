@@ -783,7 +783,7 @@ swipeTarget.addEventListener("touchend",e=>{
 document.querySelector("#back-to-discovery").addEventListener("click",()=>showJourneyPage("discovery"));
 
 // First-time visitors land directly on Register; returning signed-in members are routed to Discovery by session restore.
-if(!document.body.classList.contains("authenticated")) openAccessForm("register");
+if(!document.body.classList.contains("authenticated")){document.querySelectorAll("#register-form,#login-form,#forgot-form,#reset-password-form").forEach(form=>form.hidden=true);}
 if("serviceWorker" in navigator && location.protocol.startsWith("http")) navigator.serviceWorker.register("./sw.js",{updateViaCache:"none"}).catch(()=>{});
 </script>
 <script>
@@ -796,8 +796,7 @@ if("serviceWorker" in navigator && location.protocol.startsWith("http")) navigat
  if(welcome)welcome.remove();
  if(!document.body.classList.contains("authenticated")){
   if(access)access.hidden=false;
-  if(typeof window.openAccessForm==="function")window.openAccessForm("register");
-  else {const form=document.querySelector("#register-form");if(form)form.hidden=false;}
+  document.querySelectorAll("#register-form,#login-form,#forgot-form,#reset-password-form").forEach(form=>form.hidden=true);
  }
 }catch(e){console.error("Pata first-screen recovery:",e);}})();
 </script><!-- Render sync: publish the latest tested profile and mobile touch updates. -->
@@ -895,4 +894,17 @@ body.flow-mode.authenticated main.app > * {
 }
 </style>
 
+
+<style id="pata-three-choice-entry">
+/* First visit: show only the three account choices; reveal a blank form only after a tap. */
+body.flow-mode:not(.authenticated) #auth-panel>h2,
+body.flow-mode:not(.authenticated) #auth-panel>p,
+body.flow-mode:not(.authenticated) #auth-panel #pata-connectivity,
+body.flow-mode:not(.authenticated) #auth-panel #auth-message,
+body.flow-mode:not(.authenticated) #auth-panel #reset-password-form {display:none!important}
+body.flow-mode:not(.authenticated) #auth-panel .access-actions{display:grid!important;grid-template-columns:1fr!important;gap:12px!important;margin:0!important}
+body.flow-mode:not(.authenticated) #auth-panel .access-actions button{min-height:58px;font-size:18px;border-radius:16px}
+body.flow-mode:not(.authenticated) #auth-panel .feature-grid{display:block;margin:0}
+body.flow-mode:not(.authenticated) #auth-panel .feature-grid>.mini-card[hidden]{display:none!important}
+</style>
 </body></html>
