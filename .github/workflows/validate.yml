@@ -28,6 +28,18 @@ jobs:
           node --input-type=module -e "import fs from 'node:fs'; const s=fs.readFileSync('index.html','utf8'); const scripts=[...s.matchAll(/<script(?:\\s[^>]*)?>([\\s\\S]*?)<\\/script>/gi)].map(x=>x[1]).filter(x=>x.trim()); for (const script of scripts) new Function(script); console.log('Frontend inline JavaScript syntax OK')"
       - name: Check backend JavaScript syntax
         run: node --check backend/server.js
+      - name: Audit frontend dependencies
+        run: |
+          npm install --ignore-scripts --no-audit --no-fund
+          npm audit --json > /tmp/pata-frontend-audit.json || true
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          const audit = JSON.parse(fs.readFileSync('/tmp/pata-frontend-audit.json', 'utf8'));
+          console.log('Frontend dependency audit summary:', JSON.stringify(audit.metadata?.vulnerabilities || {}));
+          for (const [name, item] of Object.entries(audit.vulnerabilities || {})) {
+            console.log(JSON.stringify({name, severity:item.severity, range:item.range, direct:item.isDirect, fixAvailable:item.fixAvailable, via:item.via.map(v=>typeof v==='string'?v:{title:v.title,url:v.url,range:v.range})}));
+          }
+          NODE
       - name: Install backend dependencies
         run: cd backend && npm install --no-audit --no-fund
       - name: Run backend unit tests
