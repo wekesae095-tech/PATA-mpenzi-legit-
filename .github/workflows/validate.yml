@@ -32,8 +32,8 @@ jobs:
           import fs from 'node:fs';
           const html = fs.readFileSync('index.html', 'utf8');
           const sw = fs.readFileSync('sw.js', 'utf8');
-          const read = html.match(/sessionStorage\\.getItem\\("([^"]+)"\\)/)?.[1];
-          const write = html.match(/sessionStorage\\.setItem\\("([^"]+)"/ )?.[1];
+          const read = html.match(/sessionStorage\.getItem\\("([^"]+)"\\)/)?.[1];
+          const write = html.match(/sessionStorage\.setItem\\("([^"]+)"/ )?.[1];
           if (!read || read !== write) throw Error('Service-worker controllerchange reload guard must read and write the same sessionStorage key');
           const htmlVersion = html.match(/app-build" content="([^"]+)"/)?.[1];
           const cacheVersion = sw.match(/CACHE_NAME='([^']+)'/)?.[1];
