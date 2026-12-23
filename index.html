@@ -1194,7 +1194,12 @@ body.flow-mode:not(.authenticated) #auth-panel #auth-message{display:block!impor
 
 <style id="pata-first-login-setup-style">
 #first-login-setup{display:none;max-width:720px;margin:18px auto;padding:20px;border:1px solid #d8ae63;border-radius:22px;background:linear-gradient(145deg,#281725,#100b13);box-shadow:0 18px 48px #0009}
-body.first-profile-setup #first-login-setup{display:block}
+/* First-login onboarding is a dedicated full-screen stage, never a panel mixed with Discovery. */
+body.first-profile-setup{overflow:hidden}
+body.first-profile-setup #first-login-setup{display:block;position:fixed;inset:0;z-index:5000;width:100%;max-width:none;height:100vh;height:100dvh;overflow-y:auto;margin:0;padding:clamp(18px,4vw,34px);padding-bottom:calc(28px + env(safe-area-inset-bottom));border:0;border-radius:0;background:radial-gradient(ellipse at 50% 0%,#57213f 0,#160e18 48%,#09070b 100%);box-shadow:none}
+body.first-profile-setup #first-login-setup>*{max-width:720px;margin-left:auto;margin-right:auto}
+body.first-profile-setup #first-login-setup h2{margin-top:8px}
+body.first-profile-setup #first-login-setup #pata-community-rules{max-width:720px}
 body.first-profile-setup #interactive-dating,body.first-profile-setup #live-demo,body.first-profile-setup .journey-nav{display:none!important}
 #first-login-setup h2{color:#ffd5e6;font:italic 27px Georgia,serif}
 #first-login-setup label{display:block;margin:12px 0;color:#f7dce8}
