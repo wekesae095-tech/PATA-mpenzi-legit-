@@ -708,7 +708,7 @@ app.put("/api/profile", requireAuth, async (req,res) => {
 app.get("/api/discovery", requireAuth,requireMemberVerified, async (req,res) => {
   try {
     const result = await pool.query(`
-      SELECT p.member_id AS id,p.display_name,p.age,p.city,p.about,p.looking_for,
+      SELECT p.member_id AS id,p.display_name,p.age,p.city,p.about,p.looking_for,p.relationship_intent,p.gender,p.region,p.country,
         ARRAY(SELECT ph.id FROM member_profile_photos ph WHERE ph.member_id=p.member_id ORDER BY ph.sort_order,ph.created_at LIMIT 6) AS photo_ids,
         EXISTS(SELECT 1 FROM member_likes back WHERE back.from_member=p.member_id AND back.to_member=$1) AS liked_you
       FROM member_profiles p
