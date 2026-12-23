@@ -1249,10 +1249,12 @@ body.first-profile-setup #interactive-dating,body.first-profile-setup #live-demo
    try{
      const result=await apiRequest("/api/profile");
      const p=result.profile||{};
-     if(p.display_name){
+     await loadMyPhotos();
+     const basicsComplete=!!(p.display_name&&p.age&&p.country&&p.city&&p.relationship_intent);
+     const hasMainPhoto=Array.isArray(myPhotoRows)&&myPhotoRows.length>=1;
+     if(basicsComplete&&hasMainPhoto){
        document.body.classList.remove("first-profile-setup");
        if(typeof refreshOnboardingGate==="function"){
-         await loadMyPhotos();
          await refreshOnboardingGate();
          showJourneyPage(onboardingVerified?"discovery":"verification");
          if(onboardingVerified){loadDiscovery();loadMatches();}
@@ -1267,9 +1269,11 @@ body.first-profile-setup #interactive-dating,body.first-profile-setup #live-demo
      document.getElementById("first-profile-reason").value=p.relationship_intent||"";
      document.getElementById("first-profile-looking").value=p.looking_for||"";
      document.body.classList.add("first-profile-setup");
+     showJourneyPage("verification");
      panel.scrollIntoView({behavior:"smooth",block:"start"});
-   }catch(e){authMsg("Signed in, but your profile setup could not load: "+e.message);}
+   }catch(e){document.body.classList.add("first-profile-setup");panel.scrollIntoView({behavior:"smooth",block:"start"});authMsg("Signed in, but your profile setup could not load: "+e.message);}
  }
+ window.pataShowFirstProfileSetup=showSetupForNewMember;
  const previousEnter=window.enterMemberApp;
  if(typeof previousEnter==="function"){
    window.enterMemberApp=function(){
