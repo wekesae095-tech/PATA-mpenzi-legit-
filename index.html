@@ -414,7 +414,7 @@ const supabaseReady=!!(SUPABASE_URL&&SUPABASE_ANON_KEY&&window.supabase);
 const supa=supabaseReady?window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}}):null;
 const API_BASE="https://pata-mpenzi-api.onrender.com";
 async function apiRequest(path,body){
- const method=path==="/api/profile"?"PUT":(body?"POST":"GET");
+ const method=body?(path==="/api/profile"?"PUT":"POST"):"GET";
  const controller=new AbortController();const timeout=setTimeout(()=>controller.abort(),12000);
  try{
   const headers=body?{"Content-Type":"application/json"}:{};
