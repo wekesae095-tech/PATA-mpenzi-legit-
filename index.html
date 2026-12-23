@@ -955,70 +955,115 @@ body.flow-mode:not(.authenticated) #auth-panel .feature-grid{display:block;margi
 body.flow-mode:not(.authenticated) #auth-panel .feature-grid>.mini-card[hidden]{display:none!important}
 </style>
 
-<script id="pata-auth-touch-rescue-v1">
-(()=> {
+<style id="pata-auth-feedback-fix">
+body.flow-mode:not(.authenticated) #auth-panel .mini-card:has(#auth-message){display:none!important}
+body.flow-mode:not(.authenticated) #auth-panel .mini-card:has(#auth-message).auth-feedback-visible{display:block!important}
+body.flow-mode:not(.authenticated) #auth-panel #auth-message{display:block!important}
+</style>
+<script id="pata-auth-touch-rescue-v2">
+(()=>{
  const API="https://pata-mpenzi-api.onrender.com";
  const $=id=>document.getElementById(id);
- const message=t=>{const m=$("auth-message");if(m){m.textContent=t;m.style.display="block";}};
- const req=async(path,body)=>{
+ const feedback=()=>{
+  const p=$("auth-message");if(!p)return null;
+  const card=p.closest(".mini-card");
+  if(card)card.classList.add("auth-feedback-visible");
+  p.style.setProperty("display","block","important");
+  return p;
+ };
+ const say=text=>{const p=feedback();if(p)p.textContent=text;};
+ const request=async(path,payload)=>{
+  const headers={"Content-Type":"application/json"};
   const token=localStorage.getItem("pata_api_session");
-  const headers=body?{"Content-Type":"application/json"}:{};
   if(token)headers.Authorization="Bearer "+token;
-  const r=await fetch(API+path,{method:body?"POST":"GET",headers,credentials:"include",cache:"no-store",body:body?JSON.stringify(body):undefined});
-  const d=await r.json().catch(()=>({}));
-  if(!r.ok)throw new Error(d.error||"Account service error ("+r.status+").");
-  if(d.sessionToken)localStorage.setItem("pata_api_session",d.sessionToken);
-  return d;
+  let response;
+  try{
+   response=await fetch(API+path,{method:"POST",headers,credentials:"include",cache:"no-store",body:JSON.stringify(payload)});
+  }catch(e){throw new Error("Cannot reach the account server. Check your internet connection and try again.");}
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok)throw new Error(data.error||"Account request failed ("+response.status+").");
+  if(data.sessionToken)localStorage.setItem("pata_api_session",data.sessionToken);
+  return data;
  };
  const show=mode=>{
-  ["register","login","forgot"].forEach(k=>{const el=$(" "+k+"-form".trim())||$(k+"-form");if(el)el.hidden=k!==mode;});
+  ["register","login","forgot"].forEach(k=>{const el=$(k+"-form");if(el)el.hidden=k!==mode;});
   const reset=$("reset-password-form");if(reset)reset.hidden=true;
-  const panel=$("auth-panel");if(panel)panel.scrollIntoView({behavior:"smooth",block:"start"});
-  const field=$(mode==="register"?"reg-email":mode==="login"?"login-email":"forgot-email");if(field)setTimeout(()=>field.focus(),80);
+  const p=$("auth-message");if(p){p.textContent="";const card=p.closest(".mini-card");if(card)card.classList.remove("auth-feedback-visible");}
+  const field=$(mode==="register"?"reg-email":mode==="login"?"login-email":"forgot-email");
+  if(field){field.focus({preventScroll:true});}
+ };
+ const busy=(button,value)=>{button.disabled=value;button.setAttribute("aria-busy",String(value));};
+ const run=async(button,work)=>{
+  if(button.disabled)return;
+  busy(button,true);
+  try{await work();}
+  catch(e){say(e.message||"Something went wrong. Please try again.");}
+  finally{busy(button,false);}
  };
  const bind=()=>{
-  document.addEventListener("click",async ev=>{
-   const choice=ev.target.closest("[data-access-mode]");
-   if(choice){ev.preventDefault();ev.stopImmediatePropagation();show(choice.dataset.accessMode);return;}
-   const id=ev.target.closest("button")?.id;
-   if(id==="register-btn"){
-    ev.preventDefault();ev.stopImmediatePropagation();
-    const identifier=$("reg-email").value.trim(),password=$("reg-pass").value,confirm=$("reg-confirm").value,adult=$("reg-adult").checked;
-    if(!identifier)return message("Enter your email address or Kenyan mobile number.");
-    if(password.length<10)return message("Use a password with at least 10 characters.");
-    if(password!==confirm)return message("Your passwords do not match.");
-    if(!adult)return message("Confirm that you are 18 or older.");
-    const b=$("register-btn");b.disabled=true;message("Creating your account…");
-    try{const d=await req("/api/auth/register",{identifier,password,adult});if(!d.member)throw new Error("Account was not returned by the server.");if(d.sessionToken)localStorage.setItem("pata_api_session",d.sessionToken);message("Account created. Sign-in session established.");location.reload();}
-    catch(e){message(e.message);}finally{b.disabled=false;}return;
-   }
-   if(id==="login-btn"){
-    ev.preventDefault();ev.stopImmediatePropagation();
-    const identifier=$("login-email").value.trim(),password=$("login-pass").value,totpCode=$("login-totp")?.value.trim()||"";
-    if(!identifier||!password)return message("Enter your email/mobile number and password.");
-    const b=$("login-btn");b.disabled=true;message("Signing in…");
-    try{const d=await req("/api/auth/login",{identifier,password,totpCode});if(!d.member)throw new Error("Login did not return an account.");message("Signed in. Loading your account…");location.reload();}
-    catch(e){message(e.message);}finally{b.disabled=false;}return;
-   }
-   if(id==="forgot-password-btn"){
-    ev.preventDefault();ev.stopImmediatePropagation();
-    const email=$("forgot-email").value.trim();if(!email)return message("Enter the email address on your account.");
-    const b=$("forgot-password-btn");b.disabled=true;message("Requesting password recovery…");
-    try{const d=await req("/api/auth/forgot-password",{email});message(d.message||"If the account exists, a recovery link will be sent.");}
-    catch(e){message(e.message);}finally{b.disabled=false;}return;
-   }
-   if(id==="reset-password-btn"){
-    ev.preventDefault();ev.stopImmediatePropagation();
-    const token=new URLSearchParams(location.search).get("resetToken"),password=$("reset-new-password").value,confirm=$("reset-confirm-password").value;
-    if(!token)return message("Open the reset link sent to your email.");
-    if(password.length<10)return message("Use at least 10 characters.");
-    if(password!==confirm)return message("Your new passwords do not match.");
-    try{const d=await req("/api/auth/reset-password",{token,newPassword:password});message(d.message||"Password updated. You can now log in.");history.replaceState({},"",location.pathname);show("login");}
-    catch(e){message(e.message);}return;
-   }
-  },true);
-  const token=new URLSearchParams(location.search).get("resetToken");
-  if(token){$("reset-password-form").hidden=false;}
+  document.querySelectorAll("[data-access-mode]").forEach(button=>{
+   button.addEventListener("click",ev=>{ev.preventDefault();show(button.dataset.accessMode);});
+  });
+  $("register-btn")?.addEventListener("click",ev=>{
+   ev.preventDefault();
+   run(ev.currentTarget,async()=>{
+    const identifier=$("reg-email").value.trim();
+    const password=$("reg-pass").value;
+    const confirm=$("reg-confirm").value;
+    const adult=$("reg-adult").checked;
+    if(!identifier)throw new Error("Enter your email address or Kenyan mobile number.");
+    if(password.length<10||password.length>128)throw new Error("Use a password between 10 and 128 characters.");
+    if(password!==confirm)throw new Error("Your passwords do not match.");
+    if(!adult)throw new Error("Confirm that you are 18 or older.");
+    say("Creating your account…");
+    const data=await request("/api/auth/register",{identifier,password,adult});
+    if(!data.member||!data.sessionToken)throw new Error("The server did not establish your account session. Please retry.");
+    say("Account created successfully. Opening your account…");
+    location.href=location.pathname+"?account=created";
+   });
+  });
+  $("login-btn")?.addEventListener("click",ev=>{
+   ev.preventDefault();
+   run(ev.currentTarget,async()=>{
+    const identifier=$("login-email").value.trim();
+    const password=$("login-pass").value;
+    const totpCode=$("login-totp")?.value.trim()||"";
+    if(!identifier||!password)throw new Error("Enter your email/mobile number and password.");
+    say("Signing in…");
+    const data=await request("/api/auth/login",{identifier,password,totpCode});
+    if(!data.member||!data.sessionToken)throw new Error("The server did not return a valid sign-in session.");
+    say("Login successful. Opening your account…");
+    location.href=location.pathname+"?account=login";
+   });
+  });
+  $("forgot-password-btn")?.addEventListener("click",ev=>{
+   ev.preventDefault();
+   run(ev.currentTarget,async()=>{
+    const email=$("forgot-email").value.trim();
+    if(!email)throw new Error("Enter the email address on your account.");
+    say("Requesting password recovery…");
+    const data=await request("/api/auth/forgot-password",{email});
+    say(data.message||"If the account exists, a recovery link will be sent.");
+   });
+  });
+  $("reset-password-btn")?.addEventListener("click",ev=>{
+   ev.preventDefault();
+   run(ev.currentTarget,async()=>{
+    const token=new URLSearchParams(location.search).get("resetToken");
+    const password=$("reset-new-password").value;
+    const confirm=$("reset-confirm-password").value;
+    if(!token)throw new Error("Open the password-reset link sent to your email first.");
+    if(password.length<10||password.length>128)throw new Error("Use a password between 10 and 128 characters.");
+    if(password!==confirm)throw new Error("Your new passwords do not match.");
+    say("Saving your new password…");
+    const data=await request("/api/auth/reset-password",{token,newPassword:password});
+    history.replaceState({},"",location.pathname);
+    say(data.message||"Password updated. You can now log in.");
+    show("login");
+   });
+  });
+  const resetToken=new URLSearchParams(location.search).get("resetToken");
+  if(resetToken){$("reset-password-form").hidden=false;}
  };
  if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",bind,{once:true});else bind();
 })();
