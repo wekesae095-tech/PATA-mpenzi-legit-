@@ -959,7 +959,7 @@ async function renderHubPage(page){
    const rows=[
     ["M-Pesa payments",checks.payments?.configured?(checks.payments.mode==="sandbox"?"Connected · sandbox":"Connected · "+checks.payments.mode):"Till/Pochi instructions only · trusted confirmation not connected"],
     ["Live streaming",checks.liveStreaming?.configured?"Provider credentials present":"Needs LiveKit credentials"],
-    ["AI member support",checks.aiSupport?.configured?"OpenAI key present":"Needs OpenAI API key"],
+    ["AI member support",checks.aiSupport?.configured?"AI provider key present":"Needs Groq or OpenAI API key"],
     ["Identity verification",checks.identityVerification?.configured?"Didit face match + hosted liveness configured":"Needs Didit API key, workflow ID and webhook secret"]
    ];
    const box=content.querySelector("#integration-status");box.replaceChildren();
