@@ -18,6 +18,9 @@ import { isMemberVerificationApproved, canApproveVerification } from "./verifica
 import { getIntegrationStatus } from "./integration-status.js";
 import { SESSION_TTL_SECONDS, SESSION_COOKIE_MAX_AGE_MS } from "./session-policy.js";
 import { createPasswordResetToken, hashPasswordResetToken } from "./password-reset.js";
+import { RekognitionClient } from "@aws-sdk/client-rekognition";
+import { compareFaceWithRekognition } from "./rekognition-face-match.js";
+const rekognitionClient = process.env.AWS_REKOGNITION_ENABLED === "true" ? new RekognitionClient({ region: process.env.AWS_REGION || "ap-south-1" }) : null;
 
 const app = express();
 const { Pool } = pg;
@@ -39,7 +42,7 @@ if (!DATABASE_URL || !JWT_SECRET || JWT_SECRET.length < 32) {
 const pool = new Pool({ connectionString: DATABASE_URL, ssl: process.env.NODE_ENV === "production" ? { rejectUnauthorized: false } : false, max: 10, connectionTimeoutMillis: 5000, idleTimeoutMillis: 30000, query_timeout: 8000, statement_timeout: 7000 });
 app.set("trust proxy", 1);
 app.use(helmet({ crossOriginResourcePolicy: { policy: "cross-origin" } }));
-const allowedOrigins = new Set([APP_ORIGIN, ...(process.env.APP_ORIGINS || "").split(",").map(value => value.trim()).filter(Boolean)]);
+const allowedOrigins = new Set([APP_ORIGIN, "https://pata-mpenzi-legit.onrender.com", "https://localhost", "capacitor://localhost", ...(process.env.APP_ORIGINS || "").split(",").map(value => value.trim()).filter(Boolean)]);
 function isAllowedOrigin(origin) {
   if (!origin) return false;
   // The production frontend is served from Render. Keep this exact origin
@@ -1138,16 +1141,25 @@ app.post("/api/verification/selfie",requireAuth,express.raw({type:["image/jpeg",
   if(photos.rows.some(x=>x.content_type!=="image/jpeg"||x.image_data[0]!==255||x.image_data[1]!==216||x.image_data[2]!==255||x.image_data.length>5*1024*1024)){await db.query("ROLLBACK");return res.status(415).json({error:"All four profile photos must be valid JPEG images under 5 MB."});}
   const duplicate=await db.query("SELECT 1 FROM verification_requests WHERE member_id=$1 AND status IN ('pending','reviewing') LIMIT 1",[req.member.id]);
   const photoMatches=[];
+  if(process.env.AWS_REKOGNITION_ENABLED==="true"&&!rekognitionClient){
+   await db.query("ROLLBACK");
+   return res.status(503).json({error:"Amazon Rekognition is enabled but its client is unavailable. Your account remains unverified."});
+  }
   for(let index=0;index<photos.rows.length;index++){
    const photo=photos.rows[index];
-   const match=await diditPost("face-match",[
-    {name:"user_image",value:selfie,type:"image/jpeg",filename:"live-selfie.jpg"},
-    {name:"ref_image",value:photo.image_data,type:"image/jpeg",filename:"profile-photo-"+(index+1)+".jpg"},
-    {name:"save_api_request",value:"false"},
-    {name:"vendor_data",value:req.member.id}
-   ],apiKey);
-   const result=match.face_match||match;
-   photoMatches.push({photoId:photo.id,requestId:match.request_id||null,status:String(result.status||"").toLowerCase(),score:result.score??null,warnings:result.warnings||[]});
+   if(process.env.AWS_REKOGNITION_ENABLED==="true"){
+    const result=await compareFaceWithRekognition({client:rekognitionClient,sourceBytes:selfie,targetBytes:photo.image_data,threshold:Number(process.env.AWS_FACE_MATCH_THRESHOLD||90)});
+    photoMatches.push({photoId:photo.id,requestId:null,status:result.passed?"approved":"rejected",score:result.similarity,warnings:result.faceDetected?[]:["No matching face detected"]});
+   }else{
+    const match=await diditPost("face-match",[
+     {name:"user_image",value:selfie,type:"image/jpeg",filename:"live-selfie.jpg"},
+     {name:"ref_image",value:photo.image_data,type:"image/jpeg",filename:"profile-photo-"+(index+1)+".jpg"},
+     {name:"save_api_request",value:"false"},
+     {name:"vendor_data",value:req.member.id}
+    ],apiKey);
+    const result=match.face_match||match;
+    photoMatches.push({photoId:photo.id,requestId:match.request_id||null,status:String(result.status||"").toLowerCase(),score:result.score??null,warnings:result.warnings||[]});
+   }
   }
   if(photoMatches.some(x=>x.status!=="approved")){
    await db.query("ROLLBACK");
