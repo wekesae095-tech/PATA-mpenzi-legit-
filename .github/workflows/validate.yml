@@ -32,11 +32,11 @@ jobs:
           import fs from 'node:fs';
           const html = fs.readFileSync('index.html', 'utf8');
           const sw = fs.readFileSync('sw.js', 'utf8');
-          const read = html.match(/sessionStorage\.getItem\\("([^"]+)"\\)/)?.[1];
-          const write = html.match(/sessionStorage\.setItem\\("([^"]+)"/ )?.[1];
+          const read = html.split('sessionStorage.getItem("')[1]?.split('"')[0];
+          const write = html.split('sessionStorage.setItem("')[1]?.split('"')[0];
           if (!read || read !== write) throw Error('Service-worker controllerchange reload guard must read and write the same sessionStorage key');
-          const htmlVersion = html.match(/app-build" content="([^"]+)"/)?.[1];
-          const cacheVersion = sw.match(/CACHE_NAME='([^']+)'/)?.[1];
+          const htmlVersion = html.split('app-build" content="')[1]?.split('"')[0];
+          const cacheVersion = sw.split("CACHE_NAME='")[1]?.split("'")[0];
           if (!htmlVersion || !cacheVersion || !htmlVersion.endsWith(cacheVersion.replace('pata-shell-', 'v'))) throw Error('App build marker and service-worker cache version must match');
           console.log('App-shell refresh guard and cache version OK');
           NODE
