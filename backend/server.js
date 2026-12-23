@@ -67,7 +67,7 @@ app.use((req,res,next)=>{
   next();
 });
 app.use(cookieParser());
-const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 10, standardHeaders: "draft-7", legacyHeaders: false, message: { error: "Too many attempts. Try again later." } });
+const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 20, standardHeaders: "draft-7", legacyHeaders: false, message: { error: "Too many sign-in attempts from this network. Wait a few minutes, then try again or use Forgot password if your password is not accepted." } });
 const cookieOptions = { httpOnly: true, secure: true, sameSite: "none", path: "/", maxAge: SESSION_COOKIE_MAX_AGE_MS };
 
 let databaseSchemaReady = false;
