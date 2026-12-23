@@ -472,9 +472,10 @@ async function submitAccountAction(button,action,body){
  try{
   const result=await apiRequest("/api/auth/"+action,body);
   if(!result.member)throw new Error("The account service did not return an account. Please retry.");
+  // renderAuth already starts the member journey through its authenticated-state wrapper.
+  // Calling enterMemberApp again here races the first-profile setup and can leave the form stuck.
   renderAuth(result.member);
   authMsg(result.message||(action==="register"?"Account created.":"Signed in."));
-  enterMemberApp();
  }catch(error){authMsg(error.message);button.disabled=false;button.textContent=original;return;}
  button.disabled=false;button.textContent=original;
 }
