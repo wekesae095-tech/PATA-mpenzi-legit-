@@ -599,6 +599,30 @@ else if(result.verificationUrl){
 });
 async function loadOnlineProfile(){try{const r=await apiRequest("/api/profile");const p=r.profile||{};
 const map={"p-name":"display_name","p-age":"age","p-gender":"gender","p-country":"country","p-region":"region","p-city":"city","p-intent":"relationship_intent","p-about":"about","p-looking-for":"looking_for","p-education":"education","p-occupation":"occupation","p-smoking":"smoking","p-drinking":"drinking","p-children":"children","p-partner-min":"partner_age_min","p-partner-max":"partner_age_max","p-partner-location":"partner_location","p-partner-intent":"partner_intent"};for(const [id,key] of Object.entries(map)){const el=document.getElementById(id);if(el)el.value=p[key]??"";}document.querySelector("#p-public-consent").checked=!!p.public_consent;document.querySelector("#p-rules-consent").checked=!!p.rules_consent;paintProfileProgress(readMemberProfile());}catch(e){document.querySelector("#profile-status").textContent=e.message;}}
+document.querySelector("#save-profile").addEventListener("click",async()=>{
+ const button=document.querySelector("#save-profile"),status=document.querySelector("#profile-status");
+ const value=id=>document.getElementById(id)?.value?.trim()||"";
+ const age=Number(value("p-age")),min=Number(value("p-partner-min")||18),max=Number(value("p-partner-max")||99);
+ const publicConsent=document.querySelector("#p-public-consent").checked,rulesConsent=document.querySelector("#p-rules-consent").checked;
+ if(!value("p-name")||!Number.isInteger(age)||age<18||age>99){status.textContent="Enter your display name and a valid age (18–99) before saving.";return;}
+ if(!value("p-country")||!value("p-city")||!value("p-intent")){status.textContent="Complete your country, city and relationship intention before saving.";return;}
+ if(!Number.isInteger(min)||!Number.isInteger(max)||min<18||max>99||max<min){status.textContent="Choose a valid partner age range (18–99).";return;}
+ if(!publicConsent||!rulesConsent){status.textContent="Accept profile visibility and the community rules before saving.";return;}
+ const payload={displayName:value("p-name"),age,gender:value("p-gender"),country:value("p-country"),region:value("p-region"),city:value("p-city"),relationshipIntent:value("p-intent"),about:value("p-about"),lookingFor:value("p-looking-for"),education:value("p-education"),occupation:value("p-occupation"),smoking:value("p-smoking"),drinking:value("p-drinking"),children:value("p-children"),partnerAgeMin:min,partnerAgeMax:max,partnerLocation:value("p-partner-location"),partnerIntent:value("p-partner-intent"),publicConsent,rulesConsent};
+ button.disabled=true;const original=button.textContent;button.textContent="Saving and finishing…";status.textContent="Saving your profile details…";
+ try{
+  await apiRequest("/api/profile",payload);
+  const check=await apiRequest("/api/profile"),p=check.profile||{};
+  if(p.display_name!==payload.displayName||Number(p.age)!==age||p.country!==payload.country||p.city!==payload.city||p.relationship_intent!==payload.relationshipIntent||p.public_consent!==true||p.rules_consent!==true)throw new Error("The server did not confirm every required profile field. Your form is still open.");
+  await loadMyPhotos();
+  await refreshOnboardingGate();
+  status.textContent="Profile saved and confirmed. Moving to the next setup step…";
+  if(onboardingVerified){showJourneyPage("discovery");await loadDiscovery();await loadMatches();status.textContent="Profile complete. Discovery is ready.";}
+  else{showJourneyPage("verification");status.textContent="Profile complete. Next, finish the four-photo and identity verification steps to unlock Discovery.";}
+ }catch(error){status.textContent="Profile could not finish: "+error.message;}
+ finally{button.disabled=false;button.textContent=original;}
+});
+
 
 async function reportMember(memberId){
  const reason=window.prompt("Report reason: fake_profile, harassment, scam_or_money, underage_concern, inappropriate_content, other");
