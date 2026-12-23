@@ -275,6 +275,17 @@ await pool.query(`
     UNIQUE(verification_request_id,sort_order)
   );
   CREATE INDEX IF NOT EXISTS verification_evidence_photos_request_idx ON verification_evidence_photos(verification_request_id,sort_order);
+  CREATE TABLE IF NOT EXISTS verification_liveness_evidence (
+    id BIGSERIAL PRIMARY KEY,
+    verification_request_id BIGINT NOT NULL UNIQUE REFERENCES verification_requests(id) ON DELETE CASCADE,
+    member_id UUID NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+    content_type TEXT NOT NULL CHECK(content_type IN ('video/webm','video/mp4')),
+    video_data BYTEA NOT NULL,
+    challenge TEXT NOT NULL,
+    duration_ms INTEGER NOT NULL CHECK(duration_ms BETWEEN 3000 AND 30000),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  );
+  CREATE INDEX IF NOT EXISTS verification_liveness_member_idx ON verification_liveness_evidence(member_id,created_at DESC);
   CREATE TABLE IF NOT EXISTS didit_verification_jobs (
     id BIGSERIAL PRIMARY KEY,
     verification_request_id BIGINT NOT NULL REFERENCES verification_requests(id) ON DELETE CASCADE,
@@ -1222,6 +1233,31 @@ app.post("/api/verification/selfie",requireAuth,express.raw({type:["image/jpeg",
   console.error("automatic verification session failed",e.message);
   return res.status(502).json({error:"Could not start automatic identity verification. Your account remains unverified."});
  }finally{db.release();}
+});
+
+app.post("/api/verification/liveness",requireAuth,express.raw({type:["video/webm","video/mp4"],limit:"8mb"}),async(req,res)=>{
+ const video=req.body,contentType=String(req.get("content-type")||"").split(";")[0].toLowerCase();
+ const challenge=String(req.get("X-Liveness-Challenge")||"").slice(0,160),duration=Number(req.get("X-Liveness-Duration"));
+ if(!Buffer.isBuffer(video)||video.length<20000||video.length>8*1024*1024||!["video/webm","video/mp4"].includes(contentType))return res.status(415).json({error:"Record a 3–30 second camera liveness video (maximum 8 MB)."});
+ if(!challenge||!Number.isInteger(duration)||duration<3000||duration>30000)return res.status(400).json({error:"A valid live challenge and recording duration are required."});
+ try{
+  const request=await pool.query("SELECT id,review_method FROM verification_requests WHERE member_id=$1 AND status IN ('pending','reviewing') ORDER BY created_at DESC LIMIT 1",[req.member.id]);
+  if(!request.rowCount)return res.status(409).json({error:"Submit your selfie and four profile photos before sending liveness evidence."});
+  if(request.rows[0].review_method!=="manual")return res.status(409).json({error:"Liveness is handled by your configured verification provider."});
+  await pool.query(`INSERT INTO verification_liveness_evidence(verification_request_id,member_id,content_type,video_data,challenge,duration_ms)
+   VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(verification_request_id) DO UPDATE SET content_type=EXCLUDED.content_type,video_data=EXCLUDED.video_data,challenge=EXCLUDED.challenge,duration_ms=EXCLUDED.duration_ms,created_at=NOW()`,
+   [request.rows[0].id,req.member.id,contentType,video,challenge,duration]);
+  await audit(req.member.id,"verification.liveness_video.submitted",String(request.rows[0].id),{contentType,durationMs:duration,bytes:video.length});
+  res.status(202).json({saved:true,reviewRequired:true,message:"Live camera recording saved privately. A safety reviewer must watch it and compare your face before approval."});
+ }catch(e){console.error("liveness evidence save failed",e.message);res.status(500).json({error:"Could not save private liveness evidence."})}
+});
+app.get("/api/admin/verification/:id/liveness",requireAuth,requireAdmin,requireAdminRoles("safety"),async(req,res)=>{
+ try{
+  const r=await pool.query("SELECT content_type,video_data FROM verification_liveness_evidence WHERE verification_request_id=$1",[req.params.id]);
+  if(!r.rowCount)return res.status(404).json({error:"Live liveness recording not found."});
+  await audit(req.member.id,"verification.evidence.viewed",String(req.params.id),{kind:"liveness_video"});
+  res.set("Content-Type",r.rows[0].content_type).set("Cache-Control","private, no-store").set("X-Content-Type-Options","nosniff").send(r.rows[0].video_data);
+ }catch(e){res.status(500).json({error:"Could not load private liveness recording."})}
 });
 function canonicalDiditJson(value){
  if(Array.isArray(value))return "["+value.map(canonicalDiditJson).join(",")+"]";
