@@ -669,7 +669,21 @@ async function loadDiscovery(){
   profiles=profiles.filter(p=>(photoMap.get(p.id||p.member_id)||p.photos||[]).some(url=>typeof url==="string"&&/^(https:\/\/|blob:)/i.test(url))||(typeof (p.photo_url||p.avatar_url||p.profile_photo_url||p.photo)==="string"&&/^https:\/\//i.test(p.photo_url||p.avatar_url||p.profile_photo_url||p.photo)));
   if(!profiles.length){status.textContent="No member photos are available yet. Real members appear here after adding at least one profile photo.";return}
   profiles=profiles.slice(0,8);
-  if(idSlots){idSlots.innerHTML="";for(let i=0;i<8;i++){const p=profiles[i];const slot=document.createElement("div");slot.className="discovery-id-slot";const label=document.createElement("span");label.textContent="PROFILE "+(i+1);const value=document.createElement("strong");value.textContent=p?"PML-"+String(p.id||p.member_id||"").replace(/-/g,"").slice(0,8).toUpperCase():"Waiting for member";slot.append(label,value);idSlots.append(slot)}}
+  if(idSlots){
+   idSlots.replaceChildren();
+   for(let i=0;i<8;i++){
+    const p=profiles[i],slot=document.createElement("div");slot.className="discovery-id-slot";
+    const label=document.createElement("span");label.textContent="PROFILE "+(i+1);slot.append(label);
+    if(p){
+     const photos=photoMap.get(p.id||p.member_id)||p.photos||[];
+     const photo=photos.find(url=>typeof url==="string"&&/^(https:\/\/|blob:)/i.test(url));
+     if(photo){const img=document.createElement("img");img.src=photo;img.alt=(p.display_name||"Member")+" profile picture";img.loading="lazy";slot.append(img);}
+     const name=document.createElement("b");name.className="discovery-id-name";name.textContent=p.display_name||"Pata Mpenzi member";slot.append(name);
+     const value=document.createElement("strong");value.textContent="PML-"+String(p.id||p.member_id||"").replace(/-/g,"").slice(0,8).toUpperCase();slot.append(value);
+    }else{const waiting=document.createElement("strong");waiting.textContent="Waiting for member";slot.append(waiting);}
+    idSlots.append(slot);
+   }
+  }
   status.textContent="Showing "+profiles.length+" of up to 8 people in Discovery. Each profile displays its own ID.";
   profiles.forEach(p=>{
    const card=document.createElement("article");card.className="member-card";card.dataset.memberProfile=p.id||p.member_id;card.setAttribute("tabindex","0");card.setAttribute("role","button");card.setAttribute("aria-label","Open profile for "+(p.display_name||"member"));
@@ -1491,6 +1505,8 @@ body.first-profile-setup #interactive-dating,body.first-profile-setup #live-demo
 #discovery-id-space .discovery-id-slot{min-width:0;padding:10px;border:1px solid #70405c;border-radius:10px;background:#17101b}
 #discovery-id-space .discovery-id-slot span{display:block;color:#f4d48f;font-size:9px;font-weight:800;letter-spacing:1px}
 #discovery-id-space .discovery-id-slot strong{display:block;margin-top:4px;color:#fff0cf;font-size:13px;overflow-wrap:anywhere}
+#discovery-id-space .discovery-id-slot img{display:block;width:100%;aspect-ratio:4/5;object-fit:cover;border-radius:8px;margin:8px 0 6px;border:1px solid #d8ae63;background:#17101b}
+#discovery-id-space .discovery-id-name{display:block;color:#ffe5ef;font-size:12px;margin:2px 0;overflow-wrap:anywhere}
 </style>
 </body></html>
 
