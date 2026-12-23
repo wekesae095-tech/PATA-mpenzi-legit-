@@ -126,7 +126,7 @@ jobs:
               const page = await fetch(appUrl, { cache: "no-store", signal: AbortSignal.timeout(15000) });
               if (!page.ok) throw new Error(`Frontend returned HTTP ${page.status}`);
               const html = await page.text();
-              if (!html.includes('pata-main-release-2026-12-23-three-choice-entry-v22')) throw new Error("Latest v22 frontend is not live yet");
+              if (!html.includes('pata-main-release-2026-12-23-three-choice-entry-v23')) throw new Error("Latest v22 frontend is not live yet");
               const response = await fetch(apiUrl + "/readyz", { headers: { Origin: origin }, signal: AbortSignal.timeout(20000) });
               if (!response.ok) throw new Error(`API readiness returned HTTP ${response.status}`);
               const data = await response.json();
