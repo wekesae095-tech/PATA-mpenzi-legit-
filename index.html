@@ -84,6 +84,7 @@ body.flow-mode .journey-next button{border:0;border-radius:24px;padding:13px 20p
 .roadmap-items li{padding-left:2px}
 .roadmap-note{font-size:11px;color:#9f8d9d;margin:12px 2px 0}
 @media(max-width:480px){.roadmap-wrap{padding:13px}.roadmap-phase summary{gap:8px;padding:11px}.roadmap-title{font-size:13px}.roadmap-state{font-size:9px;padding:4px 6px}.roadmap-items{padding-left:48px}}
+.my-photo-main-label{display:block;min-height:18px;margin:5px 0;color:#ffe1a1;font-size:12px;font-weight:800}.my-photo-item button{width:100%;margin-top:6px}.my-photo-item button:disabled{opacity:.75;cursor:default;border-color:#d8ae63;color:#ffe1a1}
 .member-profile-viewer{position:fixed;inset:0;z-index:1000;background:#09060beF;display:grid;place-items:center;padding:14px;overflow:auto}.member-profile-viewer[hidden]{display:none}.member-profile-sheet{width:min(760px,100%);max-height:92vh;overflow:auto;background:linear-gradient(145deg,#2a1928,#100b13);border:1px solid #d8ae63;border-radius:20px;padding:18px;box-shadow:0 20px 70px #000b}.member-profile-head{display:flex;align-items:center;justify-content:space-between;gap:12px;position:sticky;top:-18px;background:#211522;padding:8px 0;z-index:2}.member-profile-photos{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin:14px 0}.member-profile-photos img{width:100%;max-height:420px;aspect-ratio:4/5;object-fit:cover;border-radius:12px}.member-card{cursor:pointer;}.member-card{background:#211725;border:1px solid #563149;border-radius:14px;padding:14px;min-width:0}.member-card h4{margin:0 0 7px;color:#ffd5e6;font-size:18px}.member-card p{margin:5px 0;color:#d8cbd7;overflow-wrap:anywhere}.member-card .action{margin-top:10px;width:100%}.member-card .muted{font-size:13px}
 
 /* Premium romantic visual refresh */
@@ -497,6 +498,16 @@ function continueOnboarding(){
  if(!onboardingVerified){showJourneyPage(window.pendingOnboardingSelfieBlob?"profile":"verification");return;}
  showJourneyPage("discovery");
 }
+async function setMainMyPhoto(row){
+ const status=document.querySelector("#photo-upload-status");
+ try{
+  const response=await apiFetch("/api/profile/photos/"+encodeURIComponent(row.id)+"/main",{method:"PUT"});
+  const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.error||"Could not choose this photo.");
+  await loadMyPhotos();
+  await loadDiscovery();
+  status.textContent=data.message||"Discovery picture updated.";
+ }catch(e){status.textContent="Could not update Discovery picture: "+e.message}
+}
 async function removeMyPhoto(row){
  if(!window.confirm("Remove this profile photo?"))return;
  const status=document.querySelector("#photo-upload-status");
@@ -521,8 +532,11 @@ async function loadMyPhotos(){
    myPhotoRows.push({...row,objectUrl});
    const wrap=document.createElement("div");wrap.className="my-photo-item";
    const img=document.createElement("img");img.src=objectUrl;img.alt="Your profile photo";img.loading="lazy";
+   const isMain=Number(row.sort_order)===0;
+   const mainLabel=document.createElement("span");mainLabel.className="my-photo-main-label";mainLabel.textContent=isMain?"✓ Discovery picture":"";
+   const choose=document.createElement("button");choose.type="button";choose.className="action ghost";choose.textContent=isMain?"Selected for Discovery":"Set as Discovery picture";choose.disabled=isMain;choose.addEventListener("click",()=>setMainMyPhoto(row));
    const remove=document.createElement("button");remove.type="button";remove.className="action ghost";remove.textContent="Remove";remove.addEventListener("click",()=>removeMyPhoto(row));
-   wrap.append(img,remove);preview.append(wrap);
+   wrap.append(img,mainLabel,choose,remove);preview.append(wrap);
   }
   status.textContent=myPhotoRows.length+"/4 required photos saved securely · "+(myPhotoRows.length>=4?"Four-photo requirement met.":"Need "+(4-myPhotoRows.length)+" more photo(s).");
   if(typeof paintProfileProgress==="function")paintProfileProgress(readMemberProfile());
