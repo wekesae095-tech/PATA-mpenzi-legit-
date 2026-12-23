@@ -222,6 +222,8 @@ jobs:
             if (photos.response.status !== 200 || !Array.isArray(photos.data.photos)) throw new Error("Profile photo list did not load");
             const photoA = Buffer.from([255,216,255,1,217]);
             const photoB = Buffer.from([255,216,255,2,217]);
+            const photoC = Buffer.from([255,216,255,3,217]);
+            const photoD = Buffer.from([255,216,255,4,217]);
             async function uploadTestPhoto(bytes) {
               const response = await fetch(apiUrl + "/api/profile/photos", {
                 method: "POST",
@@ -234,6 +236,10 @@ jobs:
             }
             const firstPhotoId = await uploadTestPhoto(photoA);
             const secondPhotoId = await uploadTestPhoto(photoB);
+            await uploadTestPhoto(photoC);
+            await uploadTestPhoto(photoD);
+            const fourPhotos = await call("/api/profile/photos", { token });
+            if (fourPhotos.response.status !== 200 || fourPhotos.data.photos?.length !== 4) throw new Error("Four-photo onboarding upload did not persist all four photos");
             const selected = await call("/api/profile/photos/" + encodeURIComponent(secondPhotoId) + "/main", { method: "PUT", token });
             if (selected.response.status !== 200 || selected.data.mainPhotoId !== secondPhotoId) throw new Error("Main Discovery photo selection failed");
             const reordered = await call("/api/profile/photos", { token });
