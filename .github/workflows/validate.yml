@@ -151,17 +151,39 @@ jobs:
             const data = await response.json().catch(() => ({}));
             return { response, data };
           }
+          // Clean up the temporary account left by the first production run.
+          const previousRunId = "51310457278";
+          const previousIdentifier = `pata-e2e-${previousRunId}@example.invalid`;
+          const previousPassword = `PataE2E-${previousRunId}-Temporary!`;
+          const previousLogin = await call("/api/auth/login", {
+            method: "POST", body: { identifier: previousIdentifier, password: previousPassword }
+          });
+          if (previousLogin.response.status === 200 && previousLogin.data.sessionToken) {
+            const previousClose = await call("/api/account/close", {
+              method: "POST", token: previousLogin.data.sessionToken, body: { password: previousPassword }
+            });
+            if (previousClose.response.status !== 200 || previousClose.data.closed !== true) {
+              throw new Error(`Could not close previous temporary test account: HTTP ${previousClose.response.status} ${previousClose.data.error || ""}`);
+            }
+            const revoked = await call("/api/auth/me", { token: previousLogin.data.sessionToken });
+            if (revoked.response.status !== 401) throw new Error("Previous temporary account session was not revoked");
+            console.log("Previous temporary production test account closed.");
+          } else if (previousLogin.response.status !== 401) {
+            throw new Error(`Could not inspect previous test account: HTTP ${previousLogin.response.status}`);
+          }
           let token = null;
           let accountCreated = false;
+          let registrationAttempted = false;
           let failure = null;
           try {
+            registrationAttempted = true;
             const registration = await call("/api/auth/register", {
               method: "POST", body: { identifier, password, adult: true }
             });
-            if (registration.response.status !== 201 || !registration.data.member?.id || !registration.data.sessionToken) {
+            accountCreated = registration.response.status === 201 && !!registration.data.member?.id;
+            if (!accountCreated || !registration.data.sessionToken) {
               throw new Error(`Registration failed: HTTP ${registration.response.status} ${registration.data.error || ""}`);
             }
-            accountCreated = true;
             const memberId = registration.data.member.id;
             token = registration.data.sessionToken;
             const login = await call("/api/auth/login", {
@@ -197,17 +219,20 @@ jobs:
           } catch (error) {
             failure = error;
           } finally {
-            if (accountCreated) {
-              if (!token) {
-                const recovered = await call("/api/auth/login", { method: "POST", body: { identifier, password } });
-                if (recovered.response.status === 200) token = recovered.data.sessionToken;
-              }
-              if (!token) throw new Error("E2E test account was created but no session token was available for safe cleanup");
+            if (registrationAttempted && !token) {
+              const recovered = await call("/api/auth/login", { method: "POST", body: { identifier, password } });
+              if (recovered.response.status === 200) token = recovered.data.sessionToken;
+            }
+            if (token) {
               const closed = await call("/api/account/close", { method: "POST", token, body: { password } });
-              if (closed.response.status !== 200 || closed.data.closed !== true) throw new Error("Could not close the temporary E2E account after testing");
+              if (closed.response.status !== 200 || closed.data.closed !== true) {
+                throw new Error(`Could not close temporary E2E account: HTTP ${closed.response.status} ${closed.data.error || ""}`);
+              }
               const stale = await call("/api/auth/me", { token });
               if (stale.response.status !== 401) throw new Error("Closed test account session was not revoked");
               console.log("Temporary production test account closed and its session revoked.");
+            } else if (accountCreated) {
+              throw new Error("E2E test account was created but no session token was available for safe cleanup");
             }
           }
           if (failure) throw failure;
