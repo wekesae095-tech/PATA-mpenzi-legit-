@@ -374,7 +374,7 @@ body.flow-mode .journey-nav{grid-template-columns:repeat(7,minmax(0,1fr))}
 </div>
 <p class="roadmap-note">Release rule: keep the existing project and member data. Publish only builds that pass the automated checks and real-device smoke tests.</p>
 </section>
-<h2>💞 Discovery · People You May Like</h2><p class="status" id="discovery-member-id">Your Discovery ID appears after you sign in.</p>
+<h2>💞 Discovery · People Near You</h2><p class="status" id="discovery-member-id">Your Discovery ID appears after you sign in.</p>
 <p class="muted">Your member profile is saved to your online account. Complete it below so your account is ready for real member discovery.</p>
 <div class="mini-card" id="member-profile-card">
 <h3>Complete your member profile ❤️</h3><p class="muted">Complete the 10 objectives below. Save your progress to your online account.</p>
@@ -647,9 +647,10 @@ async function loadDiscovery(){
  status.textContent="Loading real member profiles…";list.replaceChildren();
  const idSlots=document.querySelector("#discovery-id-slots");if(idSlots)idSlots.innerHTML="<div class=\"discovery-id-slot\"><span>PROFILE 1</span><strong>Waiting for member</strong></div><div class=\"discovery-id-slot\"><span>PROFILE 2</span><strong>Waiting for member</strong></div><div class=\"discovery-id-slot\"><span>PROFILE 3</span><strong>Waiting for member</strong></div><div class=\"discovery-id-slot\"><span>PROFILE 4</span><strong>Waiting for member</strong></div><div class=\"discovery-id-slot\"><span>PROFILE 5</span><strong>Waiting for member</strong></div><div class=\"discovery-id-slot\"><span>PROFILE 6</span><strong>Waiting for member</strong></div><div class=\"discovery-id-slot\"><span>PROFILE 7</span><strong>Waiting for member</strong></div><div class=\"discovery-id-slot\"><span>PROFILE 8</span><strong>Waiting for member</strong></div>";
  try{
-  let profiles=[];
+  let profiles=[],nearbyLocation={};
   if(supabaseReady){
    const {data:{user}}=await supa.auth.getUser();if(!user)throw new Error("Please sign in again.");
+   const {data:ownLocation}=await supa.from("member_profiles").select("city,region,country").eq("member_id",user.id).maybeSingle();nearbyLocation=ownLocation||{};
    const [people,likes,blocksOut,blocksIn]=await Promise.all([
     supa.from("member_profiles").select("*").eq("public_consent",true).eq("rules_consent",true).gte("age",18).order("updated_at",{ascending:false}).limit(100),
     supa.from("member_likes").select("from_member,to_member").or("from_member.eq."+user.id+",to_member.eq."+user.id),
@@ -663,7 +664,11 @@ async function loadDiscovery(){
    profiles=people.data.filter(p=>p.member_id!==user.id&&!liked.has(p.member_id)&&!hidden.has(p.member_id)).map(p=>({...p,id:p.member_id,liked_you:likedYou.has(p.member_id)}));
   }else{
    ({profiles=[]}=await apiRequest("/api/discovery"));
+   try{const own=await apiRequest("/api/profile");nearbyLocation=own.profile||{};}catch{}
   }
+  const norm=v=>String(v||"").trim().toLocaleLowerCase();
+  const proximity=p=>(norm(p.city)&&norm(p.city)===norm(nearbyLocation.city)?3:0)+(norm(p.region)&&norm(p.region)===norm(nearbyLocation.region)?2:0)+(norm(p.country)&&norm(p.country)===norm(nearbyLocation.country)?1:0);
+  profiles.sort((a,b)=>proximity(b)-proximity(a));
   if(!profiles.length){status.textContent="No other complete member profiles are available yet. The eight ID spaces are ready and will fill as eligible members appear.";return}
   const photoMap=await getDiscoveryPhotos(profiles);window.__pataDiscoveryProfiles=profiles;window.__pataDiscoveryPhotoMap=photoMap;
   profiles=profiles.filter(p=>(photoMap.get(p.id||p.member_id)||p.photos||[]).some(url=>typeof url==="string"&&/^(https:\/\/|blob:)/i.test(url))||(typeof (p.photo_url||p.avatar_url||p.profile_photo_url||p.photo)==="string"&&/^https:\/\//i.test(p.photo_url||p.avatar_url||p.profile_photo_url||p.photo)));
