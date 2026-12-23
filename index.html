@@ -1092,7 +1092,7 @@ body.first-profile-setup #interactive-dating,body.first-profile-setup #live-demo
    const city=document.getElementById("first-profile-city").value.trim();
    const reason=document.getElementById("first-profile-reason").value;
    const lookingFor=document.getElementById("first-profile-looking").value.trim();
-   if(!displayName||!Number.isInteger(age)||age<18||age>99||!city||!country||!reason){status.textContent="Please complete your name, age, country, city and reason for joining.";return;}
+   if(!displayName||!Number.isInteger(age)||age<18||age>99||!city||!country||!reason){status.textContent="Please complete your name, age, country, city and reason for joining.";return;}\n   if(!chosenFiles.length&&(!Array.isArray(myPhotoRows)||!myPhotoRows.length)){status.textContent="Add at least one profile picture before continuing.";return;}
    if(!document.getElementById("first-profile-public").checked||!document.getElementById("first-profile-rules").checked){status.textContent="Please accept both profile visibility and community rules to continue.";return;}
    save.disabled=true;save.textContent="Saving profile…";
    try{
