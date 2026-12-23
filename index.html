@@ -890,6 +890,12 @@ if("serviceWorker" in navigator && location.protocol.startsWith("http")) navigat
  const bindEnter=(ids,buttonId)=>ids.forEach(id=>{const el=document.getElementById(id);if(el)el.addEventListener("keydown",event=>{if(event.key==="Enter"){event.preventDefault();document.getElementById(buttonId)?.click();}});});
  bindEnter(["reg-email","reg-pass","reg-confirm"],"register-btn");
  bindEnter(["login-email","login-pass","login-totp"],"login-btn");
+ const resetToken=new URLSearchParams(location.search).get("resetToken");
+ if(resetToken){document.querySelector("#reset-password-form").hidden=false;document.querySelectorAll("[data-access-mode]").forEach(b=>b.disabled=true);document.querySelector("#reset-new-password").focus();}
+ const savedSession=localStorage.getItem("pata_api_session")||sessionStorage.getItem("pata_api_session");
+ if(savedSession){
+  apiRequest("/api/auth/me").then(result=>{if(result.member)renderAuth(result.member);else throw new Error("Session expired");}).catch(()=>{localStorage.removeItem("pata_api_session");sessionStorage.removeItem("pata_api_session");});
+ }
  networkState();
 })();
 </script>
