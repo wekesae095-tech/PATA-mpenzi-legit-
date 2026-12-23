@@ -108,6 +108,10 @@ jobs:
           grep -q 'p-partner-age-min' index.html || grep -q 'p-partner-min' index.html
           grep -q 'partner_age_min' backend/server.js
           test -s supabase/member-profile-objectives.sql
+          grep -q 'verification_liveness_evidence' backend/server.js
+          grep -q 'reviewer_watched_liveness' backend/server.js
+          grep -Fq 'result.verification?.method==="manual"&&window.pendingOnboardingLivenessBlob' index.html
+          grep -Fq 'data.verification?.method==="manual"&&(liveVideoBlob||window.pendingOnboardingLivenessBlob)' index.html
 
       - name: Production registration, login and profile smoke test
         env:
