@@ -1079,7 +1079,7 @@ function enterMemberApp(){
  supportLaunch.hidden=false;
  document.body.classList.add("authenticated");
  showJourneyPage("verification");
- loadMyPhotos().then(async()=>{const avatar=document.querySelector("#member-home-avatar"),fallback=document.querySelector("#member-home-avatar-fallback"),photo=document.querySelector("#my-photo-preview img");if(avatar&&photo&&photo.src){avatar.src=photo.src;avatar.hidden=false;if(fallback)fallback.hidden=true;}await refreshOnboardingGate();if(onboardingVerified){showJourneyPage("discovery");loadDiscovery();loadMatches();}else showJourneyPage("verification");});
+ loadMyPhotos().then(async()=>{const avatar=document.querySelector("#member-home-avatar"),fallback=document.querySelector("#member-home-avatar-fallback"),photo=document.querySelector("#my-photo-preview img");if(avatar&&photo&&photo.src){avatar.src=photo.src;avatar.hidden=false;if(fallback)fallback.hidden=true;}await refreshOnboardingGate();if(window.pataFirstProfileSetupActive||window.pataFirstProfileSetupCompleted)return;if(onboardingVerified){showJourneyPage("discovery");loadDiscovery();loadMatches();}else showJourneyPage("verification");});
  checkSafetyReminder();
  if(safetyReminderTimer)clearInterval(safetyReminderTimer);
  safetyReminderTimer=setInterval(checkSafetyReminder,5*60*1000);
@@ -1330,6 +1330,7 @@ body.first-profile-setup #interactive-dating,body.first-profile-setup #live-demo
    document.getElementById("first-profile-photo-status").textContent=chosenFiles.length+" picture(s) selected. Four different pictures are needed for identity verification.";
  });
  async function showSetupForNewMember(){
+   window.pataFirstProfileSetupActive=true;window.pataFirstProfileSetupCompleted=false;
    panel.hidden=false;panel.style.removeProperty("display");
    try{
      const result=await apiRequest("/api/profile");
@@ -1338,6 +1339,7 @@ body.first-profile-setup #interactive-dating,body.first-profile-setup #live-demo
      const basicsComplete=!!(p.display_name&&p.age&&p.country&&p.city&&p.relationship_intent);
      const hasMainPhoto=Array.isArray(myPhotoRows)&&myPhotoRows.length>=1;
      if(basicsComplete&&hasMainPhoto){
+       window.pataFirstProfileSetupActive=false;window.pataFirstProfileSetupCompleted=true;
        document.body.classList.remove("first-profile-setup");
        if(typeof refreshOnboardingGate==="function"){
          await refreshOnboardingGate();
@@ -1362,6 +1364,7 @@ body.first-profile-setup #interactive-dating,body.first-profile-setup #live-demo
  const previousEnter=window.enterMemberApp;
  if(typeof previousEnter==="function"){
    window.enterMemberApp=function(){
+     window.pataFirstProfileSetupActive=true;window.pataFirstProfileSetupCompleted=false;
      previousEnter();
      if(currentMemberId)setTimeout(showSetupForNewMember,0);
    };
@@ -1416,6 +1419,7 @@ body.first-profile-setup #interactive-dating,body.first-profile-setup #live-demo
        throw new Error("Your profile details are saved, but the profile picture has not been confirmed. Add a picture and retry.");
      chosenFiles=[];
      fileInput.value="";
+     window.pataFirstProfileSetupActive=false;window.pataFirstProfileSetupCompleted=true;
      document.body.classList.remove("first-profile-setup");
      panel.hidden=true;
      panel.style.setProperty("display","none","important");
