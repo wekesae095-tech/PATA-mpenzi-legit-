@@ -960,112 +960,26 @@ body.flow-mode:not(.authenticated) #auth-panel .mini-card:has(#auth-message){dis
 body.flow-mode:not(.authenticated) #auth-panel .mini-card:has(#auth-message).auth-feedback-visible{display:block!important}
 body.flow-mode:not(.authenticated) #auth-panel #auth-message{display:block!important}
 </style>
-<script id="pata-auth-touch-rescue-v2">
+<script id="pata-auth-session-flow-v3">
+/* The main app already owns the Register/Login submit handlers. Do not attach a
+   second handler or redirect after authentication: that duplicated the request
+   and sent successfully signed-in members straight back to the entry screen. */
 (()=>{
- const API="https://pata-mpenzi-api.onrender.com";
- const $=id=>document.getElementById(id);
- const feedback=()=>{
-  const p=$("auth-message");if(!p)return null;
-  const card=p.closest(".mini-card");
-  if(card)card.classList.add("auth-feedback-visible");
-  p.style.setProperty("display","block","important");
-  return p;
- };
- const say=text=>{const p=feedback();if(p)p.textContent=text;};
- const request=async(path,payload)=>{
-  const headers={"Content-Type":"application/json"};
-  const token=localStorage.getItem("pata_api_session");
-  if(token)headers.Authorization="Bearer "+token;
-  let response;
-  try{
-   response=await fetch(API+path,{method:"POST",headers,credentials:"include",cache:"no-store",body:JSON.stringify(payload)});
-  }catch(e){throw new Error("Cannot reach the account server. Check your internet connection and try again.");}
-  const data=await response.json().catch(()=>({}));
-  if(!response.ok)throw new Error(data.error||"Account request failed ("+response.status+").");
-  if(data.sessionToken)localStorage.setItem("pata_api_session",data.sessionToken);
-  return data;
- };
- const show=mode=>{
-  ["register","login","forgot"].forEach(k=>{const el=$(k+"-form");if(el)el.hidden=k!==mode;});
-  const reset=$("reset-password-form");if(reset)reset.hidden=true;
-  const p=$("auth-message");if(p){p.textContent="";const card=p.closest(".mini-card");if(card)card.classList.remove("auth-feedback-visible");}
-  const field=$(mode==="register"?"reg-email":mode==="login"?"login-email":"forgot-email");
-  if(field){field.focus({preventScroll:true});}
- };
- const busy=(button,value)=>{button.disabled=value;button.setAttribute("aria-busy",String(value));};
- const run=async(button,work)=>{
-  if(button.disabled)return;
-  busy(button,true);
-  try{await work();}
-  catch(e){say(e.message||"Something went wrong. Please try again.");}
-  finally{busy(button,false);}
- };
- const bind=()=>{
-  document.querySelectorAll("[data-access-mode]").forEach(button=>{
-   button.addEventListener("click",ev=>{ev.preventDefault();show(button.dataset.accessMode);});
-  });
-  $("register-btn")?.addEventListener("click",ev=>{
-   ev.preventDefault();
-   run(ev.currentTarget,async()=>{
-    const identifier=$("reg-email").value.trim();
-    const password=$("reg-pass").value;
-    const confirm=$("reg-confirm").value;
-    const adult=$("reg-adult").checked;
-    if(!identifier)throw new Error("Enter your email address or Kenyan mobile number.");
-    if(password.length<10||password.length>128)throw new Error("Use a password between 10 and 128 characters.");
-    if(password!==confirm)throw new Error("Your passwords do not match.");
-    if(!adult)throw new Error("Confirm that you are 18 or older.");
-    say("Creating your account…");
-    const data=await request("/api/auth/register",{identifier,password,adult});
-    if(!data.member||!data.sessionToken)throw new Error("The server did not establish your account session. Please retry.");
-    say("Account created successfully. Opening your account…");
-    location.href=location.pathname+"?account=created";
-   });
-  });
-  $("login-btn")?.addEventListener("click",ev=>{
-   ev.preventDefault();
-   run(ev.currentTarget,async()=>{
-    const identifier=$("login-email").value.trim();
-    const password=$("login-pass").value;
-    const totpCode=$("login-totp")?.value.trim()||"";
-    if(!identifier||!password)throw new Error("Enter your email/mobile number and password.");
-    say("Signing in…");
-    const data=await request("/api/auth/login",{identifier,password,totpCode});
-    if(!data.member||!data.sessionToken)throw new Error("The server did not return a valid sign-in session.");
-    say("Login successful. Opening your account…");
-    location.href=location.pathname+"?account=login";
-   });
-  });
-  $("forgot-password-btn")?.addEventListener("click",ev=>{
-   ev.preventDefault();
-   run(ev.currentTarget,async()=>{
-    const email=$("forgot-email").value.trim();
-    if(!email)throw new Error("Enter the email address on your account.");
-    say("Requesting password recovery…");
-    const data=await request("/api/auth/forgot-password",{email});
-    say(data.message||"If the account exists, a recovery link will be sent.");
-   });
-  });
-  $("reset-password-btn")?.addEventListener("click",ev=>{
-   ev.preventDefault();
-   run(ev.currentTarget,async()=>{
-    const token=new URLSearchParams(location.search).get("resetToken");
-    const password=$("reset-new-password").value;
-    const confirm=$("reset-confirm-password").value;
-    if(!token)throw new Error("Open the password-reset link sent to your email first.");
-    if(password.length<10||password.length>128)throw new Error("Use a password between 10 and 128 characters.");
-    if(password!==confirm)throw new Error("Your new passwords do not match.");
-    say("Saving your new password…");
-    const data=await request("/api/auth/reset-password",{token,newPassword:password});
-    history.replaceState({},"",location.pathname);
-    say(data.message||"Password updated. You can now log in.");
-    show("login");
-   });
-  });
-  const resetToken=new URLSearchParams(location.search).get("resetToken");
-  if(resetToken){$("reset-password-form").hidden=false;}
- };
- if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",bind,{once:true});else bind();
+ const message=document.getElementById("auth-message");
+ const originalAuthMsg=window.authMsg;
+ if(typeof originalAuthMsg==="function"){
+  window.authMsg=function(value){
+   originalAuthMsg(value);
+   const card=message?.closest(".mini-card");
+   if(card&&value){card.classList.add("auth-feedback-visible");}
+   if(message)message.style.setProperty("display","block","important");
+  };
+ }
+ const resetToken=new URLSearchParams(location.search).get("resetToken");
+ if(resetToken){
+  const form=document.getElementById("reset-password-form");
+  if(form)form.hidden=false;
+ }
 })();
 </script>
 </body></html>
