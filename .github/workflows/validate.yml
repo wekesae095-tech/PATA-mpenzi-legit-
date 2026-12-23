@@ -108,3 +108,47 @@ jobs:
           grep -q 'p-partner-age-min' index.html || grep -q 'p-partner-min' index.html
           grep -q 'partner_age_min' backend/server.js
           test -s supabase/member-profile-objectives.sql
+
+      - name: Production authentication smoke test
+        env:
+          APP_URL: https://pata-mpenzi-legit.onrender.com
+          API_URL: https://pata-mpenzi-api.onrender.com
+        run: |
+          node --input-type=module <<'NODE'
+          const appUrl = process.env.APP_URL;
+          const apiUrl = process.env.API_URL;
+          const deadline = Date.now() + 180000;
+          let ready = false;
+          while (Date.now() < deadline) {
+            try {
+              const page = await fetch(appUrl, { cache: "no-store" });
+              if (!page.ok) throw new Error(`Frontend returned HTTP ${page.status}`);
+              const html = await page.text();
+              if (!html.includes('pata-main-release-2026-12-23-three-choice-entry-v22')) {
+                throw new Error("Latest v22 frontend is not live yet");
+              }
+              const response = await fetch(apiUrl + "/readyz", { headers: { Origin: appUrl } });
+              if (!response.ok) throw new Error(`API readiness returned HTTP ${response.status}`);
+              const data = await response.json();
+              if (!data.ok || data.database !== "connected") throw new Error("API database is not ready");
+              ready = true;
+              break;
+            } catch (error) {
+              if (Date.now() >= deadline) throw error;
+              await new Promise(resolve => setTimeout(resolve, 5000));
+            }
+          }
+          if (!ready) throw new Error("Production services did not become ready");
+          const origin = new URL(appUrl).origin;
+          const identifier = `pata-smoke-${process.env.GITHUB_RUN_ID}@example.invalid`;
+          const login = await fetch(apiUrl + "/api/auth/login", {
+            method: "POST",
+            headers: { Origin: origin, "Content-Type": "application/json" },
+            body: JSON.stringify({ identifier, password: "PataSmokeTest-NotARealAccount-2026!" })
+          });
+          if (login.status !== 401) throw new Error(`Login endpoint returned unexpected HTTP ${login.status}`);
+          if (login.headers.get("access-control-allow-origin") !== origin) throw new Error("Login CORS response did not allow the production frontend");
+          const result = await login.json();
+          if (result.error !== "Email or password is incorrect.") throw new Error("Login endpoint returned an unexpected credential response");
+          console.log("Production frontend, database readiness, login route and CORS smoke test passed.");
+          NODE
