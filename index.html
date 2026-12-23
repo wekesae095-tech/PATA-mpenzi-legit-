@@ -699,7 +699,7 @@ async function loadDiscovery(){
    const about=document.createElement("p");about.textContent=p.about||"Open to making a genuine connection.";body.append(about);const looking=document.createElement("p");looking.className="member-meta";looking.textContent="Looking for: "+(p.looking_for||p.lookingFor||"A genuine, respectful connection.");body.append(looking);
    if(p.liked_you){const mutual=document.createElement("p");mutual.textContent="💗 This member has liked you — like back to create a match.";body.append(mutual)}
    const actions=document.createElement("div");actions.className="member-card-actions";
-   const like=document.createElement("button");like.className="action";like.type="button";like.dataset.like=p.id;like.textContent=p.liked_you?"💞 Like back & match":"💗 Like profile";actions.append(like);
+   const like=document.createElement("button");like.className="action";like.type="button";like.dataset.like=p.id;like.dataset.reaction="like";like.textContent=p.liked_you?"💞 Like back":"👍 Like";const love=document.createElement("button");love.className="action";love.type="button";love.dataset.like=p.id;love.dataset.reaction="love";love.textContent="❤️ Love";const dislike=document.createElement("button");dislike.className="action ghost";dislike.type="button";dislike.dataset.dislike=p.id;dislike.textContent="👎 Dislike";actions.append(like,love,dislike);
    body.append(actions);card.append(body);addSafetyActions(card,p.id);list.append(card);
   });
  }catch(e){status.textContent=e.message}
@@ -794,15 +794,17 @@ document.querySelector("#discovery-list").addEventListener("click",e=>{
 document.querySelector("#discovery-list").addEventListener("keydown",e=>{if(e.key!=="Enter"&&e.key!==" ")return;const card=e.target.closest(".member-card");if(!card)return;e.preventDefault();card.click()});
 document.querySelector("#member-view-like").addEventListener("click",()=>{const id=document.querySelector("#member-view-like").dataset.like;if(!id)return;const card=[...document.querySelectorAll("#discovery-list .member-card")].find(x=>x.dataset.memberProfile===id);const button=card?.querySelector("button[data-like]");if(button){closeMemberProfile();button.click()}});
 document.querySelector("#discovery-list").addEventListener("click",async e=>{
+ const skip=e.target.closest("button[data-dislike]");
+ if(skip){const card=skip.closest(".member-card");card?.remove();document.querySelector("#discovery-status").textContent="Profile skipped for this visit. Dislike is not yet saved to your account.";return;}
  const button=e.target.closest("button[data-like]");if(!button)return;
  button.disabled=true;button.textContent="Saving…";
  try{
-  let message="Like saved.";
+  let message=button.dataset.reaction==="love"?"Love saved as a like.":"Like saved.";
   if(supabaseReady){const {error}=await supa.from("member_likes").insert({from_member:currentMemberId,to_member:button.dataset.like});if(error)throw error;const {data}=await supa.from("member_likes").select("id").eq("from_member",button.dataset.like).eq("to_member",currentMemberId).maybeSingle();if(data)message="It's a match! You both liked each other.";}
-  else{const result=await apiRequest("/api/likes",{memberId:button.dataset.like});message=result.message;}
+  else{const result=await apiRequest("/api/likes",{memberId:button.dataset.like});message=button.dataset.reaction==="love"?"Love saved as a like. "+(result.message||""):(result.message||"Like saved.");}
   document.querySelector("#discovery-status").textContent=message;await loadDiscovery();await loadMatches()
  }
- catch(err){button.disabled=false;button.textContent="💗 Like profile";document.querySelector("#discovery-status").textContent=err.message}
+ catch(err){button.disabled=false;button.textContent=button.dataset.reaction==="love"?"❤️ Love":"👍 Like";document.querySelector("#discovery-status").textContent=err.message}
 });
 document.querySelector("#forgot-password-btn")?.addEventListener("click",async()=>{
   const email=document.querySelector("#forgot-email").value.trim().toLowerCase();
