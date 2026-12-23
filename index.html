@@ -956,16 +956,22 @@ async function renderHubPage(page){
     aiSupport:{configured:!!configured.aiSupport},
     identityVerification:{configured:!!configured.didit}
    };
+   const providerStatus=await apiRequest("/api/integrations/status");
+   checks.faceMatching={
+    configured:!!providerStatus.faceMatching?.configured,
+    regionConfigured:!!providerStatus.faceMatching?.regionConfigured
+   };
    const rows=[
     ["M-Pesa payments",checks.payments?.configured?(checks.payments.mode==="sandbox"?"Connected · sandbox":"Connected · "+checks.payments.mode):"Till/Pochi instructions only · trusted confirmation not connected"],
-    ["Live streaming",checks.liveStreaming?.configured?"Provider credentials present":"Needs LiveKit credentials"],
-    ["AI member support",checks.aiSupport?.configured?"AI provider key present":"Needs Groq or OpenAI API key"],
-    ["Identity verification",checks.identityVerification?.configured?"Didit face match + hosted liveness configured":"Needs Didit API key, workflow ID and webhook secret"]
+    ["Live streaming",checks.liveStreaming?.configured?"Provider credentials present · connection not yet tested":"Needs LiveKit credentials"],
+    ["AI member support",checks.aiSupport?.configured?"AI provider key present · response not yet tested":"Needs Groq or OpenAI API key"],
+    ["Identity verification",checks.identityVerification?.configured?"Didit credentials present · provider decision not yet tested":"Needs Didit API key, workflow ID and webhook secret"],
+    ["Face matching",checks.faceMatching.configured&&checks.faceMatching.regionConfigured?"AWS face-match feature enabled · provider call not yet tested":"AWS face matching not configured"]
    ];
    const box=content.querySelector("#integration-status");box.replaceChildren();
    rows.forEach(([label,value])=>{const line=document.createElement("p");line.style.margin="6px 0";line.textContent=label+": "+value;box.append(line);});
   }catch(e){content.querySelector("#integration-status").textContent="Connection checks unavailable: "+e.message;}
-  status.textContent=checks?.identityVerification?.configured?"Camera, four-photo face matching and hosted liveness are connected. Verification unlocks only after Didit confirms a pass.":"Camera capture is available, but Didit credentials are not configured. Verification remains locked until the provider is connected.";return;
+  status.textContent=checks?.identityVerification?.configured?"Didit credentials are present, but verification remains locked until a real provider decision confirms a pass.":"Camera capture is available, but Didit credentials are not configured. Verification remains locked until the provider is connected.";return;
  
  }
 }
