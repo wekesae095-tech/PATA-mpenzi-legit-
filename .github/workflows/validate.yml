@@ -120,6 +120,7 @@ jobs:
           const origin = new URL(appUrl).origin;
           const deadline = Date.now() + 180000;
           let ready = false;
+          let lastReadinessError = "no response received";
           while (Date.now() < deadline) {
             try {
               const page = await fetch(appUrl, { cache: "no-store", signal: AbortSignal.timeout(15000) });
@@ -134,11 +135,13 @@ jobs:
               ready = true;
               break;
             } catch (error) {
-              if (Date.now() >= deadline) throw error;
+              lastReadinessError = error?.message || String(error);
+              console.error("Production readiness attempt failed:", lastReadinessError);
+              if (Date.now() >= deadline) throw new Error("Production readiness failed after retries: " + lastReadinessError);
               await new Promise(resolve => setTimeout(resolve, 5000));
             }
           }
-          if (!ready) throw new Error("Production services did not become ready");
+          if (!ready) throw new Error("Production services did not become ready: " + lastReadinessError);
           const identifier = `pata-e2e-${process.env.GITHUB_RUN_ID}@example.invalid`;
           const password = `PataE2E-${process.env.GITHUB_RUN_ID}-Temporary!`;
           async function call(path, { method = "GET", body, token } = {}) {
