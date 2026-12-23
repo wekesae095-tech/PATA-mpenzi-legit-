@@ -990,3 +990,38 @@ body.flow-mode:not(.authenticated) #auth-panel #auth-message{display:block!impor
 })();
 </script>
 </body></html>
+
+<style id="pata-mobile-auth-touch-repair">
+/* Keep the access controls above decorative layers and responsive to real taps. */
+#auth-panel { position:relative; z-index:40; isolation:isolate; }
+#auth-panel .access-actions { position:relative; z-index:41; pointer-events:auto; touch-action:manipulation; }
+#auth-panel .access-actions button { position:relative; z-index:42; pointer-events:auto; touch-action:manipulation; -webkit-user-select:none; user-select:none; }
+#auth-panel .feature-grid, #auth-panel .feature-grid .mini-card { position:relative; z-index:1; }
+#auth-panel input, #auth-panel button { pointer-events:auto; }
+</style>
+<script id="pata-mobile-auth-delegated-tap-repair">
+/* Delegated access-tab handling survives late DOM moves and missed direct bindings. */
+(()=> {
+ const panel=document.getElementById("auth-panel");
+ if(!panel || panel.dataset.tapRepair==="1")return;
+ panel.dataset.tapRepair="1";
+ panel.addEventListener("click",event=>{
+   const button=event.target.closest("button[data-access-mode]");
+   if(!button || !panel.contains(button))return;
+   const mode=button.dataset.accessMode;
+   const forms={register:"register-form",login:"login-form",forgot:"forgot-form"};
+   if(!forms[mode])return;
+   for(const [name,id] of Object.entries(forms)){
+     const form=document.getElementById(id);
+     if(form)form.hidden=name!==mode;
+     button.setAttribute("aria-selected",String(name===mode));
+   }
+   const reset=document.getElementById("reset-password-form");
+   if(reset)reset.hidden=true;
+   const message=document.getElementById("auth-message");
+   if(message)message.textContent="Enter your details below to continue.";
+   const target=document.getElementById(mode==="register"?"reg-email":mode==="login"?"login-email":"forgot-email");
+   if(target)target.focus({preventScroll:true});
+ },true);
+})();
+</script>
