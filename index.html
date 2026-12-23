@@ -1515,3 +1515,34 @@ body.first-profile-setup #interactive-dating,body.first-profile-setup #live-demo
  },true);
 })();
 </script>
+
+
+<!-- Reliable account-menu logout handler -->
+<script id="pata-reliable-logout">
+(()=>{
+ const button=document.getElementById("logout-btn");
+ if(!button||button.dataset.logoutBound==="true")return;
+ button.dataset.logoutBound="true";
+ button.addEventListener("click",async()=>{
+   if(button.disabled)return;
+   const original=button.textContent;
+   button.disabled=true;button.textContent="Signing out…";
+   let serverError=null;
+   try{
+     if(typeof apiRequest==="function")await apiRequest("/api/auth/logout",{});
+   }catch(error){serverError=error;}
+   // Always end this device's session even if the network/API is unavailable.
+   try{localStorage.removeItem("pata_api_session");sessionStorage.removeItem("pata_api_session");}catch{}
+   try{if(typeof supa!=="undefined"&&supabaseReady){await supa.auth.signOut();}}catch(error){serverError=serverError||error;}
+   if(typeof renderAuth==="function")renderAuth(null);
+   const menu=document.getElementById("account-menu");
+   if(menu){menu.open=false;}
+   if(typeof openAccessForm==="function")openAccessForm("login");
+   const message=document.getElementById("auth-message");
+   if(message)message.textContent=serverError
+     ?"Signed out on this device. The server could not confirm session revocation; reconnect and sign in again if needed."
+     :"You have been signed out.";
+   button.disabled=false;button.textContent=original;
+ });
+})();
+</script>
