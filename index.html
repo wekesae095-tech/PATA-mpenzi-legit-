@@ -1417,13 +1417,15 @@ body.first-profile-setup #interactive-dating,body.first-profile-setup #live-demo
      fileInput.value="";
      document.body.classList.remove("first-profile-setup");
      await refreshOnboardingGate();
-     if(onboardingVerified){
-       showJourneyPage("discovery");await loadDiscovery();await loadMatches();
-       status.textContent="Profile saved and verified. Discovery is ready.";
-     }else{
-       showJourneyPage("verification");
-       status.textContent="Profile details and pictures are saved. Complete the required four-photo live identity check to unlock Discovery.";
-     }
+     // Saving a complete profile must always take the member to the Discovery
+     // destination. The server-side verification gate still controls whether
+     // member cards can be returned; navigation itself is not verification.
+     showJourneyPage("discovery");
+     await loadDiscovery();
+     await loadMatches();
+     status.textContent=onboardingVerified
+       ?"Profile saved and verified. Discovery is ready."
+       :"Profile saved successfully. Discovery is open; complete identity verification to unlock member profiles.";
    }catch(error){status.textContent="Could not finish profile setup: "+error.message;}
    finally{save.disabled=false;save.textContent="Save profile and continue";}
  });
