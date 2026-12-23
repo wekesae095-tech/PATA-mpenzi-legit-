@@ -1155,7 +1155,7 @@ app.post("/api/verification/selfie",requireAuth,express.raw({type:["image/jpeg",
  const selfie=req.body,ct=String(req.get("content-type")||"").split(";")[0].toLowerCase();
  if(ct!=="image/jpeg"||!Buffer.isBuffer(selfie)||selfie.length>5*1024*1024||selfie[0]!==255||selfie[1]!==216||selfie[2]!==255)return res.status(415).json({error:"Capture a JPEG selfie smaller than 5 MB"});
  const apiKey=process.env.DIDIT_API_KEY,workflowId=process.env.DIDIT_WORKFLOW_ID;
- if(!apiKey||!workflowId||!process.env.DIDIT_WEBHOOK_SECRET)return res.status(503).json({error:"Automatic identity verification is not configured yet. Your account remains unverified; please try again later."});
+ // Missing provider credentials are handled by the private manual-review fallback below.
  const db=await pool.connect();
  try{
   await db.query("BEGIN");
