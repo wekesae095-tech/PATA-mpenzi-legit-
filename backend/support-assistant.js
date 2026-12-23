@@ -1,24 +1,26 @@
 const FALLBACK_REPLY = "Thanks for telling me. I’m the Pata Mpenzi support assistant. I can record your complaint and help with general app guidance, but the live AI provider is not connected yet. Please share what happened, when it happened, and any transaction/reference number (never send your PIN or password). If this is urgent or involves safety, payments, fraud or account security, I’ll pass it to the owner.";
 
+const present = value => typeof value === "string" && value.trim().length > 0;
+
 export function isSupportAIConfigured(env = process.env) {
-  return Boolean(env.GROQ_API_KEY || env.OPENAI_API_KEY);
+  return present(env.GROQ_API_KEY) || present(env.OPENAI_API_KEY);
 }
 
 function getProvider(env) {
-  if (env.GROQ_API_KEY) {
+  if (present(env.GROQ_API_KEY)) {
     return {
-      key: env.GROQ_API_KEY,
+      key: env.GROQ_API_KEY.trim(),
       provider: "groq",
-      url: env.GROQ_BASE_URL || "https://api.groq.com/openai/v1/chat/completions",
-      model: env.GROQ_MODEL || "openai/gpt-oss-120b"
+      url: present(env.GROQ_BASE_URL) ? env.GROQ_BASE_URL.trim() : "https://api.groq.com/openai/v1/chat/completions",
+      model: present(env.GROQ_MODEL) ? env.GROQ_MODEL.trim() : "openai/gpt-oss-120b"
     };
   }
-  if (env.OPENAI_API_KEY) {
+  if (present(env.OPENAI_API_KEY)) {
     return {
-      key: env.OPENAI_API_KEY,
+      key: env.OPENAI_API_KEY.trim(),
       provider: "openai",
-      url: env.OPENAI_BASE_URL || "https://api.openai.com/v1/chat/completions",
-      model: env.OPENAI_MODEL || "gpt-4o-mini"
+      url: present(env.OPENAI_BASE_URL) ? env.OPENAI_BASE_URL.trim() : "https://api.openai.com/v1/chat/completions",
+      model: present(env.OPENAI_MODEL) ? env.OPENAI_MODEL.trim() : "gpt-4o-mini"
     };
   }
   return null;
