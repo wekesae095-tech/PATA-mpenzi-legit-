@@ -12,5 +12,9 @@
   },
   "devDependencies": {
     "@capacitor/cli": "7.6.9"
+  },
+  "overrides": {
+    "plist": "^5.0.1",
+    "tar": "^8.0.2"
   }
 }
