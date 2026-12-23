@@ -9,6 +9,22 @@ test("AI support safely falls back when no provider key is configured", async ()
   assert.equal(isSupportAIConfigured({}), false);
 });
 
+test("blank whitespace Groq key does not mask a valid OpenAI fallback", async () => {
+  let request;
+  const result = await supportAssistantReply({
+    memberMessage: "Help",
+    env: { GROQ_API_KEY: "   ", OPENAI_API_KEY: " openai-test-secret " },
+    fetchImpl: async (url, options) => {
+      request = { url, options };
+      return { ok: true, json: async () => ({ choices: [{ message: { content: "Here is help." } }] }) };
+    }
+  });
+  assert.equal(result.provider, "openai");
+  assert.equal(request.options.headers.Authorization, "Bearer openai-test-secret");
+  assert.equal(isSupportAIConfigured({ GROQ_API_KEY: "  ", OPENAI_API_KEY: "x" }), true);
+  assert.equal(isSupportAIConfigured({ GROQ_API_KEY: "  " }), false);
+});
+
 test("AI support uses Groq GPT-OSS with the compatible chat completions endpoint", async () => {
   let request;
   const result = await supportAssistantReply({
@@ -17,7 +33,7 @@ test("AI support uses Groq GPT-OSS with the compatible chat completions endpoint
       { sender_type: "member", body: "Hello" },
       { sender_type: "assistant", body: "Hi, how can I help?" }
     ],
-    env: { GROQ_API_KEY: "groq-test-secret" },
+    env: { GROQ_API_KEY: " groq-test-secret " },
     fetchImpl: async (url, options) => {
       request = { url, options };
       return { ok: true, json: async () => ({ choices: [{ message: { content: "  Open Profile, then Edit.  " } }] }) };
