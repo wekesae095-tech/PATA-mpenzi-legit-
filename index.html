@@ -1214,7 +1214,22 @@ body.first-profile-setup #interactive-dating,body.first-profile-setup #live-demo
  <label>Why are you here?<select id="first-profile-reason" class="field"><option value="">Choose your intention</option><option>Marriage</option><option>Long-term relationship</option><option>Serious dating</option><option>Friendship first</option><option>Casual dating</option></select></label>
  <label>Tell people what you are looking for<textarea id="first-profile-looking" class="field" maxlength="240" rows="3" placeholder="A few words about the connection you hope to find"></textarea></label>
  <label><input id="first-profile-public" type="checkbox"> I agree that my chosen profile details and pictures may be shown to eligible adults.</label>
- <label><input id="first-profile-rules" type="checkbox"> I agree to follow the community and safety rules.</label>
+ <details id="pata-community-rules" open style="margin:14px 0;padding:14px;border:1px solid #d8ae63;border-radius:14px;background:#120c15">
+  <summary style="cursor:pointer;color:#ffe1a1;font-weight:800">❤️ Community & Discovery rules — read before continuing</summary>
+  <ol style="color:#e8d7e3;line-height:1.65;padding-left:22px">
+   <li>Be genuine: use your own identity, current photos and truthful profile details. No impersonation or fake accounts.</li>
+   <li>Discovery is for adults aged 18 and above. Do not misstate your age.</li>
+   <li>Respect consent and boundaries. No harassment, threats, hate, coercion, stalking or unwanted sexual messages.</li>
+   <li>No scams, fraud, requests for passwords, payment PINs or sensitive financial information.</li>
+   <li>Do not upload illegal, abusive, intimate or non-consensual images. You must have permission to share every photo.</li>
+   <li>Member photos and videos are private to the service: do not copy, record, download, redistribute or misuse them.</li>
+   <li>Never share another member's personal information outside the app without permission. Meet new people carefully and in public places.</li>
+   <li>Report suspicious accounts, abuse or safety concerns. Accounts may be restricted or removed for rule violations.</li>
+   <li>Profile submission does not guarantee access. Four distinct photos and a successful live face/liveness check are required before Discovery unlocks.</li>
+  </ol>
+  <p style="color:#ffd5e6;font-size:12px;margin-bottom:0">These rules apply throughout Pata Mpenzi Legit, including Discovery, chat, calls, Live Streaming and Night Session.</p>
+ </details>
+ <label><input id="first-profile-rules" type="checkbox" required> I have read and agree to follow all Community & Discovery rules.</label>
  <button id="first-profile-save" class="action" type="button">Save profile and continue</button>
  <p id="first-profile-status" class="status" role="status" aria-live="polite"></p>
 </section>
