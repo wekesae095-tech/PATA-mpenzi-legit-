@@ -16,6 +16,7 @@ import { supportRisk } from "./support-policy.js";
 import { supportAssistantReply, isSupportAIConfigured } from "./support-assistant.js";
 import { isMemberVerificationApproved, canApproveVerification, areProviderFaceMatchesApproved } from "./verification-policy.js";
 import { getIntegrationStatus } from "./integration-status.js";
+import { checkProviderConnections } from "./integration-probes.js";
 import { SESSION_TTL_SECONDS, SESSION_COOKIE_MAX_AGE_MS } from "./session-policy.js";
 import { createPasswordResetToken, hashPasswordResetToken } from "./password-reset.js";
 import { RekognitionClient } from "@aws-sdk/client-rekognition";
@@ -892,6 +893,19 @@ function requireAdminRoles(...roles){
   return res.status(403).json({error:"Your administrator role does not have permission for this section."});
  };
 }
+app.post("/api/admin/integrations/check",requireAuth,requireAdmin,requireAdminRoles("owner"),async(_req,res)=>{
+ try {
+  const report=await checkProviderConnections({
+   env:process.env,
+   liveKitClientFactory:(host,key,secret)=>new RoomServiceClient(host,key,secret)
+  });
+  res.set("Cache-Control","no-store");
+  res.json(report);
+ } catch(error) {
+  console.error("integration diagnostics failed",error?.message||"unknown");
+  res.status(500).json({error:"Could not complete provider diagnostics."});
+ }
+});
 const PLAN_RULES={
   africa_6h:{price:359,hours:6,messages:15,voice:7,video:5},
   africa_24h:{price:679,hours:24,messages:25,voice:10,video:5},
