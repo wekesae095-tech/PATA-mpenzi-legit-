@@ -6,8 +6,8 @@ export async function checkProviderConnections({ env = process.env, fetchImpl = 
   const timeout = () => AbortSignal.timeout(10000);
   const jobs = [];
 
-  if (!present(env.DIDIT_API_KEY) || !present(env.DIDIT_WORKFLOW_ID)) {
-    checks.didit = result("not_configured", "API key or workflow ID is missing.");
+  if (!present(env.DIDIT_API_KEY) || !present(env.DIDIT_WORKFLOW_ID) || !present(env.DIDIT_WEBHOOK_SECRET)) {
+    checks.didit = result("not_configured", "API key, workflow ID or webhook signing secret is missing.");
   } else {
     jobs.push((async () => {
       try {
@@ -81,7 +81,7 @@ export async function checkProviderConnections({ env = process.env, fetchImpl = 
         if (!response.ok) throw new Error("Daraja rejected OAuth credentials (" + response.status + ").");
         const data = await response.json();
         if (!present(data.access_token)) throw new Error("Daraja returned no access token.");
-        checks.mpesa = result("connected", "Daraja OAuth authenticated (" + mpesaMode + "). No payment was initiated.");
+        checks.mpesa = result("authenticated", "Daraja OAuth authenticated (" + mpesaMode + "). STK configuration " + ([env.MPESA_PASSKEY, env.MPESA_SHORTCODE, env.MPESA_CALLBACK_URL].every(present) ? "is present" : "is incomplete") + "; no payment was initiated.");
       } catch (error) {
         checks.mpesa = result("failed", error?.name === "TimeoutError" ? "Provider timed out." : String(error.message || "Daraja check failed."));
       }
