@@ -156,6 +156,8 @@ await pool.query(`
     CHECK(sender_id <> recipient_id)
   );
   CREATE INDEX IF NOT EXISTS messages_pair_idx ON messages(sender_id,recipient_id,created_at DESC);
+   ALTER TABLE messages ADD COLUMN IF NOT EXISTS read_at TIMESTAMPTZ;
+   CREATE INDEX IF NOT EXISTS messages_unread_idx ON messages(recipient_id,read_at,created_at DESC);
   CREATE TABLE IF NOT EXISTS member_blocks (
     blocker_id UUID NOT NULL REFERENCES members(id) ON DELETE CASCADE,
     blocked_id UUID NOT NULL REFERENCES members(id) ON DELETE CASCADE,
@@ -783,13 +785,15 @@ app.post("/api/reports", requireAuth, async (req,res) => {
   res.status(201).json({reported:true,message:"Report submitted for safety review."});
  }catch(e){console.error("report failed",e.message);res.status(500).json({error:"Could not submit this report."})}
 });
+app.get("/api/inbox",requireAuth,requireMemberVerified,async(req,res)=>{try{const r=await pool.query("SELECT m.other_id,MAX(m.created_at) AS last_message_at,COUNT(*) FILTER(WHERE m.recipient_id=$1 AND m.read_at IS NULL)::int AS unread_count,COALESCE(MAX(p.display_name),'Member') AS display_name FROM (SELECT CASE WHEN sender_id=$1 THEN recipient_id ELSE sender_id END AS other_id,recipient_id,created_at,read_at FROM messages WHERE sender_id=$1 OR recipient_id=$1) m LEFT JOIN member_profiles p ON p.member_id=m.other_id WHERE NOT EXISTS(SELECT 1 FROM member_blocks b WHERE (b.blocker_id=$1 AND b.blocked_id=m.other_id) OR (b.blocker_id=m.other_id AND b.blocked_id=$1)) GROUP BY m.other_id ORDER BY MAX(m.created_at) DESC LIMIT 100",[req.member.id]);res.set("Cache-Control","no-store");res.json({conversations:r.rows,unreadCount:r.rows.reduce((n,x)=>n+Number(x.unread_count||0),0)});}catch(e){res.status(500).json({error:"Could not load your private inbox."})}});
 app.get("/api/messages/:memberId", requireAuth,requireMemberVerified, async (req,res) => {
  const other=String(req.params.memberId||"");
  try{
   const allowed=await pool.query("SELECT EXISTS(SELECT 1 FROM member_likes a JOIN member_likes b ON b.from_member=a.to_member AND b.to_member=a.from_member WHERE a.from_member=$1 AND a.to_member=$2) AND NOT EXISTS(SELECT 1 FROM member_blocks bl WHERE (bl.blocker_id=$1 AND bl.blocked_id=$2) OR (bl.blocker_id=$2 AND bl.blocked_id=$1)) AS ok",[req.member.id,other]);
   if(!allowed.rows[0]?.ok) return res.status(403).json({error:"Messaging is available only after a mutual match."});
-  const result=await pool.query(`
-   SELECT id,sender_id,recipient_id,body,created_at FROM messages
+  await pool.query("UPDATE messages SET read_at=NOW() WHERE sender_id=$2 AND recipient_id=$1 AND read_at IS NULL",[req.member.id,other]);
+   const result=await pool.query(`
+   SELECT id,sender_id,recipient_id,body,created_at,read_at FROM messages
    WHERE (sender_id=$1 AND recipient_id=$2) OR (sender_id=$2 AND recipient_id=$1)
    ORDER BY created_at ASC LIMIT 200
   `,[req.member.id,other]);
