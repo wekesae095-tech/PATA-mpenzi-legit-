@@ -321,6 +321,14 @@ await pool.query(`
     member_id UUID PRIMARY KEY REFERENCES members(id) ON DELETE CASCADE,
     available_kes BIGINT NOT NULL DEFAULT 0 CHECK(available_kes>=0), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
   );
+  CREATE TABLE IF NOT EXISTS creator_withdrawal_requests (
+    id BIGSERIAL PRIMARY KEY, member_id UUID NOT NULL REFERENCES members(id), amount_kes BIGINT NOT NULL CHECK(amount_kes>=100),
+    payout_phone VARCHAR(24) NOT NULL, status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','paid','rejected')),
+    wallet_transaction_id BIGINT NOT NULL UNIQUE REFERENCES wallet_transactions(id), payout_reference TEXT UNIQUE,
+    finance_note VARCHAR(500) NOT NULL DEFAULT '', requested_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    reviewed_at TIMESTAMPTZ, reviewed_by UUID REFERENCES members(id)
+  );
+  CREATE INDEX IF NOT EXISTS creator_withdrawal_queue_idx ON creator_withdrawal_requests(status,requested_at DESC);
   CREATE TABLE IF NOT EXISTS gift_events (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(), request_key UUID NOT NULL UNIQUE,
     sender_id UUID NOT NULL REFERENCES members(id), creator_id UUID NOT NULL REFERENCES members(id),
@@ -1503,6 +1511,30 @@ app.post("/api/gifts/send",requireAuth,requireMemberVerified,async(req,res)=>{
 app.get("/api/creator/earnings",requireAuth,requireMemberVerified,async(req,res)=>{
  try{const [balance,ledger]=await Promise.all([pool.query("SELECT available_kes FROM creator_balances WHERE member_id=$1",[req.member.id]),pool.query("SELECT e.id,e.amount_kes,e.created_at,g.gift_key,g.name FROM creator_ledger e JOIN gift_events v ON v.id=e.gift_event_id JOIN gift_catalog g ON g.gift_key=v.gift_key WHERE e.member_id=$1 ORDER BY e.created_at DESC LIMIT 50",[req.member.id])]);res.json({availableKes:Number(balance.rows[0]?.available_kes||0),entries:ledger.rows})}
  catch(e){res.status(500).json({error:"Could not load creator earnings."})}
+});
+
+app.get("/api/creator/withdrawals",requireAuth,requireMemberVerified,async(req,res)=>{try{const r=await pool.query("SELECT id,amount_kes,payout_phone,status,payout_reference,finance_note,requested_at,reviewed_at FROM creator_withdrawal_requests WHERE member_id=$1 ORDER BY requested_at DESC LIMIT 30",[req.member.id]);res.json({withdrawals:r.rows});}catch(e){res.status(500).json({error:"Could not load withdrawal requests."})}});
+app.post("/api/creator/withdrawals",requireAuth,requireMemberVerified,async(req,res)=>{
+ const amount=Number(req.body?.amountKes),phone=String(req.body?.phoneNumber||"").replace(/[\\s()-]/g,"");
+ if(!Number.isSafeInteger(amount)||amount<100)return res.status(400).json({error:"Enter a whole-number withdrawal of at least KSh 100."});
+ if(!/^(?:\\+?254|0)?[17]\\d{8}$/.test(phone))return res.status(400).json({error:"Enter a valid Kenyan M-Pesa number."});
+ const client=await pool.connect();try{await client.query("BEGIN");const bal=await client.query("SELECT available_kes FROM creator_balances WHERE member_id=$1 FOR UPDATE",[req.member.id]);const available=Number(bal.rows[0]?.available_kes||0);if(amount>available){await client.query("ROLLBACK");return res.status(409).json({error:"Requested amount exceeds your available creator earnings."});}
+ await client.query("UPDATE creator_balances SET available_kes=available_kes-$1,updated_at=NOW() WHERE member_id=$2",[amount,req.member.id]);
+ const tx=await client.query("INSERT INTO wallet_transactions(member_id,kind,amount_kes,status,provider,description,metadata) VALUES($1,'withdrawal',$2,'pending','manual_payout','Creator earnings withdrawal request',$3) RETURNING id",[req.member.id,amount,JSON.stringify({payoutPhone:phone})]);
+ const saved=await client.query("INSERT INTO creator_withdrawal_requests(member_id,amount_kes,payout_phone,wallet_transaction_id) VALUES($1,$2,$3,$4) RETURNING id,amount_kes,status,requested_at",[req.member.id,amount,phone,tx.rows[0].id]);
+ await client.query("INSERT INTO audit_events(actor_id,action,target_id,details) VALUES($1,'creator.withdrawal.requested',$2,$3)",[req.member.id,String(saved.rows[0].id),JSON.stringify({amountKes:amount,payoutPhone:phone})]);await client.query("COMMIT");res.status(201).json({withdrawal:saved.rows[0],message:"Withdrawal request submitted. The amount is reserved; Finance must send the payout and record its reference before this request is marked paid."});
+ }catch(e){await client.query("ROLLBACK").catch(()=>{});console.error("creator withdrawal request failed",e.message);res.status(500).json({error:"Could not submit withdrawal request."});}finally{client.release()}
+});
+app.get("/api/admin/withdrawals",requireAuth,requireAdmin,requireAdminRoles("finance"),async(_req,res)=>{try{const r=await pool.query("SELECT w.id,w.member_id,m.email,w.amount_kes,w.payout_phone,w.status,w.payout_reference,w.finance_note,w.requested_at FROM creator_withdrawal_requests w JOIN members m ON m.id=w.member_id ORDER BY w.requested_at DESC LIMIT 200");res.json({withdrawals:r.rows});}catch(e){res.status(500).json({error:"Could not load creator withdrawal queue."})}});
+app.post("/api/admin/withdrawals/:id/review",requireAuth,requireAdmin,requireAdminRoles("finance"),async(req,res)=>{
+ const id=Number(req.params.id),decision=String(req.body?.decision||""),note=String(req.body?.note||"").trim().slice(0,500),reference=String(req.body?.payoutReference||"").trim().slice(0,100);
+ if(!Number.isSafeInteger(id)||id<1||!["paid","reject"].includes(decision)||note.length<8)return res.status(400).json({error:"Choose paid or reject and provide a Finance note of at least 8 characters."});
+ if(decision==="paid"&&reference.length<5)return res.status(400).json({error:"Enter the actual M-Pesa payout reference after sending the money."});
+ const client=await pool.connect();try{await client.query("BEGIN");const q=await client.query("SELECT * FROM creator_withdrawal_requests WHERE id=$1 FOR UPDATE",[id]);if(!q.rowCount){await client.query("ROLLBACK");return res.status(404).json({error:"Withdrawal request not found."});}const w=q.rows[0];if(w.status!=="pending"){await client.query("ROLLBACK");return res.status(409).json({error:"This withdrawal request has already been reviewed."});}
+ if(decision==="reject"){await client.query("UPDATE creator_balances SET available_kes=available_kes+$1,updated_at=NOW() WHERE member_id=$2",[w.amount_kes,w.member_id]);await client.query("UPDATE creator_withdrawal_requests SET status='rejected',finance_note=$1,reviewed_at=NOW(),reviewed_by=$2 WHERE id=$3",[note,req.member.id,id]);await client.query("UPDATE wallet_transactions SET status='failed',metadata=metadata||$1::jsonb WHERE id=$2",[JSON.stringify({financeNote:note}),w.wallet_transaction_id]);await client.query("INSERT INTO security_notifications(member_id,event_type,details) VALUES($1,'creator.withdrawal.rejected',$2)",[w.member_id,JSON.stringify({withdrawalId:id,amountKes:Number(w.amount_kes),note})]);}
+ else{await client.query("UPDATE creator_withdrawal_requests SET status='paid',payout_reference=$1,finance_note=$2,reviewed_at=NOW(),reviewed_by=$3 WHERE id=$4",[reference,note,req.member.id,id]);await client.query("UPDATE wallet_transactions SET status='confirmed',provider_reference=$1,confirmed_at=NOW(),metadata=metadata||$2::jsonb WHERE id=$3",[reference,JSON.stringify({financeNote:note}),w.wallet_transaction_id]);await client.query("INSERT INTO security_notifications(member_id,event_type,details) VALUES($1,'creator.withdrawal.paid',$2)",[w.member_id,JSON.stringify({withdrawalId:id,amountKes:Number(w.amount_kes),payoutReference:reference})]);}
+ await client.query("INSERT INTO audit_events(actor_id,action,target_id,details) VALUES($1,$2,$3,$4)",[req.member.id,decision==="paid"?"creator.withdrawal.paid":"creator.withdrawal.rejected",String(id),JSON.stringify({amountKes:Number(w.amount_kes),reference,note})]);await client.query("COMMIT");res.json({reviewed:true,status:decision==="paid"?"paid":"rejected",message:decision==="paid"?"Payout recorded as sent.":"Withdrawal rejected and reserved earnings returned."});
+ }catch(e){await client.query("ROLLBACK").catch(()=>{});console.error("creator withdrawal review failed",e.message);res.status(500).json({error:"Could not review withdrawal request."});}finally{client.release()}
 });
 app.get("/api/admin/staff",requireAuth,requireAdmin,requireAdminRoles(),async(_req,res)=>{
  try{const r=await pool.query("SELECT a.member_id,m.email,a.role,a.created_at FROM admin_roles a JOIN members m ON m.id=a.member_id WHERE a.role<>'owner' ORDER BY a.created_at DESC");res.json({staff:r.rows})}
