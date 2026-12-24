@@ -152,10 +152,10 @@ function renderRows(section,rows){
    let meta=row.metadata||{};
    if(typeof meta==="string"){try{meta=JSON.parse(meta)}catch{meta={}}}
    const receipt=meta?.manualReceipt?.receiptNumber;
-   if(row.kind==="subscription"&&row.status==="pending"&&receipt&&meta.manualReceipt.reviewStatus==="awaiting_independent_verification"){
+   if(["subscription","live_pass"].includes(row.kind)&&row.status==="pending"&&receipt&&meta.manualReceipt.reviewStatus==="awaiting_independent_verification"){
     const review=async decision=>{
      const instruction=decision==="confirm"
-      ?"Confirm only if the receipt, exact amount and Till/Pochi destination match the official M-Pesa statement. This activates the subscription."
+      ?"Confirm only if the receipt, exact amount and Till/Pochi destination match the official M-Pesa statement. This activates the purchased membership or Live/Night pass."
       :"Reject this receipt only if it is invalid, duplicated or not found in the official M-Pesa statement.";
      if(!confirm(instruction))return;
      const note=prompt("Finance review note (minimum 8 characters):","");
