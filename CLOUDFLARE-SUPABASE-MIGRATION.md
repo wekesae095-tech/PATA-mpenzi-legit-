@@ -10,7 +10,7 @@
 This upgrade does not create a replacement app or discard the current project.
 
 ## Implemented in the repository
-- `supabase/schema.sql`: adult profile constraint, member likes, mutual-match helper, matched-member messages (105-character database limit), blocks and private reports. Row Level Security policies restrict member access.
+- `supabase/schema.sql`: adult profile constraint, member likes, mutual-match helper, matched-member messages (105-character database limit), blocks, private reports and member security notifications (sign-in alerts, read state and member-scoped Row Level Security).
 - `index.html`: Supabase Auth and profile support; direct Supabase paths for Discovery, mutual matches, matched chat, likes, blocks and reports. The existing API adapter remains only as a temporary fallback while Supabase is not configured.
 - `supabase-config.js`: public project URL and anon/publishable key placeholders.
 - `_headers`: baseline browser security headers and cache rules.
