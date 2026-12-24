@@ -151,7 +151,7 @@ function renderRows(section,rows){
   live:["id","email","room_type","status","created_at","ends_at"]
  }[section];
  cols.forEach(c=>{const th=document.createElement("th");th.textContent=c.replaceAll("_"," ");head.append(th)});
- if(section==="payments"){const th=document.createElement("th");th.textContent="Finance review";head.append(th);}
+ if(section==="payments"||section==="withdrawals"){const th=document.createElement("th");th.textContent=section==="payments"?"Finance review":"Finance action";head.append(th);}
  table.append(head);
  visibleRows.forEach(row=>{
   const tr=document.createElement("tr");
