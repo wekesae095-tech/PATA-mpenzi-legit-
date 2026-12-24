@@ -147,6 +147,7 @@ jobs:
               if (!response.ok) throw new Error(`API readiness returned HTTP ${response.status}`);
               const data = await response.json();
               if (!data.ok || data.database !== "connected") throw new Error("API database is not ready");
+              console.log("Production integration readiness (presence only):", JSON.stringify(data.integrations || {}));
               if (!data.integrations?.didit) { const cfg=data.integrations?.diditConfig||{}; const missing=Object.entries(cfg).filter(([,present])=>!present).map(([name])=>name); console.warn("Verification provider is not configured; member onboarding may run, but camera verification and Discovery must remain locked:", missing.join(", ") || "provider status unavailable"); }
               ready = true;
               break;
