@@ -158,6 +158,15 @@ await pool.query(`
   CREATE INDEX IF NOT EXISTS messages_pair_idx ON messages(sender_id,recipient_id,created_at DESC);
    ALTER TABLE messages ADD COLUMN IF NOT EXISTS read_at TIMESTAMPTZ;
    CREATE INDEX IF NOT EXISTS messages_unread_idx ON messages(recipient_id,read_at,created_at DESC);
+   CREATE TABLE IF NOT EXISTS voice_messages (
+     id BIGSERIAL PRIMARY KEY, sender_id UUID NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+     recipient_id UUID NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+     content_type TEXT NOT NULL CHECK(content_type IN ('audio/webm','audio/mp4','audio/ogg')),
+     audio_data BYTEA NOT NULL, duration_ms INTEGER NOT NULL CHECK(duration_ms BETWEEN 1000 AND 45000),
+     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), CHECK(sender_id <> recipient_id)
+   );
+   CREATE INDEX IF NOT EXISTS voice_messages_pair_idx ON voice_messages(sender_id,recipient_id,created_at DESC);
+
   CREATE TABLE IF NOT EXISTS member_blocks (
     blocker_id UUID NOT NULL REFERENCES members(id) ON DELETE CASCADE,
     blocked_id UUID NOT NULL REFERENCES members(id) ON DELETE CASCADE,
@@ -785,6 +794,8 @@ app.post("/api/reports", requireAuth, async (req,res) => {
   res.status(201).json({reported:true,message:"Report submitted for safety review."});
  }catch(e){console.error("report failed",e.message);res.status(500).json({error:"Could not submit this report."})}
 });
+app.post("/api/voice-messages/:recipientId",requireAuth,requireMemberVerified,express.raw({type:["audio/webm","audio/mp4","audio/ogg"],limit:"5mb"}),async(req,res)=>{const recipient=String(req.params.recipientId||""),duration=Number(req.get("X-Audio-Duration-Ms")||0),ct=String(req.get("content-type")||"").split(";")[0].toLowerCase();if(!isValidRecipientId(recipient)||recipient===req.member.id||!Buffer.isBuffer(req.body)||!req.body.length||req.body.length>5*1024*1024||!["audio/webm","audio/mp4","audio/ogg"].includes(ct)||!Number.isInteger(duration)||duration<1000||duration>45000)return res.status(400).json({error:"Record a supported 1–45 second voice note under 5 MB."});const client=await pool.connect();try{await client.query("BEGIN");const ok=await client.query("SELECT EXISTS(SELECT 1 FROM member_likes a JOIN member_likes b ON b.from_member=a.to_member AND b.to_member=a.from_member WHERE a.from_member=$1 AND a.to_member=$2) AND NOT EXISTS(SELECT 1 FROM member_blocks bl WHERE (bl.blocker_id=$1 AND bl.blocked_id=$2) OR (bl.blocker_id=$2 AND bl.blocked_id=$1)) AS ok",[req.member.id,recipient]);if(!ok.rows[0]?.ok){await client.query("ROLLBACK");return res.status(403).json({error:"Voice notes are available only between mutual matches."});}const allowance=await client.query("UPDATE subscriptions SET messages_used=messages_used+1 WHERE id=(SELECT id FROM subscriptions WHERE member_id=$1 AND status='active' AND starts_at<=NOW() AND ends_at>NOW() AND messages_used<message_limit ORDER BY ends_at DESC LIMIT 1 FOR UPDATE) RETURNING id",[req.member.id]);if(!allowance.rowCount){await client.query("ROLLBACK");return res.status(402).json({error:"An active paid message allowance is required to send a voice note."});}const saved=await client.query("INSERT INTO voice_messages(sender_id,recipient_id,content_type,audio_data,duration_ms) VALUES($1,$2,$3,$4,$5) RETURNING id,created_at,duration_ms",[req.member.id,recipient,ct,req.body,duration]);await client.query("INSERT INTO security_notifications(member_id,event_type,details) VALUES($1,'message.voice.received',$2)",[recipient,JSON.stringify({voiceMessageId:saved.rows[0].id,fromMemberId:req.member.id})]);await client.query("INSERT INTO audit_events(actor_id,action,target_id,details) VALUES($1,'message.voice.sent',$2,$3)",[req.member.id,String(saved.rows[0].id),JSON.stringify({recipient,durationMs:duration,bytes:req.body.length})]);await client.query("COMMIT");res.status(201).json({voiceMessage:saved.rows[0],message:"Voice note sent."});}catch(e){await client.query("ROLLBACK").catch(()=>{});console.error("voice message send failed",e.message);res.status(500).json({error:"Could not send voice note."});}finally{client.release()}});
+app.get("/api/voice-messages/:id/audio",requireAuth,requireMemberVerified,async(req,res)=>{try{const r=await pool.query("SELECT content_type,audio_data FROM voice_messages WHERE id=$1 AND (sender_id=$2 OR recipient_id=$2)",[req.params.id,req.member.id]);if(!r.rowCount)return res.status(404).json({error:"Voice note not found."});res.set("Content-Type",r.rows[0].content_type);res.set("Cache-Control","private, no-store");res.set("X-Content-Type-Options","nosniff");res.send(r.rows[0].audio_data);}catch(e){res.status(500).json({error:"Could not load voice note."})}});
 app.get("/api/inbox",requireAuth,requireMemberVerified,async(req,res)=>{try{const r=await pool.query("SELECT m.other_id,MAX(m.created_at) AS last_message_at,COUNT(*) FILTER(WHERE m.recipient_id=$1 AND m.read_at IS NULL)::int AS unread_count,COALESCE(MAX(p.display_name),'Member') AS display_name FROM (SELECT CASE WHEN sender_id=$1 THEN recipient_id ELSE sender_id END AS other_id,recipient_id,created_at,read_at FROM messages WHERE sender_id=$1 OR recipient_id=$1) m LEFT JOIN member_profiles p ON p.member_id=m.other_id WHERE NOT EXISTS(SELECT 1 FROM member_blocks b WHERE (b.blocker_id=$1 AND b.blocked_id=m.other_id) OR (b.blocker_id=m.other_id AND b.blocked_id=$1)) GROUP BY m.other_id ORDER BY MAX(m.created_at) DESC LIMIT 100",[req.member.id]);res.set("Cache-Control","no-store");res.json({conversations:r.rows,unreadCount:r.rows.reduce((n,x)=>n+Number(x.unread_count||0),0)});}catch(e){res.status(500).json({error:"Could not load your private inbox."})}});
 app.get("/api/messages/:memberId", requireAuth,requireMemberVerified, async (req,res) => {
  const other=String(req.params.memberId||"");
@@ -797,7 +808,7 @@ app.get("/api/messages/:memberId", requireAuth,requireMemberVerified, async (req
    WHERE (sender_id=$1 AND recipient_id=$2) OR (sender_id=$2 AND recipient_id=$1)
    ORDER BY created_at ASC LIMIT 200
   `,[req.member.id,other]);
-  res.json({messages:result.rows});
+  const voice=await pool.query("SELECT id,sender_id,recipient_id,duration_ms,created_at FROM voice_messages WHERE (sender_id=$1 AND recipient_id=$2) OR (sender_id=$2 AND recipient_id=$1) ORDER BY created_at ASC LIMIT 100",[req.member.id,other]);res.json({messages:result.rows,voiceMessages:voice.rows});
  }catch(e){console.error("messages read failed",e.message);res.status(500).json({error:"Could not load this conversation."})}
 });
 app.post("/api/messages", requireAuth,requireMemberVerified, async (req,res) => {
