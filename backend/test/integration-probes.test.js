@@ -6,7 +6,7 @@ const env = {
   DIDIT_API_KEY: "didit-test", DIDIT_WORKFLOW_ID: "wf-123", DIDIT_WEBHOOK_SECRET: "webhook-test",
   LIVEKIT_URL: "wss://example.livekit.cloud", LIVEKIT_API_KEY: "lk-key", LIVEKIT_API_SECRET: "lk-secret",
   GROQ_API_KEY: "groq-test", GROQ_MODEL: "test-model",
-  MPESA_CONSUMER_KEY: "consumer", MPESA_CONSUMER_SECRET: "consumer-secret", MPESA_ENVIRONMENT: "sandbox"
+  MPESA_CONSUMER_KEY: "consumer", MPESA_CONSUMER_SECRET: "consumer-secret", MPESA_ENVIRONMENT: "production", MPESA_PASSKEY: "passkey", MPESA_SHORTCODE: "1951587", MPESA_CALLBACK_URL: "https://pata-mpenzi-api.onrender.com/api/webhooks/mpesa/stk"
 };
 
 test("all provider probes report connected only after authenticated provider responses", async () => {
@@ -25,7 +25,8 @@ test("all provider probes report connected only after authenticated provider res
     }
   });
   const report = await checkProviderConnections({ env, fetchImpl, liveKitClientFactory });
-  for (const name of ["didit", "livekit", "ai", "mpesa"]) assert.equal(report.checks[name].status, "connected");
+  for (const name of ["didit", "livekit", "ai"]) assert.equal(report.checks[name].status, "connected");
+  assert.equal(report.checks.mpesa.status, "authenticated");
   assert.match(report.note, /No verification session or M-Pesa payment was created/);
 });
 
