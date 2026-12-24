@@ -14,7 +14,7 @@ test("face matching reports the active Didit or Rekognition implementation", () 
   });
   const didit = { DIDIT_API_KEY:"key", DIDIT_WORKFLOW_ID:"flow", DIDIT_WEBHOOK_SECRET:"secret" };
   assert.deepEqual(getIntegrationStatus(didit).faceMatching, {
-    configured:true, provider:"Didit", regionConfigured:true
+    configured:true, provider:"Didit", regionConfigured:false
   });
   assert.deepEqual(getIntegrationStatus({ AWS_REKOGNITION_ENABLED:"true", AWS_REGION:"ap-south-1", ...didit }).faceMatching, {
     configured:true, provider:"Amazon Rekognition", regionConfigured:true
