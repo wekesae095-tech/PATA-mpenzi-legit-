@@ -7,7 +7,7 @@ on:
       - "backend/**"
       - ".github/workflows/backend-tests.yml"
   push:
-    branches: [pata-legit-connected-build]
+    branches: [main, pata-legit-connected-build]
     paths:
       - "backend/**"
       - ".github/workflows/backend-tests.yml"
