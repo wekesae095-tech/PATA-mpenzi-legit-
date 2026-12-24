@@ -964,7 +964,7 @@ app.post("/api/subscriptions/intent",requireAuth,async(req,res)=>{
     await client.query("INSERT INTO subscriptions(member_id,plan_key,status,message_limit,voice_minutes,video_minutes,payment_transaction_id) VALUES($1,$2,'pending',$3,$4,$5,$6)",[req.member.id,planKey,plan.messages,plan.voice,plan.video,tx.rows[0].id]);
     await client.query("INSERT INTO audit_events(actor_id,action,target_id,details) VALUES($1,'subscription.intent.created',$2,$3)",[req.member.id,String(tx.rows[0].id),JSON.stringify({planKey,amountKes:plan.price,paymentMethod,provider:payment.provider})]);
     await client.query("COMMIT");
-    res.status(201).json({transaction:tx.rows[0],payment:{method:paymentMethod,provider:payment.provider,destination:payment.destination,reference:"PATA-"+tx.rows[0].id},plan:{planKey,priceKes:plan.price,hours:plan.hours,messageLimit:plan.messages,voiceMinutes:plan.voice,videoMinutes:plan.video},message:"Payment intent created. Your subscription remains locked until a verified provider payment confirmation arrives."});
+    res.status(201).json({transaction:tx.rows[0],payment:{method:paymentMethod,provider:payment.provider,destination:payment.destination,reference:"PATA-"+tx.rows[0].id},plan:{planKey,priceKes:plan.price,hours:plan.hours,messageLimit:plan.messages,voiceMinutes:plan.voice,videoMinutes:plan.video},message:"Payment intent created. Your subscription remains locked until Finance independently matches the M-Pesa receipt against the official statement."});
   }catch(e){await client.query("ROLLBACK").catch(()=>{});console.error("subscription intent failed",e.message);res.status(500).json({error:"Could not start subscription purchase."})}
   finally{client.release()}
 });
