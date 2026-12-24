@@ -43,3 +43,20 @@ test("missing credentials remain not configured", async () => {
   const report = await checkProviderConnections({ env: {}, fetchImpl: async () => { throw new Error("must not run"); } });
   for (const name of ["didit", "livekit", "ai", "mpesa"]) assert.equal(report.checks[name].status, "not_configured");
 });
+
+test("Didit probe follows pagination before declaring a configured workflow missing", async () => {
+  const requested = [];
+  const fetchImpl = async (url) => {
+    requested.push(String(url));
+    if (requested.length === 1) {
+      return { ok: true, json: async () => ({ count: 51, next: "https://verification.didit.me/v3/workflows/?limit=50&offset=50", results: Array.from({ length: 50 }, (_, i) => ({ workflow_id: "other-" + i, status: "published" })) }) };
+    }
+    return { ok: true, json: async () => ({ count: 51, next: null, results: [{ workflow_id: "wf-123", status: "published" }] }) };
+  };
+  const report = await checkProviderConnections({
+    env: { ...env, LIVEKIT_URL: "", LIVEKIT_API_KEY: "", LIVEKIT_API_SECRET: "", GROQ_API_KEY: "", MPESA_CONSUMER_KEY: "", MPESA_CONSUMER_SECRET: "" },
+    fetchImpl
+  });
+  assert.equal(requested.length, 2);
+  assert.equal(report.checks.didit.status, "connected");
+});
