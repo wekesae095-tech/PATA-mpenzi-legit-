@@ -9,6 +9,6 @@ export function isAllowedAppOrigin(origin, { appOrigin = "https://pata-mpenzi-le
     // this exception to loopback hosts; never accept arbitrary custom origins.
     if (["localhost", "127.0.0.1"].includes(host) && ["http:", "https:"].includes(url.protocol)) return true;
     if (host === "localhost" && ["capacitor:", "ionic:"].includes(url.protocol)) return true;
-    return url.protocol === "https:" && /^[a-z0-9-]+\\.vercel\\.app$/i.test(url.hostname);
+    return url.protocol === "https:" && /^[a-z0-9-]+\.vercel\.app$/i.test(url.hostname);
   } catch { return false; }
 }
