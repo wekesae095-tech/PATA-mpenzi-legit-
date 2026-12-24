@@ -138,10 +138,40 @@ function renderRows(section,rows){
   live:["id","email","room_type","status","created_at","ends_at"]
  }[section];
  cols.forEach(c=>{const th=document.createElement("th");th.textContent=c.replaceAll("_"," ");head.append(th)});
+ if(section==="payments"){const th=document.createElement("th");th.textContent="Finance review";head.append(th);}
  table.append(head);
  rows.forEach(row=>{
   const tr=document.createElement("tr");
   cols.forEach(col=>tr.append(safeCell(typeof row[col]==="object"&&row[col]!==null?JSON.stringify(row[col]):row[col])));
+  if(section==="payments"){
+   const td=document.createElement("td");
+   let meta=row.metadata||{};
+   if(typeof meta==="string"){try{meta=JSON.parse(meta)}catch{meta={}}}
+   const receipt=meta?.manualReceipt?.receiptNumber;
+   if(row.kind==="subscription"&&row.status==="pending"&&receipt&&meta.manualReceipt.reviewStatus==="awaiting_independent_verification"){
+    const review=async decision=>{
+     const instruction=decision==="confirm"
+      ?"Confirm only if the receipt, exact amount and Till/Pochi destination match the official M-Pesa statement. This activates the subscription."
+      :"Reject this receipt only if it is invalid, duplicated or not found in the official M-Pesa statement.";
+     if(!confirm(instruction))return;
+     const note=prompt("Finance review note (minimum 8 characters):","");
+     if(note===null)return;
+     const button=td.querySelector("[data-decision='"+decision+"']");
+     if(button)button.disabled=true;
+     try{
+      const response=await fetch(ADMIN_API+"/api/admin/payments/"+encodeURIComponent(row.id)+"/manual-review",{method:"POST",credentials:"include",headers:{"Content-Type":"application/json"},body:JSON.stringify({decision,note,confirmedAgainstStatement:decision==="confirm"})});
+      const data=await response.json().catch(()=>({}));
+      if(!response.ok)throw new Error(data.error||"Could not review payment receipt.");
+      alert(data.message||"Payment receipt reviewed.");
+      await loadAdminSection("payments");
+      await loadAdmin();
+     }catch(e){alert(e.message);if(button)button.disabled=false;}
+    };
+    const approve=document.createElement("button");approve.className="btn primary";approve.textContent="Confirm verified";approve.dataset.decision="confirm";approve.style.margin="2px";approve.addEventListener("click",()=>review("confirm"));td.append(approve);
+    const reject=document.createElement("button");reject.className="btn";reject.textContent="Reject";reject.dataset.decision="reject";reject.style.margin="2px";reject.addEventListener("click",()=>review("reject"));td.append(reject);
+   }else td.textContent="No manual receipt awaiting review";
+   tr.append(td);
+  }
   if(section==="staff"){
    const td=document.createElement("td"),button=document.createElement("button");button.className="btn";button.textContent="Revoke";
    button.addEventListener("click",async()=>{if(!confirm("Revoke this staff role?"))return;button.disabled=true;try{const response=await fetch(ADMIN_API+"/api/admin/staff/remove",{method:"POST",credentials:"include",headers:{"Content-Type":"application/json"},body:JSON.stringify({memberId:row.member_id})});const data=await response.json();if(!response.ok)throw new Error(data.error||"Could not revoke role.");loadAdminSection("staff")}catch(e){alert(e.message)}finally{button.disabled=false}});
