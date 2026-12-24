@@ -29,8 +29,8 @@ const API="https://pata-mpenzi-api.onrender.com", $=id=>document.getElementById(
 let matches=[],liveKitReady=false,activeRoom=null,activeCallId=null,activeRole=null,localTracks=[],activeMode="voice",pollHandle=null,timerHandle=null;
 async function api(path,method="GET",body){
  const headers=body?{"Content-Type":"application/json"}:{};
- const sessionToken=sessionStorage.getItem("pata_api_session");
- if(sessionToken)headers.Authorization="Bearer "+sessionToken;
+ const sessionToken=localStorage.getItem("pata_api_session")||sessionStorage.getItem("pata_api_session");
+ if(sessionToken){localStorage.setItem("pata_api_session",sessionToken);sessionStorage.removeItem("pata_api_session");headers.Authorization="Bearer "+sessionToken;}
  const r=await fetch(API+path,{method,credentials:"include",headers,body:body?JSON.stringify(body):undefined,cache:"no-store"});
  const data=await r.json().catch(()=>({}));
  if(!r.ok)throw new Error(data.error||"Request failed ("+r.status+").");
