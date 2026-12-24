@@ -26,6 +26,10 @@ jobs:
       - name: Check frontend JavaScript syntax
         run: |
           node --input-type=module -e "import fs from 'node:fs'; const s=fs.readFileSync('index.html','utf8'); const scripts=[...s.matchAll(/<script(?:\\s[^>]*)?>([\\s\\S]*?)<\\/script>/gi)].map(x=>x[1]).filter(x=>x.trim()); for (const script of scripts) new Function(script); console.log('Frontend inline JavaScript syntax OK')"
+      - name: Check owner dashboard JavaScript syntax
+        run: |
+          node --input-type=module -e "import fs from 'node:fs'; const s=fs.readFileSync('admin.html','utf8'); const scripts=[...s.matchAll(/<script(?:\\s[^>]*)?>([\\s\\S]*?)<\\/script>/gi)].map(x=>x[1]).filter(x=>x.trim()); for (const script of scripts) new Function(script); console.log('Admin dashboard inline JavaScript syntax OK')"
+          grep -q 'support:{endpoint:"/api/admin/support"' admin.html
       - name: Check backend JavaScript syntax
         run: node --check backend/server.js
       - name: Audit frontend dependencies
