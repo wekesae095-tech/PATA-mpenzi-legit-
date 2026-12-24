@@ -507,9 +507,9 @@ async function submitAccountAction(button,action,body){
   // showing a successful sign-in message or opening the member area.
   const verifiedSession=await apiRequest("/api/auth/me");
   if(!verifiedSession.member||verifiedSession.member.id!==result.member.id)throw new Error("Your account was recognized, but the member session could not be verified. Please sign in again.");
-  renderAuth(result.member);
-  if(!document.body.classList.contains("authenticated"))throw new Error("Your account session was verified, but the member area did not open. Please refresh and sign in again.");
-  showJourneyPage("verification");
+  // Open the member interface synchronously after the protected session check.
+  activateMemberArea(verifiedSession.member);
+  if(!document.body.classList.contains("authenticated")||authPanel.hidden!==true)throw new Error("Your session was verified, but the member interface could not be displayed.");
   authMsg(result.message||(action==="register"?"Account created.":"Signed in."));
  }catch(error){authMsg(error.message);button.disabled=false;button.textContent=original;return;}
  button.disabled=false;button.textContent=original;
@@ -1225,26 +1225,31 @@ function leaveMemberApp(){
  authPanel.scrollIntoView({behavior:"smooth",block:"start"});
 }
 const oldRenderAuth=renderAuth;
-renderAuth=function(member){
+function activateMemberArea(member){
+ if(!member||!member.id)throw new Error("The account response is missing its member ID.");
+ currentMemberId=member.id;
  oldRenderAuth(member);
- if(!member){leaveMemberApp();return;}
- currentMemberId=member.id||currentMemberId;
- // Make the authenticated state explicit here instead of relying only on a
- // late-installed window.enterMemberApp wrapper to open the member interface.
- try{enterMemberApp();}catch(error){console.error("Member area startup failed:",error);}
+ // Establish the member state before running any page/profile requests.
+ document.body.classList.add("authenticated");
  authPanel.hidden=true;
  authPanel.setAttribute("aria-hidden","true");
- document.body.classList.add("authenticated");
  if(supportLaunch)supportLaunch.hidden=false;
+ // The member hub must be visible before any async profile work starts.
+ memberHub.hidden=false;
+ memberHub.style.display="block";
  showJourneyPage("verification");
- // Run first-profile setup once from the same auth handoff. This also covers
- // restored sessions; the previous enterMemberApp wrapper could race or fail.
+ try{enterMemberApp();}catch(error){console.error("Member area startup failed:",error);}
+ // Profile setup is a continuation inside the member area, never a second login.
  if(typeof window.pataShowFirstProfileSetup==="function"){
-  setTimeout(()=>window.pataShowFirstProfileSetup().catch(error=>{
+  window.pataShowFirstProfileSetup().catch(error=>{
    console.error("First profile setup failed:",error);
-   authMsg("Your account is signed in, but profile setup could not open. Please try again.");
-  }),0);
+   authMsg("Your member area is open, but profile details could not load: "+error.message);
+  });
  }
+}
+renderAuth=function(member){
+ if(!member){oldRenderAuth(null);leaveMemberApp();return;}
+ activateMemberArea(member);
 };
 const swipeTarget=document.querySelector(".app");
 let touchStartX=0,touchStartY=0;
