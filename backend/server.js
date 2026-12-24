@@ -2,7 +2,7 @@ import express from "express";
 import helmet from "helmet";
 import cors from "cors";
 import cookieParser from "cookie-parser";
-import rateLimit, { ipKeyGenerator } from "express-rate-limit";
+import rateLimit from "express-rate-limit";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import pg from "pg";
@@ -67,7 +67,7 @@ app.use((req,res,next)=>{
   next();
 });
 app.use(cookieParser());
-const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 20, standardHeaders: "draft-7", legacyHeaders: false, keyGenerator: req => { const identifier=String(req.body?.identifier||req.body?.email||"").trim().toLowerCase(); return identifier ? "account:"+crypto.createHash("sha256").update(identifier).digest("hex") : ipKeyGenerator(req.ip); }, message: { error: "Too many sign-in attempts for this account. Wait a few minutes, then try again or use Forgot password if your password is not accepted." } });
+const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 20, standardHeaders: "draft-7", legacyHeaders: false, keyGenerator: req => { const identifier=String(req.body?.identifier||req.body?.email||"").trim().toLowerCase(); return identifier ? "account:"+crypto.createHash("sha256").update(identifier).digest("hex") : req.ip; }, message: { error: "Too many sign-in attempts for this account. Wait a few minutes, then try again or use Forgot password if your password is not accepted." } });
 const cookieOptions = { httpOnly: true, secure: true, sameSite: "none", path: "/", maxAge: SESSION_COOKIE_MAX_AGE_MS };
 
 let databaseSchemaReady = false;
