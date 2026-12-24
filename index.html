@@ -1356,18 +1356,22 @@ body.flow-mode.authenticated main.app > * {
 </style>
 
 
-<style id="pata-three-choice-entry">
-/* First visit: show only the three account choices; reveal a blank form only after a tap. */
-body.flow-mode:not(.authenticated) #auth-panel>h2,
-body.flow-mode:not(.authenticated) #auth-panel>p,
-body.flow-mode:not(.authenticated) #auth-panel #pata-connectivity,
-body.flow-mode:not(.authenticated) #auth-panel #auth-message,
-body.flow-mode:not(.authenticated) #auth-panel #reset-password-form {display:none!important}
-body.flow-mode:not(.authenticated) #auth-panel .access-actions{display:grid!important;grid-template-columns:1fr!important;gap:12px!important;margin:0!important}
-body.flow-mode:not(.authenticated) #auth-panel .access-actions button{min-height:58px;font-size:18px;border-radius:16px}
-body.flow-mode:not(.authenticated) #auth-panel .feature-grid{display:block;margin:0}
+<style id="pata-single-login-entry">
+/* One account-access page. Returning members land directly on Login. */
+body.flow-mode:not(.authenticated) #auth-panel{display:block!important;visibility:visible!important;opacity:1!important}
+body.flow-mode:not(.authenticated) #auth-panel>h2,body.flow-mode:not(.authenticated) #auth-panel>p{display:block!important}
+body.flow-mode:not(.authenticated) #auth-panel .access-actions{display:flex!important;flex-wrap:wrap!important;gap:8px!important;margin:12px 0!important}
+body.flow-mode:not(.authenticated) #auth-panel .access-actions button{min-height:42px!important;flex:1 1 0!important;font-size:14px!important;border-radius:12px!important}
+body.flow-mode:not(.authenticated) #auth-panel .feature-grid{display:block!important;margin:0!important}
 body.flow-mode:not(.authenticated) #auth-panel .feature-grid>.mini-card[hidden]{display:none!important}
+body.flow-mode:not(.authenticated) #auth-panel #login-form{display:block!important;max-width:none!important}
+body.flow-mode:not(.authenticated) #auth-panel #register-form[hidden],body.flow-mode:not(.authenticated) #auth-panel #forgot-form[hidden]{display:none!important}
+body.flow-mode:not(.authenticated) .welcome-gate,body.flow-mode:not(.authenticated) .welcome-actions{display:none!important}
+body.flow-mode.authenticated #auth-panel{display:none!important}
 </style>
+<script id="pata-single-login-default">
+(()=>{if(document.body.classList.contains("authenticated"))return;const login=document.getElementById("login-form"),register=document.getElementById("register-form"),forgot=document.getElementById("forgot-form"),reset=document.getElementById("reset-password-form");if(login)login.hidden=false;if(register)register.hidden=true;if(forgot)forgot.hidden=true;if(reset)reset.hidden=true;const tabs=document.querySelectorAll("#auth-panel [data-access-mode]");tabs.forEach(b=>{b.setAttribute("aria-selected",String(b.dataset.accessMode==="login"));b.classList.toggle("ghost",b.dataset.accessMode!=="login");});const h=document.querySelector("#auth-panel>h2");if(h)h.textContent="🔐 Login to Pata Mpenzi Legit ❤️";const p=document.querySelector("#auth-panel>p");if(p)p.textContent="Sign in once to continue to your member account.";})();
+</script>
 
 <style id="pata-auth-feedback-fix">
 body.flow-mode:not(.authenticated) #auth-panel .mini-card:has(#auth-message){display:none!important}
