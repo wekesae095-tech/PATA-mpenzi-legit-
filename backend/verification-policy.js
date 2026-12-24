@@ -14,3 +14,9 @@ export function canApproveVerification({ faceMatchPassed, livenessPassed, approv
     && Number(photoCount) === 4
     && hasSelfie === true;
 }
+
+export function areProviderFaceMatchesApproved(matches) {
+  return Array.isArray(matches)
+    && matches.length === 4
+    && matches.every(match => String(match?.status || "").toLowerCase() === "approved");
+}
