@@ -1717,9 +1717,8 @@ body.first-profile-setup #interactive-dating,body.first-profile-setup #live-demo
 </script>
 
 <style id="pata-profile-wallet-single-shortcuts-and-larger-discovery-photos">
-/* One primary Profile shortcut followed by one Wallet shortcut on the left rail. */
+/* Keep one Wallet shortcut on the left rail; Profile opens only from the top-right account icon. */
 body.flow-mode.authenticated .journey-nav{gap:8px!important}
-body.flow-mode.authenticated .journey-nav button[data-page="profile"]{order:1!important}
 body.flow-mode.authenticated .journey-nav button[data-page="wallet"]{order:2!important}
 /* Give Discovery photos more screen area: lead photo large, remaining photos as a tidy pair. */
 #discovery-list .member-gallery{grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:8px!important;padding:8px!important}
