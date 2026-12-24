@@ -1515,9 +1515,9 @@ app.get("/api/creator/earnings",requireAuth,requireMemberVerified,async(req,res)
 
 app.get("/api/creator/withdrawals",requireAuth,requireMemberVerified,async(req,res)=>{try{const r=await pool.query("SELECT id,amount_kes,payout_phone,status,payout_reference,finance_note,requested_at,reviewed_at FROM creator_withdrawal_requests WHERE member_id=$1 ORDER BY requested_at DESC LIMIT 30",[req.member.id]);res.json({withdrawals:r.rows});}catch(e){res.status(500).json({error:"Could not load withdrawal requests."})}});
 app.post("/api/creator/withdrawals",requireAuth,requireMemberVerified,async(req,res)=>{
- const amount=Number(req.body?.amountKes),phone=String(req.body?.phoneNumber||"").replace(/[\\s()-]/g,"");
+ const amount=Number(req.body?.amountKes),phone=String(req.body?.phoneNumber||"").replace(/[\s()-]/g,"");
  if(!Number.isSafeInteger(amount)||amount<100)return res.status(400).json({error:"Enter a whole-number withdrawal of at least KSh 100."});
- if(!/^(?:\\+?254|0)?[17]\\d{8}$/.test(phone))return res.status(400).json({error:"Enter a valid Kenyan M-Pesa number."});
+ if(!/^(?:\+?254|0)?[17]\d{8}$/.test(phone))return res.status(400).json({error:"Enter a valid Kenyan M-Pesa number."});
  const client=await pool.connect();try{await client.query("BEGIN");const bal=await client.query("SELECT available_kes FROM creator_balances WHERE member_id=$1 FOR UPDATE",[req.member.id]);const available=Number(bal.rows[0]?.available_kes||0);if(amount>available){await client.query("ROLLBACK");return res.status(409).json({error:"Requested amount exceeds your available creator earnings."});}
  await client.query("UPDATE creator_balances SET available_kes=available_kes-$1,updated_at=NOW() WHERE member_id=$2",[amount,req.member.id]);
  const tx=await client.query("INSERT INTO wallet_transactions(member_id,kind,amount_kes,status,provider,description,metadata) VALUES($1,'withdrawal',$2,'pending','manual_payout','Creator earnings withdrawal request',$3) RETURNING id",[req.member.id,amount,JSON.stringify({payoutPhone:phone})]);
