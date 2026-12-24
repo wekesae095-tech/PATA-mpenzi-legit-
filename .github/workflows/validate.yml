@@ -61,6 +61,11 @@ jobs:
           test -s supabase/member-photos.sql
           grep -q 'member_likes' supabase/schema.sql
           grep -q 'member_reports' supabase/schema.sql
+          grep -q 'create table if not exists public.security_notifications' supabase/schema.sql
+          grep -q 'Members read own security alerts' supabase/schema.sql
+          grep -q 'Members create own security alerts' supabase/schema.sql
+          grep -q 'Members mark own security alerts read' supabase/schema.sql
+          grep -q 'security_notifications' index.html
           grep -q 'varchar(105)' supabase/schema.sql
           grep -q 'member_photos' supabase/member-photos.sql
           grep -q 'create policy "Verified adult members can view profile photos"' supabase/member-photos.sql
