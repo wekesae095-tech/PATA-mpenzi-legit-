@@ -1720,12 +1720,6 @@ app.post("/api/payments/provider-confirmation",async(req,res)=>{
 });
 
 
-const requireSupportOwner=(req,res,next)=>{
- const ownerEmail=(process.env.OWNER_EMAIL||"").trim().toLowerCase();
- if(!ownerEmail||String(req.member.email||"").toLowerCase()!==ownerEmail)return res.status(403).json({error:"Owner access required."});
- next();
-};
-
 app.get("/api/support/tickets",requireAuth,async(req,res)=>{
  try{const r=await pool.query("SELECT id,subject,category,priority,status,escalation_reason,created_at,updated_at FROM support_tickets WHERE member_id=$1 ORDER BY updated_at DESC LIMIT 30",[req.member.id]);res.json({tickets:r.rows,aiConfigured:isSupportAIConfigured()});}
  catch(e){res.status(500).json({error:"Could not load support cases."});}
@@ -1794,20 +1788,20 @@ app.post("/api/support/tickets/:id/messages",requireAuth,async(req,res)=>{
  }catch(e){await client.query("ROLLBACK").catch(()=>{});console.error("support message failed",e.message);res.status(500).json({error:"Could not send your support message."});}
  finally{client.release();}
 });
-app.get("/api/admin/support",requireAuth,requireSupportOwner,async(_req,res)=>{
+app.get("/api/admin/support",requireAuth,requireAdmin,requireAdminRoles("support"),async(_req,res)=>{
  try{const r=await pool.query("SELECT t.id,t.subject,t.category,t.priority,t.status,t.escalation_reason,t.created_at,t.updated_at,m.email FROM support_tickets t JOIN members m ON m.id=t.member_id WHERE t.status<>'resolved' ORDER BY CASE t.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 ELSE 2 END,t.updated_at DESC LIMIT 200");res.json({tickets:r.rows});}
  catch(e){res.status(500).json({error:"Could not load the owner support queue."});}
 });
-app.get("/api/admin/support/:id/messages",requireAuth,requireSupportOwner,async(req,res)=>{
+app.get("/api/admin/support/:id/messages",requireAuth,requireAdmin,requireAdminRoles("support"),async(req,res)=>{
  try{const r=await pool.query("SELECT sm.id,sm.sender_type,sm.body,sm.created_at,m.email FROM support_messages sm JOIN support_tickets t ON t.id=sm.ticket_id LEFT JOIN members m ON m.id=sm.sender_id WHERE sm.ticket_id=$1 ORDER BY sm.created_at",[req.params.id]);res.json({messages:r.rows});}
  catch(e){res.status(500).json({error:"Could not load support conversation."});}
 });
-app.post("/api/admin/support/:id/reply",requireAuth,requireSupportOwner,async(req,res)=>{
+app.post("/api/admin/support/:id/reply",requireAuth,requireAdmin,requireAdminRoles("support"),async(req,res)=>{
  const body=String(req.body?.message||"").trim();if(!body||body.length>4000)return res.status(400).json({error:"Reply must be 1–4000 characters."});
  try{const t=await pool.query("UPDATE support_tickets SET status='escalated',assigned_to=$1,updated_at=NOW() WHERE id=$2 AND status<>'resolved' RETURNING id",[req.member.id,req.params.id]);if(!t.rowCount)return res.status(404).json({error:"Open support case not found."});await pool.query("INSERT INTO support_messages(ticket_id,sender_type,sender_id,body) VALUES($1,'owner',$2,$3)",[req.params.id,req.member.id,body]);await pool.query("INSERT INTO audit_events(actor_id,action,target_id,details) VALUES($1,'support.owner.replied',$2,'{}')",[req.member.id,req.params.id]);res.json({sent:true});}
  catch(e){res.status(500).json({error:"Could not send owner reply."});}
 });
-app.post("/api/admin/support/:id/resolve",requireAuth,requireSupportOwner,async(req,res)=>{
+app.post("/api/admin/support/:id/resolve",requireAuth,requireAdmin,requireAdminRoles("support"),async(req,res)=>{
  try{const r=await pool.query("UPDATE support_tickets SET status='resolved',assigned_to=$1,updated_at=NOW() WHERE id=$2 AND status<>'resolved' RETURNING id",[req.member.id,req.params.id]);if(!r.rowCount)return res.status(404).json({error:"Open support case not found."});await pool.query("INSERT INTO audit_events(actor_id,action,target_id,details) VALUES($1,'support.owner.resolved',$2,'{}')",[req.member.id,req.params.id]);res.json({resolved:true});}
  catch(e){res.status(500).json({error:"Could not close support case."});}
 });
