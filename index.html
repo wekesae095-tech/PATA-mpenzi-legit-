@@ -1183,8 +1183,6 @@ window.addEventListener("popstate",event=>{
   showJourneyPage(page);
  }
 });
-document.querySelector("#open-profile").addEventListener("click",()=>{document.querySelector("#account-menu").open=false;showJourneyPage("profile")});
-document.querySelector("#open-wallet").addEventListener("click",()=>{document.querySelector("#account-menu").open=false;showJourneyPage("wallet")});
 let safetyReminderTimer=null;
 async function checkSafetyReminder(){
  if(!document.body.classList.contains("authenticated")||supabaseReady)return;
