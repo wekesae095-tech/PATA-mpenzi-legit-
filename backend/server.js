@@ -920,6 +920,25 @@ app.get("/api/wallet",requireAuth,async(req,res)=>{
     res.json({balanceKes:account.rows[0].balance_kes,transactions:transactions.rows});
   } catch(e){console.error("wallet read failed",e.message);res.status(500).json({error:"Could not load wallet."})}
 });
+app.post("/api/wallet/deposit/intent",requireAuth,async(req,res)=>{
+ const amount=Number(req.body?.amountKes),paymentMethod=String(req.body?.paymentMethod||"");
+ const payment={till:{provider:"mpesa_till",destination:"1951587"},pochi:{provider:"mpesa_pochi",destination:"0743188689"}}[paymentMethod];
+ if(!Number.isSafeInteger(amount)||amount<100||amount>50000)return res.status(400).json({error:"Choose a whole-number deposit between KSh 100 and KSh 50,000."});
+ if(!payment)return res.status(400).json({error:"Choose M-Pesa Buy Goods Till or Pochi la Biashara."});
+ const client=await pool.connect();
+ try{
+  await client.query("BEGIN");
+  await client.query("SELECT id FROM members WHERE id=$1 FOR UPDATE",[req.member.id]);
+  const recent=await client.query("SELECT id FROM wallet_transactions WHERE member_id=$1 AND kind='deposit' AND status IN ('pending','confirmed') AND created_at>NOW()-INTERVAL '20 minutes' ORDER BY created_at DESC LIMIT 1",[req.member.id]);
+  if(recent.rowCount){await client.query("ROLLBACK");return res.status(429).json({error:"Please wait 20 minutes between wallet deposit attempts. If you already paid, submit the receipt for your existing request."});}
+  const metadata={paymentMethod,destination:payment.destination,referencePrefix:"PATA-"};
+  const tx=await client.query("INSERT INTO wallet_transactions(member_id,kind,amount_kes,status,provider,description,metadata) VALUES($1,'deposit',$2,'pending',$3,$4,$5) RETURNING id,amount_kes,status,created_at,provider",[req.member.id,amount,payment.provider,"Wallet deposit via "+paymentMethod,JSON.stringify(metadata)]);
+  await client.query("INSERT INTO audit_events(actor_id,action,target_id,details) VALUES($1,'wallet.deposit.intent.created',$2,$3)",[req.member.id,String(tx.rows[0].id),JSON.stringify({amountKes:amount,paymentMethod,provider:payment.provider})]);
+  await client.query("COMMIT");
+  return res.status(201).json({transaction:tx.rows[0],payment:{method:paymentMethod,destination:payment.destination,reference:"PATA-"+tx.rows[0].id},message:"Deposit request created. Submit your M-Pesa receipt; wallet funds are credited only after Finance matches the receipt against the official statement."});
+ }catch(e){await client.query("ROLLBACK").catch(()=>{});console.error("wallet deposit intent failed",e.message);return res.status(500).json({error:"Could not create wallet deposit request."});}
+ finally{client.release();}
+});
 app.get("/api/subscriptions",requireAuth,async(req,res)=>{
   try{
     await pool.query("UPDATE subscriptions SET status='expired' WHERE member_id=$1 AND status='active' AND ends_at<=NOW()",[req.member.id]);
@@ -961,7 +980,7 @@ app.post("/api/payments/manual/receipt",requireAuth,async(req,res)=>{
   const tx=await client.query("SELECT id,kind,status,provider,metadata FROM wallet_transactions WHERE id=$1 AND member_id=$2 FOR UPDATE",[transactionId,req.member.id]);
   if(!tx.rowCount){await client.query("ROLLBACK");return res.status(404).json({error:"Payment request not found on your account."});}
   const row=tx.rows[0],meta=row.metadata||{};
-  if(!["subscription","live_pass"].includes(row.kind)||!["mpesa_till","mpesa_pochi"].includes(row.provider)){await client.query("ROLLBACK");return res.status(400).json({error:"This receipt form is only for a Till or Pochi membership or Live/Night pass request."});}
+  if(!["subscription","live_pass","deposit"].includes(row.kind)||!["mpesa_till","mpesa_pochi"].includes(row.provider)){await client.query("ROLLBACK");return res.status(400).json({error:"This receipt form is only for a Till or Pochi membership, wallet deposit or Live/Night pass request."});}
   if(row.status!=="pending"){await client.query("ROLLBACK");return res.status(409).json({error:"This payment request is no longer pending."});}
   if(row.kind==="live_pass"){const order=await client.query("SELECT id FROM live_pass_orders WHERE transaction_id=$1 AND status='pending' FOR UPDATE",[transactionId]);if(!order.rowCount){await client.query("ROLLBACK");return res.status(409).json({error:"No pending Live/Night pass is attached to this payment."});}}
   if(meta.manualReceipt?.receiptNumber){await client.query("ROLLBACK");return res.status(409).json({error:"A receipt has already been submitted for this request. Contact support if it is incorrect."});}
@@ -1564,8 +1583,26 @@ app.post("/api/admin/payments/:id/manual-review",requireAuth,requireAdmin,requir
   const tx=await client.query("SELECT id,member_id,kind,amount_kes,status,provider,metadata FROM wallet_transactions WHERE id=$1 FOR UPDATE",[transactionId]);
   if(!tx.rowCount){await client.query("ROLLBACK");return res.status(404).json({error:"Payment request not found."});}
   const row=tx.rows[0],meta=row.metadata||{},receipt=String(meta.manualReceipt?.receiptNumber||"").trim().toUpperCase();
-  if(!["subscription","live_pass"].includes(row.kind)||!["mpesa_till","mpesa_pochi"].includes(row.provider)||!receipt){await client.query("ROLLBACK");return res.status(409).json({error:"This is not a pending Till/Pochi membership or Live/Night pass receipt."});}
+  if(!["subscription","live_pass","deposit"].includes(row.kind)||!["mpesa_till","mpesa_pochi"].includes(row.provider)||!receipt){await client.query("ROLLBACK");return res.status(409).json({error:"This is not a pending Till/Pochi membership, wallet deposit or Live/Night pass receipt."});}
   if(row.status!=="pending"||meta.manualReceipt?.reviewStatus!=="awaiting_independent_verification"){await client.query("ROLLBACK");return res.status(409).json({error:"This receipt has already been reviewed or is no longer pending."});}
+  if(row.kind==="deposit"){
+   await client.query("SELECT member_id FROM wallet_accounts WHERE member_id=$1 FOR UPDATE",[row.member_id]);
+   if(decision==="reject"){
+    const nextMeta={...meta,manualReceipt:{...meta.manualReceipt,reviewStatus:"rejected",reviewedAt:new Date().toISOString(),reviewedBy:req.member.id,reviewNote:note}};
+    await client.query("UPDATE wallet_transactions SET status='failed',metadata=$1,description=description||' · receipt rejected by finance' WHERE id=$2",[JSON.stringify(nextMeta),transactionId]);
+    await client.query("INSERT INTO audit_events(actor_id,action,target_id,details) VALUES($1,'wallet.deposit.receipt.rejected',$2,$3)",[req.member.id,String(transactionId),JSON.stringify({receipt,amountKes:Number(row.amount_kes),note})]);
+    await client.query("INSERT INTO security_notifications(member_id,event_type,details) VALUES($1,'payment.receipt.rejected',$2)",[row.member_id,JSON.stringify({transactionId,receipt,note})]);
+    await client.query("COMMIT");
+    return res.json({reviewed:true,decision,message:"Receipt rejected. No wallet funds were credited."});
+   }
+   const nextMeta={...meta,manualReceipt:{...meta.manualReceipt,reviewStatus:"confirmed_by_finance",reviewedAt:new Date().toISOString(),reviewedBy:req.member.id,reviewNote:note}};
+   await client.query("UPDATE wallet_transactions SET status='confirmed',provider_reference=$1,metadata=$2,confirmed_at=NOW() WHERE id=$3",[receipt,JSON.stringify(nextMeta),transactionId]);
+   const credited=await client.query("INSERT INTO wallet_accounts(member_id,balance_kes) VALUES($1,$2) ON CONFLICT(member_id) DO UPDATE SET balance_kes=wallet_accounts.balance_kes+EXCLUDED.balance_kes,updated_at=NOW() RETURNING balance_kes",[row.member_id,Number(row.amount_kes)]);
+   await client.query("INSERT INTO audit_events(actor_id,action,target_id,details) VALUES($1,'wallet.deposit.receipt.confirmed',$2,$3)",[req.member.id,String(transactionId),JSON.stringify({receipt,amountKes:Number(row.amount_kes),note})]);
+   await client.query("INSERT INTO security_notifications(member_id,event_type,details) VALUES($1,'wallet.deposit.confirmed',$2)",[row.member_id,JSON.stringify({transactionId,receipt,amountKes:Number(row.amount_kes),balanceKes:Number(credited.rows[0].balance_kes)})]);
+   await client.query("COMMIT");
+   return res.json({reviewed:true,decision,balanceKes:Number(credited.rows[0].balance_kes),message:"Receipt verified and wallet credited."});
+  }
   if(row.kind==="live_pass"){
    const order=await client.query("SELECT * FROM live_pass_orders WHERE transaction_id=$1 AND status='pending' FOR UPDATE",[transactionId]);
    if(!order.rowCount){await client.query("ROLLBACK");return res.status(409).json({error:"No pending Live/Night pass is attached to this payment."});}
