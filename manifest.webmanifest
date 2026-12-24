@@ -5,8 +5,8 @@
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#09070b",
-  "theme_color": "#09070b",
+  "background_color": "#09060c",
+  "theme_color": "#100812",
   "description": "Love, Chat, Connect, Belong",
   "icons": [
     {
