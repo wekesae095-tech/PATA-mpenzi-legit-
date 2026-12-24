@@ -1153,6 +1153,32 @@ function showJourneyPage(page){
  else if(page==="live"){document.body.classList.add("page-hub");renderHubPage("live");memberHub.scrollIntoView({behavior:"smooth",block:"start"});}
  else{renderHubPage(page);if(page==="profile"){const editor=document.querySelector("#member-profile-card");if(editor){editor.style.display="block";memberHub.querySelector("#hub-content").append(editor);}}memberHub.scrollIntoView({behavior:"smooth",block:"start"});}
 }
+/* Navigation safety net: handle taps at document capture so nested panels or
+   late-added UI cannot swallow the main navigation click. */
+document.addEventListener("click",event=>{
+ const button=event.target.closest(".journey-nav button[data-page]");
+ if(!button)return;
+ event.preventDefault();
+ event.stopImmediatePropagation();
+ const page=button.dataset.page;
+ if(!["wallet","profile","plans","gifts","discovery","chats","calls","live","night"].includes(page))return;
+ if(!document.body.classList.contains("authenticated"))return;
+ if(page==="calls"){
+  if(!onboardingVerified){showJourneyPage("verification");return;}
+  window.location.href="./calls.html";return;
+ }
+ journey.querySelectorAll("button[data-page]").forEach(item=>{
+  const active=item===button;
+  item.classList.toggle("active",active);
+  if(active)item.setAttribute("aria-current","page");else item.removeAttribute("aria-current");
+ });
+ try{history.pushState({pataPage:page},"","#"+page);}catch{}
+ try{showJourneyPage(page);}catch(error){
+  console.error("Navigation failed:",error);
+  const status=memberHub.querySelector("#hub-status");
+  if(status)status.textContent="This section could not load. Please retry.";
+ }
+},true);
 document.addEventListener("click",event=>{if(event.target.closest("#open-profile-ai-assistant")){supportLaunch.click();}});
 // The top-right person icon is the direct Profile shortcut after sign-in.
 const accountProfileTrigger=document.querySelector("#account-menu summary");
@@ -1667,6 +1693,24 @@ body.flow-mode #discovery-list .member-gallery{grid-template-columns:repeat(2,mi
 body.flow-mode #discovery-list .member-gallery img{display:block!important;width:100%!important;height:150px!important;min-height:0!important;max-height:150px!important;aspect-ratio:4/5!important;object-fit:cover!important;border-radius:12px!important}
 body.flow-mode #discovery-list .member-gallery img:first-child{grid-column:auto!important;height:150px!important;max-height:150px!important;aspect-ratio:4/5!important}
 @media(max-width:600px){body.flow-mode #discovery-list .member-gallery{gap:7px!important;padding:8px!important}body.flow-mode #discovery-list .member-gallery img,body.flow-mode #discovery-list .member-gallery img:first-child{height:128px!important;max-height:128px!important}}
+</style>
+
+<style id="pata-navigation-recovery">
+/* Keep the page dock usable during first-profile setup instead of covering it
+   with a full-screen layer. The setup form remains visible in normal flow. */
+body.first-profile-setup{overflow:auto!important}
+body.first-profile-setup #first-login-setup{
+ position:relative!important;inset:auto!important;width:100%!important;
+ max-width:760px!important;height:auto!important;max-height:none!important;
+ overflow:visible!important;margin:14px auto!important;border:1px solid #d8ae63!important;
+ border-radius:20px!important;z-index:auto!important
+}
+body.first-profile-setup #interactive-dating,
+body.first-profile-setup #live-demo{display:block!important}
+body.first-profile-setup .journey-nav{
+ display:grid!important;position:sticky!important;top:auto!important;bottom:8px!important;
+ z-index:6001!important;pointer-events:auto!important
+}
 </style>
 </body></html>
 
