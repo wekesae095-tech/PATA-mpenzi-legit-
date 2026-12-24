@@ -8,11 +8,15 @@ test("Didit is configured only when all non-blank verification credentials exist
   assert.equal(getIntegrationStatus({ DIDIT_API_KEY:" ", DIDIT_WORKFLOW_ID:"flow", DIDIT_WEBHOOK_SECRET:"secret" }).identityVerification.configured, false);
 });
 
-test("face matching reports feature-flag state separately from liveness verification", () => {
+test("face matching reports the active Didit or Rekognition implementation", () => {
   assert.deepEqual(getIntegrationStatus({}).faceMatching, {
-    configured:false, provider:"Amazon Rekognition", regionConfigured:false
+    configured:false, provider:"Didit", regionConfigured:false
   });
-  assert.deepEqual(getIntegrationStatus({ AWS_REKOGNITION_ENABLED:"true", AWS_REGION:"ap-south-1" }).faceMatching, {
+  const didit = { DIDIT_API_KEY:"key", DIDIT_WORKFLOW_ID:"flow", DIDIT_WEBHOOK_SECRET:"secret" };
+  assert.deepEqual(getIntegrationStatus(didit).faceMatching, {
+    configured:true, provider:"Didit", regionConfigured:true
+  });
+  assert.deepEqual(getIntegrationStatus({ AWS_REKOGNITION_ENABLED:"true", AWS_REGION:"ap-south-1", ...didit }).faceMatching, {
     configured:true, provider:"Amazon Rekognition", regionConfigured:true
   });
   assert.equal(getIntegrationStatus({ AWS_REKOGNITION_ENABLED:" true " }).faceMatching.configured, true);
