@@ -33,7 +33,7 @@ body.admin-authorized .wrap>.hero{display:block!important}body.admin-authorized 
 </section>
 <div class="layout">
 <nav class="nav" aria-label="Dashboard sections">
-<button class="active" data-tab="overview">Overview</button><button data-tab="members">Members</button><button data-tab="reports">Safety & reports</button><button data-tab="verification">Verification</button><button data-tab="payments">Payments</button><button data-tab="support">Member support</button><button data-tab="subscriptions">Subscriptions</button><button data-tab="live">Live & Night Session</button><button data-tab="staff">Staff & permissions</button><button data-tab="audit">Audit trail</button><button data-tab="security">Security settings</button>
+<button class="active" data-tab="overview">Overview</button><button data-tab="members">Members</button><button data-tab="reports">Safety & reports</button><button data-tab="verification">Verification</button><button data-tab="payments">Payments</button><button data-tab="support">Member support</button><button data-tab="subscriptions">Subscriptions</button><button data-tab="live">Live & Night Session</button><button data-tab="staff">Staff & permissions</button><button data-tab="audit">Audit trail</button><button data-tab="integrations">Live integrations</button><button data-tab="security">Security settings</button>
 </nav>
 <div class="content">
 <section class="panel section active" id="overview"><h2>Owner overview</h2><p class="muted">The sections below define the administration workspace. Live figures will appear only after the authenticated backend is connected.</p><div class="grid"><div class="card"><b>Platform health</b><p class="muted">Live backend and database status is checked when the dashboard loads.</p></div><div class="card"><b>Payment reconciliation</b><p class="muted">Payment intents are recorded; automatic provider confirmation remains disabled until a verified webhook is configured.</p></div><div class="card"><b>Safety operations</b><p class="muted">Protected report and verification queues are available to authorized staff.</p></div><div class="card"><b>Audit protection</b><p class="muted">Server-side audit records are available; backup and retention verification remain a launch requirement.</p></div></div></section>
@@ -46,6 +46,7 @@ body.admin-authorized .wrap>.hero{display:block!important}body.admin-authorized 
 <section class="panel section" id="live"><h2>Live Streaming & Night Session</h2><p class="muted">Monitor active rooms, paid access, creator sessions, viewer access, gifts, contact-sharing violations and safety incidents. Night Session schedule: 23:55–03:55. Explicit sexual content is prohibited.</p><div class="pill">LiveKit readiness is reported from backend configuration. M-Pesa Till/Pochi payment instructions are available; trusted payment confirmation is not connected.</div></section>
 <section class="panel section" id="staff"><h2>Staff & permissions</h2><p class="muted">Only the owner can assign or revoke staff roles. Staff cannot grant themselves access or alter owner permissions.</p><div class="card"><h3>Add or update staff</h3><div class="row"><input class="field" id="staff-email" type="email" placeholder="Existing member email"><select class="field" id="staff-role"><option value="safety">Safety — reports and verification</option><option value="support">Support — member support</option><option value="finance">Finance — payments and subscriptions</option></select><button class="btn primary" id="staff-save">Save staff role</button></div><p class="muted" id="staff-result" aria-live="polite"></p></div><div id="staff-records" class="tablewrap"></div></section>
 <section class="panel section" id="audit"><h2>Audit trail</h2><p class="muted">Server-side append-only record of sign-ins, staff access, account sanctions, verification decisions, payment adjustments, permission changes and evidence access. Retain records even when a member deletes content.</p><div class="pill">Protected server audit records available · retention hardening and backup verification remain</div></section>
+<section class="panel section" id="integrations"><h2>Live provider diagnostics</h2><p class="muted">Owner-only read-only checks authenticate against Didit, LiveKit, Groq and Safaricom Daraja. No identity session or payment is created.</p><button class="btn primary" id="run-integration-checks" type="button">Run live provider checks</button><p class="muted" id="integration-check-status" aria-live="polite">Not checked in this session.</p><div id="integration-check-results" class="tablewrap"></div></section>
 <section class="panel section" id="security"><h2>Security settings</h2><ul class="muted"><li>Owner and staff two-factor authentication.</li><li>Login alerts and suspicious-session alerts.</li><li>View and revoke active sessions.</li><li>Role-based permissions and least privilege.</li><li>Immutable audit history and protected backups.</li><li>Re-authentication for high-risk actions.</li></ul><div class="pill">Authenticator 2FA, role permissions and session revocation are enforced by the backend</div></section>
 </div></div>
 <footer class="foot">Pata Mpenzi Legit ❤️ · Protected administration workspace</footer>
@@ -235,6 +236,28 @@ function renderRows(section,rows){
  const old=panel.querySelector(".dynamic-data");if(old)old.remove();
  wrap.className+=" dynamic-data";panel.append(wrap);
 }
+const integrationCheckButton=document.querySelector("#run-integration-checks");
+integrationCheckButton.addEventListener("click",async()=>{
+ const status=document.querySelector("#integration-check-status"),wrap=document.querySelector("#integration-check-results");
+ integrationCheckButton.disabled=true;status.textContent="Checking provider authentication…";wrap.replaceChildren();
+ try{
+  const response=await fetch(ADMIN_API+"/api/admin/integrations/check",{method:"POST",credentials:"include",headers:{"Content-Type":"application/json"},body:"{}"});
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok)throw new Error(data.error||"Provider checks were denied.");
+  const table=document.createElement("table"),head=document.createElement("tr");
+  ["Provider","Result","Details"].forEach(label=>{const th=document.createElement("th");th.textContent=label;head.append(th)});
+  table.append(head);
+  const labels={didit:"Didit identity verification",livekit:"LiveKit streaming",ai:"Groq support assistant",mpesa:"Safaricom Daraja"};
+  for(const [key,label] of Object.entries(labels)){
+   const check=data.checks?.[key]||{status:"unknown",detail:"No result returned."},tr=document.createElement("tr");
+   for(const value of [label,String(check.status||"unknown").toUpperCase(),check.detail||"—"]){const td=document.createElement("td");td.textContent=value;tr.append(td)}
+   table.append(tr);
+  }
+  wrap.append(table);
+  status.textContent="Completed "+new Date(data.checkedAt||Date.now()).toLocaleString()+". "+(data.note||"");
+ }catch(error){status.textContent=error.message}
+ finally{integrationCheckButton.disabled=false}
+});
 async function loadAdminSection(section){
  const cfg=adminSections[section];if(!cfg)return;
  const panel=document.getElementById(section);let note=panel.querySelector(".dynamic-note");
