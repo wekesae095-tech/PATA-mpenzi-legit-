@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { isMemberVerificationApproved, canApproveVerification } from "../verification-policy.js";
+import { isMemberVerificationApproved, canApproveVerification, areProviderFaceMatchesApproved } from "../verification-policy.js";
 
 const complete = {
   status: "approved",
@@ -30,4 +30,14 @@ test("approval requires selfie and all four provider face matches; manual review
   assert.equal(canApproveVerification({ ...valid, approvedPhotoMatches: 3 }), false);
   assert.equal(canApproveVerification({ ...valid, photoCount: 3 }), false);
   assert.equal(canApproveVerification({ ...valid, hasSelfie: false }), false);
+});
+
+test("Didit decision must contain exactly four explicitly approved face matches", () => {
+  const approved = Array.from({ length: 4 }, () => ({ status: "Approved" }));
+  assert.equal(areProviderFaceMatchesApproved(approved), true);
+  assert.equal(areProviderFaceMatchesApproved([]), false);
+  assert.equal(areProviderFaceMatchesApproved(approved.slice(0, 3)), false);
+  assert.equal(areProviderFaceMatchesApproved([...approved, { status: "Approved" }]), false);
+  assert.equal(areProviderFaceMatchesApproved([{ status: "Approved" }, { status: "Approved" }, { status: "Rejected" }, { status: "Approved" }]), false);
+  assert.equal(areProviderFaceMatchesApproved(null), false);
 });
