@@ -209,11 +209,16 @@ jobs:
             }
             const memberId = registration.data.member.id;
             token = registration.data.sessionToken;
-            const login = await call("/api/auth/login", {
-              method: "POST", body: { identifier, password }
-            });
+            let login;
+            for (let attempt = 0; attempt < 5; attempt++) {
+              login = await call("/api/auth/login", {
+                method: "POST", body: { identifier, password }
+              });
+              if (![502, 503, 504].includes(login.response.status)) break;
+              await new Promise(resolve => setTimeout(resolve, 5000));
+            }
             if (login.response.status !== 200 || login.data.member?.id !== memberId || !login.data.sessionToken) {
-              throw new Error(`Login failed: HTTP ${login.response.status} ${login.data.error || ""}`);
+              throw new Error(`Login failed after transient gateway retries: HTTP ${login.response.status} ${login.data.error || ""}`);
             }
             token = login.data.sessionToken;
             if (login.response.headers.get("access-control-allow-origin") !== origin) throw new Error("Login CORS response rejected the production frontend");
