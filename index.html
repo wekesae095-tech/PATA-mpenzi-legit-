@@ -1055,9 +1055,10 @@ async function renderHubPage(page){
    const out=content.querySelector("#account-export-result"),button=content.querySelector("#account-export");button.disabled=true;out.textContent="Preparing your export…";
    try{
     if(supabaseReady)throw new Error("Data export for the connected Supabase account is not yet enabled.");
-    const response=await fetch(API_BASE+"/api/account/export",{credentials:"include"});
-    if(!response.ok){const data=await response.json().catch(()=>({}));throw new Error(data.error||"Export could not be created.")}
-    const blob=await response.blob(),url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="pata-mpenzi-account-export.json";a.click();URL.revokeObjectURL(url);out.textContent="Your account export is ready.";
+    // Use the shared API client so the saved bearer session is sent across
+    // the separate frontend/backend domains, just like other protected actions.
+    const exportData=await apiRequest("/api/account/export");
+    const blob=new Blob([JSON.stringify(exportData,null,2)],{type:"application/json"}),url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="pata-mpenzi-account-export.json";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);out.textContent="Your account export is ready.";
    }catch(e){out.textContent=e.message}finally{button.disabled=false}
   };
   content.querySelector("#account-close").onclick=async()=>{
