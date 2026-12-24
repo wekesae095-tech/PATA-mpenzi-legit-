@@ -961,8 +961,9 @@ app.post("/api/payments/manual/receipt",requireAuth,async(req,res)=>{
   const tx=await client.query("SELECT id,kind,status,provider,metadata FROM wallet_transactions WHERE id=$1 AND member_id=$2 FOR UPDATE",[transactionId,req.member.id]);
   if(!tx.rowCount){await client.query("ROLLBACK");return res.status(404).json({error:"Payment request not found on your account."});}
   const row=tx.rows[0],meta=row.metadata||{};
-  if(row.kind!=="subscription"||!["mpesa_till","mpesa_pochi"].includes(row.provider)){await client.query("ROLLBACK");return res.status(400).json({error:"This receipt form is only for a Till or Pochi subscription request."});}
+  if(!["subscription","live_pass"].includes(row.kind)||!["mpesa_till","mpesa_pochi"].includes(row.provider)){await client.query("ROLLBACK");return res.status(400).json({error:"This receipt form is only for a Till or Pochi membership or Live/Night pass request."});}
   if(row.status!=="pending"){await client.query("ROLLBACK");return res.status(409).json({error:"This payment request is no longer pending."});}
+  if(row.kind==="live_pass"){const order=await client.query("SELECT id FROM live_pass_orders WHERE transaction_id=$1 AND status='pending' FOR UPDATE",[transactionId]);if(!order.rowCount){await client.query("ROLLBACK");return res.status(409).json({error:"No pending Live/Night pass is attached to this payment."});}}
   if(meta.manualReceipt?.receiptNumber){await client.query("ROLLBACK");return res.status(409).json({error:"A receipt has already been submitted for this request. Contact support if it is incorrect."});}
   const duplicate=await client.query("SELECT id FROM wallet_transactions WHERE metadata->'manualReceipt'->>'receiptNumber'=$1 LIMIT 1",[receiptNumber]);
   if(duplicate.rowCount){await client.query("ROLLBACK");return res.status(409).json({error:"That M-Pesa receipt has already been submitted. Contact support if you believe this is an error."});}
@@ -970,7 +971,7 @@ app.post("/api/payments/manual/receipt",requireAuth,async(req,res)=>{
   await client.query("UPDATE wallet_transactions SET metadata=$1 WHERE id=$2",[JSON.stringify(next),transactionId]);
   await client.query("INSERT INTO audit_events(actor_id,action,target_id,details) VALUES($1,'payment.manual.receipt.submitted',$2,$3)",[req.member.id,String(transactionId),JSON.stringify({receiptNumber,payerPhoneLast4:normalizedPhone?normalizedPhone.slice(-4):null,provider:row.provider})]);
   await client.query("COMMIT");
-  res.status(201).json({message:"M-Pesa receipt recorded for finance review. The payment remains pending and your subscription stays locked until the payment is independently verified.",transactionId,receiptNumber});
+  res.status(201).json({message:"M-Pesa receipt recorded for finance review. Your membership or Live/Night pass remains locked until the payment is independently verified.",transactionId,receiptNumber});
  }catch(e){await client.query("ROLLBACK").catch(()=>{});if(e.code==="23505")return res.status(409).json({error:"That M-Pesa receipt has already been submitted. Contact support if you believe this is an error."});console.error("manual payment receipt recording failed",e.message);res.status(500).json({error:"Could not record the M-Pesa receipt."})}
  finally{client.release()}
 });
@@ -1030,6 +1031,7 @@ app.post("/api/webhooks/mpesa/stk",async(req,res)=>{
   if(Number(callback.ResultCode)!==0){
    await pool.query("UPDATE wallet_transactions SET status='failed' WHERE id=$1 AND status='pending'",[tx.rows[0].id]);
    await pool.query("UPDATE subscriptions SET status='failed' WHERE payment_transaction_id=$1 AND status='pending'",[tx.rows[0].id]);
+   await pool.query("UPDATE live_pass_orders SET status='failed' WHERE transaction_id=$1 AND status='pending'",[tx.rows[0].id]);
    return res.status(200).json({ResultCode:0,ResultDesc:"Payment not completed."});
   }
   if(!isMatchingMpesaStkSuccess({callback,transaction:tx.rows[0]}))return res.status(400).json({error:"Safaricom callback does not match the original checkout, phone number, amount and receipt."});
@@ -1047,8 +1049,19 @@ app.post("/api/webhooks/mpesa/stk",async(req,res)=>{
    const locked=await client.query("SELECT * FROM wallet_transactions WHERE id=$1 FOR UPDATE",[tx.rows[0].id]);
    if(locked.rows[0].status==="confirmed"){await client.query("COMMIT");return res.status(200).json({ResultCode:0,ResultDesc:"Already confirmed."});}
    if(locked.rows[0].status!=="pending"){await client.query("ROLLBACK");return res.status(200).json({ResultCode:0,ResultDesc:"Payment is no longer pending."});}
+   const liveOrder=await client.query("SELECT * FROM live_pass_orders WHERE transaction_id=$1 AND status='pending' FOR UPDATE",[tx.rows[0].id]);
+   if(liveOrder.rowCount){
+    const pass=liveOrder.rows[0];
+    await client.query("UPDATE wallet_transactions SET status='confirmed',provider='Safaricom Daraja STK Push',provider_reference=$1,confirmed_at=NOW() WHERE id=$2",[receipt,tx.rows[0].id]);
+    const activatedPass=await client.query("INSERT INTO member_live_passes(member_id,room_type,pass_role,starts_at,ends_at,transaction_id) VALUES($1,$2,$3,NOW(),NOW()+($4::int*INTERVAL '1 second'),$5) RETURNING id,room_type,pass_role,starts_at,ends_at",[pass.member_id,pass.room_type,pass.pass_role,pass.duration_seconds,tx.rows[0].id]);
+    await client.query("UPDATE live_pass_orders SET status='active' WHERE id=$1 AND status='pending'",[pass.id]);
+    await client.query("INSERT INTO security_notifications(member_id,event_type,details) VALUES($1,'payment.live_pass.confirmed',$2)",[pass.member_id,JSON.stringify({roomType:pass.room_type,role:pass.pass_role,packageKey:pass.package_key,receipt})]);
+    await client.query("INSERT INTO audit_events(actor_id,action,target_id,details) VALUES(NULL,'payment.mpesa.live_pass.confirmed',$1,$2)",[String(tx.rows[0].id),JSON.stringify({receipt,amountKes:amount,checkoutRequestId:callback.CheckoutRequestID})]);
+    await client.query("COMMIT");
+    return res.status(200).json({ResultCode:0,ResultDesc:"Payment confirmed and Live/Night pass activated."});
+   }
    const sub=await client.query("SELECT id,member_id,plan_key FROM subscriptions WHERE payment_transaction_id=$1 AND status='pending' FOR UPDATE",[tx.rows[0].id]);
-   if(!sub.rowCount){await client.query("ROLLBACK");return res.status(200).json({ResultCode:0,ResultDesc:"No pending subscription found."});}
+   if(!sub.rowCount){await client.query("ROLLBACK");return res.status(200).json({ResultCode:0,ResultDesc:"No pending subscription or Live/Night pass found."});}
    await client.query("UPDATE wallet_transactions SET status='confirmed',provider='Safaricom Daraja STK Push',provider_reference=$1,confirmed_at=NOW() WHERE id=$2",[receipt,tx.rows[0].id]);
    const activated=await client.query("UPDATE subscriptions AS target SET status='active',starts_at=GREATEST(NOW(),COALESCE((SELECT MAX(s.ends_at) FROM subscriptions s WHERE s.member_id=target.member_id AND s.status='active' AND s.ends_at>NOW()),NOW())),ends_at=GREATEST(NOW(),COALESCE((SELECT MAX(s.ends_at) FROM subscriptions s WHERE s.member_id=target.member_id AND s.status='active' AND s.ends_at>NOW()),NOW()))+(CASE target.plan_key WHEN 'africa_6h' THEN 6 WHEN 'africa_24h' THEN 24 WHEN 'africa_weekly' THEN 168 WHEN 'africa_vip_weekly' THEN 168 WHEN 'africa_monthly' THEN 720 WHEN 'international_6h' THEN 6 WHEN 'international_24h' THEN 24 WHEN 'international_weekly' THEN 168 WHEN 'international_vip_weekly' THEN 168 WHEN 'international_monthly' THEN 720 ELSE 0 END)*INTERVAL '1 hour' WHERE target.payment_transaction_id=$1 AND target.status='pending' RETURNING id",[tx.rows[0].id]);
    if(!activated.rowCount){await client.query("ROLLBACK");return res.status(200).json({ResultCode:0,ResultDesc:"Subscription activation was not applicable."});}
@@ -1072,7 +1085,10 @@ const LIVE_PASS_RULES={
 };
 app.post("/api/live/passes/intent",requireAuth,requireMemberVerified,async(req,res)=>{
  const key=String(req.body?.packageKey||""),region=String(req.body?.region||"africa").toLowerCase(),rule=LIVE_PASS_RULES[key];
+ const paymentMethod=String(req.body?.paymentMethod||"till");
+ const payment={till:{provider:"mpesa_till",destination:"1951587"},pochi:{provider:"mpesa_pochi",destination:"0743188689"}}[paymentMethod];
  if(!rule||!["africa","international"].includes(region))return res.status(400).json({error:"Choose a valid Live or Night Session pass and region."});
+ if(!payment)return res.status(400).json({error:"Choose M-Pesa Buy Goods Till or Pochi la Biashara."});
  let durationSeconds=rule.seconds;
  if(rule.room==="night"){
    const parts=new Intl.DateTimeFormat("en-GB",{timeZone:"Africa/Nairobi",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(new Date());
@@ -1088,11 +1104,11 @@ app.post("/api/live/passes/intent",requireAuth,requireMemberVerified,async(req,r
   await client.query("SELECT id FROM members WHERE id=$1 FOR UPDATE",[req.member.id]);
   const recent=await client.query("SELECT id FROM wallet_transactions WHERE member_id=$1 AND kind='live_pass' AND created_at>NOW()-INTERVAL '20 minutes' ORDER BY created_at DESC LIMIT 1",[req.member.id]);
   if(recent.rowCount){await client.query("ROLLBACK");return res.status(429).json({error:"Please wait 20 minutes between Live/Night pass purchase attempts."});}
-  const tx=await client.query("INSERT INTO wallet_transactions(member_id,kind,amount_kes,status,description,metadata) VALUES($1,'live_pass',$2,'pending',$3,$4) RETURNING id,amount_kes,status,created_at",[req.member.id,price,"Live pass: "+key,JSON.stringify({packageKey:key,region})]);
+  const tx=await client.query("INSERT INTO wallet_transactions(member_id,kind,amount_kes,status,provider,description,metadata) VALUES($1,'live_pass',$2,'pending',$3,$4,$5) RETURNING id,amount_kes,status,created_at,provider",[req.member.id,price,payment.provider,"Live pass: "+key,JSON.stringify({packageKey:key,region,paymentMethod,destination:payment.destination,referencePrefix:"PATA-"})]);
   await client.query("INSERT INTO live_pass_orders(member_id,room_type,pass_role,package_key,duration_seconds,amount_kes,transaction_id) VALUES($1,$2,$3,$4,$5,$6,$7)",[req.member.id,rule.room,rule.role,key,durationSeconds,price,tx.rows[0].id]);
   await audit(req.member.id,"live.pass.intent.created",String(tx.rows[0].id),{packageKey:key,region,amountKes:price});
   await client.query("COMMIT");
-  res.status(201).json({transaction:tx.rows[0],package:{packageKey:key,roomType:rule.room,role:rule.role,durationSeconds,priceKes:price},message:"Pass payment intent created. Access remains locked until verified provider confirmation."});
+  res.status(201).json({transaction:tx.rows[0],payment:{method:paymentMethod,provider:payment.provider,destination:payment.destination,reference:"PATA-"+tx.rows[0].id},package:{packageKey:key,roomType:rule.room,role:rule.role,durationSeconds,priceKes:price},message:"Pass payment intent created. Pay using the selected M-Pesa channel; access remains locked until finance independently confirms the receipt."});
  }catch(e){await client.query("ROLLBACK").catch(()=>{});console.error("live pass intent failed",e.message);res.status(500).json({error:"Could not create Live/Night pass payment intent."})}
  finally{client.release()}
 });
@@ -1548,8 +1564,32 @@ app.post("/api/admin/payments/:id/manual-review",requireAuth,requireAdmin,requir
   const tx=await client.query("SELECT id,member_id,kind,amount_kes,status,provider,metadata FROM wallet_transactions WHERE id=$1 FOR UPDATE",[transactionId]);
   if(!tx.rowCount){await client.query("ROLLBACK");return res.status(404).json({error:"Payment request not found."});}
   const row=tx.rows[0],meta=row.metadata||{},receipt=String(meta.manualReceipt?.receiptNumber||"").trim().toUpperCase();
-  if(row.kind!=="subscription"||!["mpesa_till","mpesa_pochi"].includes(row.provider)||!receipt){await client.query("ROLLBACK");return res.status(409).json({error:"This is not a pending Till/Pochi subscription receipt."});}
+  if(!["subscription","live_pass"].includes(row.kind)||!["mpesa_till","mpesa_pochi"].includes(row.provider)||!receipt){await client.query("ROLLBACK");return res.status(409).json({error:"This is not a pending Till/Pochi membership or Live/Night pass receipt."});}
   if(row.status!=="pending"||meta.manualReceipt?.reviewStatus!=="awaiting_independent_verification"){await client.query("ROLLBACK");return res.status(409).json({error:"This receipt has already been reviewed or is no longer pending."});}
+  if(row.kind==="live_pass"){
+   const order=await client.query("SELECT * FROM live_pass_orders WHERE transaction_id=$1 AND status='pending' FOR UPDATE",[transactionId]);
+   if(!order.rowCount){await client.query("ROLLBACK");return res.status(409).json({error:"No pending Live/Night pass is attached to this payment."});}
+   const pass=order.rows[0];
+   if(Number(row.amount_kes)!==Number(pass.amount_kes)){await client.query("ROLLBACK");return res.status(409).json({error:"Payment amount does not match the selected Live/Night pass."});}
+   await client.query("SELECT id FROM members WHERE id=$1 FOR UPDATE",[row.member_id]);
+   if(decision==="reject"){
+    const nextMeta={...meta,manualReceipt:{...meta.manualReceipt,reviewStatus:"rejected",reviewedAt:new Date().toISOString(),reviewedBy:req.member.id,reviewNote:note}};
+    await client.query("UPDATE wallet_transactions SET status='failed',metadata=$1,description=description||' · receipt rejected by finance' WHERE id=$2",[JSON.stringify(nextMeta),transactionId]);
+    await client.query("UPDATE live_pass_orders SET status='failed' WHERE transaction_id=$1 AND status='pending'",[transactionId]);
+    await client.query("INSERT INTO audit_events(actor_id,action,target_id,details) VALUES($1,'payment.manual.live_pass.rejected',$2,$3)",[req.member.id,String(transactionId),JSON.stringify({receipt,amountKes:Number(row.amount_kes),note})]);
+    await client.query("INSERT INTO security_notifications(member_id,event_type,details) VALUES($1,'payment.receipt.rejected',$2)",[row.member_id,JSON.stringify({transactionId,receipt,note})]);
+    await client.query("COMMIT");
+    return res.json({reviewed:true,decision,message:"Receipt rejected. The Live/Night pass remains inactive."});
+   }
+   const nextMeta={...meta,manualReceipt:{...meta.manualReceipt,reviewStatus:"confirmed_by_finance",reviewedAt:new Date().toISOString(),reviewedBy:req.member.id,reviewNote:note}};
+   await client.query("UPDATE wallet_transactions SET status='confirmed',provider_reference=$1,metadata=$2,confirmed_at=NOW() WHERE id=$3",[receipt,JSON.stringify(nextMeta),transactionId]);
+   const activated=await client.query("INSERT INTO member_live_passes(member_id,room_type,pass_role,starts_at,ends_at,transaction_id) VALUES($1,$2,$3,NOW(),NOW()+($4::int*INTERVAL '1 second'),$5) RETURNING id,room_type,pass_role,starts_at,ends_at",[pass.member_id,pass.room_type,pass.pass_role,pass.duration_seconds,transactionId]);
+   await client.query("UPDATE live_pass_orders SET status='active' WHERE id=$1 AND status='pending'",[pass.id]);
+   await client.query("INSERT INTO audit_events(actor_id,action,target_id,details) VALUES($1,'payment.manual.live_pass.confirmed',$2,$3)",[req.member.id,String(transactionId),JSON.stringify({receipt,amountKes:Number(row.amount_kes),note,packageKey:pass.package_key})]);
+   await client.query("INSERT INTO security_notifications(member_id,event_type,details) VALUES($1,'payment.live_pass.confirmed',$2)",[row.member_id,JSON.stringify({transactionId,receipt,packageKey:pass.package_key,manualFinanceReview:true})]);
+   await client.query("COMMIT");
+   return res.json({reviewed:true,decision,livePass:activated.rows[0],message:"Receipt matched and Live/Night pass activated."});
+  }
   const sub=await client.query("SELECT id,member_id,plan_key FROM subscriptions WHERE payment_transaction_id=$1 AND status='pending' FOR UPDATE",[transactionId]);
   if(!sub.rowCount){await client.query("ROLLBACK");return res.status(409).json({error:"No pending subscription is attached to this payment."});}
   const plan=PLAN_RULES[sub.rows[0].plan_key];
