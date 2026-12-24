@@ -1,0 +1,97 @@
+const present = value => typeof value === "string" && value.trim().length > 0;
+const result = (status, detail) => ({ status, detail });
+
+export async function checkProviderConnections({ env = process.env, fetchImpl = fetch, liveKitClientFactory } = {}) {
+  const checks = {};
+  const timeout = () => AbortSignal.timeout(10000);
+  const jobs = [];
+
+  if (!present(env.DIDIT_API_KEY) || !present(env.DIDIT_WORKFLOW_ID)) {
+    checks.didit = result("not_configured", "API key or workflow ID is missing.");
+  } else {
+    jobs.push((async () => {
+      try {
+        const response = await fetchImpl("https://verification.didit.me/v3/workflows/", {
+          method: "GET", headers: { "x-api-key": env.DIDIT_API_KEY.trim(), Accept: "application/json" }, signal: timeout()
+        });
+        if (!response.ok) throw new Error("Didit rejected the credentials (" + response.status + ").");
+        const data = await response.json();
+        const workflows = Array.isArray(data.results) ? data.results : [];
+        const match = workflows.find(item => String(item.workflow_id || item.uuid || "") === String(env.DIDIT_WORKFLOW_ID).trim());
+        checks.didit = match
+          ? result(String(match.status || "").toLowerCase() === "published" ? "connected" : "needs_setup", String(match.status || "workflow found"))
+          : result("needs_setup", "API authenticated, but the configured workflow ID was not found.");
+      } catch (error) {
+        checks.didit = result("failed", error?.name === "TimeoutError" ? "Provider timed out." : String(error.message || "Provider check failed."));
+      }
+    })());
+  }
+
+  if (!present(env.LIVEKIT_URL) || !present(env.LIVEKIT_API_KEY) || !present(env.LIVEKIT_API_SECRET) || !liveKitClientFactory) {
+    checks.livekit = result("not_configured", "LiveKit credentials or probe client are missing.");
+  } else {
+    jobs.push((async () => {
+      try {
+        const host = String(env.LIVEKIT_URL).trim().replace(/^wss:/i, "https:").replace(/^ws:/i, "http:");
+        const client = liveKitClientFactory(host, env.LIVEKIT_API_KEY.trim(), env.LIVEKIT_API_SECRET.trim());
+        await client.listRooms();
+        checks.livekit = result("connected", "Room service authenticated.");
+      } catch (error) {
+        checks.livekit = result("failed", String(error.message || "Room service check failed.").slice(0, 180));
+      }
+    })());
+  }
+
+  const aiKey = present(env.GROQ_API_KEY) ? env.GROQ_API_KEY.trim() : "";
+  const aiUrl = present(env.GROQ_BASE_URL) ? env.GROQ_BASE_URL.trim() : "https://api.groq.com/openai/v1/chat/completions";
+  const aiModel = present(env.GROQ_MODEL) ? env.GROQ_MODEL.trim() : "openai/gpt-oss-120b";
+  if (!aiKey) {
+    checks.ai = result("not_configured", "Groq API key is missing.");
+  } else {
+    jobs.push((async () => {
+      try {
+        const response = await fetchImpl(aiUrl, {
+          method: "POST",
+          headers: { Authorization: "Bearer " + aiKey, "Content-Type": "application/json" },
+          body: JSON.stringify({ model: aiModel, max_completion_tokens: 8, messages: [{ role: "user", content: "Reply with OK." }] }),
+          signal: timeout()
+        });
+        if (!response.ok) throw new Error("Groq rejected the request (" + response.status + ").");
+        const data = await response.json();
+        if (!String(data.choices?.[0]?.message?.content || "").trim()) throw new Error("Groq returned an empty response.");
+        checks.ai = result("connected", "Authenticated test response received.");
+      } catch (error) {
+        checks.ai = result("failed", error?.name === "TimeoutError" ? "Provider timed out." : String(error.message || "AI provider check failed."));
+      }
+    })());
+  }
+
+  const mpesaConfigured = [env.MPESA_CONSUMER_KEY, env.MPESA_CONSUMER_SECRET].every(present);
+  const mpesaMode = String(env.MPESA_ENVIRONMENT || "sandbox").trim().toLowerCase();
+  if (!mpesaConfigured) {
+    checks.mpesa = result("not_configured", "Daraja consumer key or secret is missing.");
+  } else {
+    jobs.push((async () => {
+      try {
+        const host = mpesaMode === "production" ? "https://api.safaricom.co.ke" : "https://sandbox.safaricom.co.ke";
+        const basic = Buffer.from(env.MPESA_CONSUMER_KEY.trim() + ":" + env.MPESA_CONSUMER_SECRET.trim()).toString("base64");
+        const response = await fetchImpl(host + "/oauth/v1/generate?grant_type=client_credentials", {
+          method: "GET", headers: { Authorization: "Basic " + basic, Accept: "application/json" }, signal: timeout()
+        });
+        if (!response.ok) throw new Error("Daraja rejected OAuth credentials (" + response.status + ").");
+        const data = await response.json();
+        if (!present(data.access_token)) throw new Error("Daraja returned no access token.");
+        checks.mpesa = result("connected", "Daraja OAuth authenticated (" + mpesaMode + "). No payment was initiated.");
+      } catch (error) {
+        checks.mpesa = result("failed", error?.name === "TimeoutError" ? "Provider timed out." : String(error.message || "Daraja check failed."));
+      }
+    })());
+  }
+
+  await Promise.all(jobs);
+  return {
+    checkedAt: new Date().toISOString(),
+    checks,
+    note: "Read-only provider checks. No verification session or M-Pesa payment was created."
+  };
+}
