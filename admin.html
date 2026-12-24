@@ -33,13 +33,14 @@ body.admin-authorized .wrap>.hero{display:block!important}body.admin-authorized 
 </section>
 <div class="layout">
 <nav class="nav" aria-label="Dashboard sections">
-<button class="active" data-tab="overview">Overview</button><button data-tab="members">Members</button><button data-tab="reports">Safety & reports</button><button data-tab="verification">Verification</button><button data-tab="payments">Payments</button><button data-tab="support">Member support</button><button data-tab="subscriptions">Subscriptions</button><button data-tab="live">Live & Night Session</button><button data-tab="staff">Staff & permissions</button><button data-tab="audit">Audit trail</button><button data-tab="integrations">Live integrations</button><button data-tab="security">Security settings</button>
+<button class="active" data-tab="overview">Overview</button><button data-tab="members">Members</button><button data-tab="reports">Safety & reports</button><button data-tab="verification">Verification</button><button data-tab="payments">Payments</button><button data-tab="withdrawals">Withdrawals</button><button data-tab="support">Member support</button><button data-tab="subscriptions">Subscriptions</button><button data-tab="live">Live & Night Session</button><button data-tab="staff">Staff & permissions</button><button data-tab="audit">Audit trail</button><button data-tab="integrations">Live integrations</button><button data-tab="security">Security settings</button>
 </nav>
 <div class="content">
 <section class="panel section active" id="overview"><h2>Owner overview</h2><p class="muted">The sections below define the administration workspace. Live figures will appear only after the authenticated backend is connected.</p><div class="grid"><div class="card"><b>Platform health</b><p class="muted">Live backend and database status is checked when the dashboard loads.</p></div><div class="card"><b>Payment reconciliation</b><p class="muted">Payment intents are recorded; automatic provider confirmation remains disabled until a verified webhook is configured.</p></div><div class="card"><b>Safety operations</b><p class="muted">Protected report and verification queues are available to authorized staff.</p></div><div class="card"><b>Audit protection</b><p class="muted">Server-side audit records are available; backup and retention verification remain a launch requirement.</p></div></div></section>
 <section class="panel section" id="members"><h2>Member management</h2><p class="muted">Search members, inspect account status, apply authorized restrictions, suspend or restore accounts. Actions must be permission-checked and logged by the server.</p><input class="field" id="members-search" type="search" placeholder="Search members by email, name, city or ID" aria-label="Search members"><div class="tablewrap"><table><tr><th>Member</th><th>Status</th><th>Verification</th><th>Actions</th></tr><tr><td>Member records load when this section opens</td><td><span class="pill">Loading records</span></td><td>—</td><td>Disabled</td></tr></table></div></section>
 <section class="panel section" id="reports"><h2>Safety & reports</h2><p class="muted">Review member reports, preserve evidence, record decisions, escalate urgent threats and apply sanctions. Deleted messages/evidence must remain available to authorized reviewers under retention policy.</p><div class="pill">Protected report queue · status changes are audited</div></section>
 <section class="panel section" id="verification"><h2>Camera verification reviews</h2><p class="muted">Review selfie capture, trusted face-match result and liveness result. No verification badge should be issued unless provider checks pass and an authorized reviewer approves.</p><div class="pill">Verification provider not connected</div></section>
+<section class="panel section" id="withdrawals"><h2>Creator withdrawals</h2><p class="muted">Finance queue for creator earnings requests. Send the payout first, then mark it paid with the actual M-Pesa reference. Rejecting a request returns the reserved earnings to the creator.</p></section>
 <section class="panel section" id="payments"><h2>Payments & wallet</h2><p class="muted">Reconcile M-Pesa Till 1951587 and Pochi 0743188689 payment references and wallet ledger entries. No third-party checkout, bank or card payment integration is enabled. Never manually activate a subscription from an unconfirmed payment.</p><div class="pill">Payment instructions only · automatic confirmation is not connected; paid access stays locked</div><p class="muted">Configured payment channels: Buy Goods Till 1951587 and Pochi la Biashara 0743188689 (separate channels). Confirm the recipient name in M-Pesa before paying; never request or send a PIN/OTP for reversals.</p></section>
 <section class="panel section" id="support"><h2>Member support queue</h2><p class="muted">Review escalated member complaints from the in-app assistant. Only Owner and Support staff can read or reply. Safety, payment, fraud, verification and account-security issues must receive human review.</p><div class="pill">Private support cases · replies and resolutions are audited</div></section>
 <section class="panel section" id="subscriptions"><h2>Subscriptions & entitlements</h2><p class="muted">Inspect provider-confirmed subscriptions, expiry timers, usage allowances, duplicate protection and 20-minute purchase cooldown. Activation must be server-side after verified provider confirmation.</p><div class="pill">Subscription and entitlement records load from the protected backend · provider confirmation is required for activation</div></section>
@@ -120,6 +121,7 @@ const adminSections={
  reports:{endpoint:"/api/admin/reports",key:"reports",role:"Owner or Safety"},
  verification:{endpoint:"/api/admin/verifications",key:"verifications",role:"Owner or Safety"},
  payments:{endpoint:"/api/admin/payments",key:"payments",role:"Owner or Finance"},
+ withdrawals:{endpoint:"/api/admin/withdrawals",key:"withdrawals",role:"Owner or Finance"},
  subscriptions:{endpoint:"/api/admin/subscriptions",key:"subscriptions",role:"Owner or Finance"},
  support:{endpoint:"/api/admin/support",key:"tickets",role:"Owner or Support"},
  audit:{endpoint:"/api/admin/audit",key:"events",role:"Owner only"},
@@ -141,6 +143,7 @@ function renderRows(section,rows){
   reports:["id","reporter_id","reported_id","reason","status","details","created_at"],
   verification:["id","email","status","review_method","face_match_passed","liveness_passed","reviewer_note","created_at"],
   payments:["id","email","kind","amount_kes","status","provider","provider_reference","metadata","created_at","confirmed_at"],
+  withdrawals:["id","email","amount_kes","payout_phone","status","payout_reference","finance_note","requested_at"],
   subscriptions:["id","email","plan_key","status","message_limit","messages_used","voice_minutes","video_minutes","ends_at"],
   audit:["id","actor_id","action","target_id","details","created_at"],
   staff:["member_id","email","role","created_at"],
@@ -153,6 +156,14 @@ function renderRows(section,rows){
  visibleRows.forEach(row=>{
   const tr=document.createElement("tr");
   cols.forEach(col=>tr.append(safeCell(typeof row[col]==="object"&&row[col]!==null?JSON.stringify(row[col]):row[col])));
+  if(section==="withdrawals"){
+   const td=document.createElement("td");
+   if(row.status==="pending"){
+    const review=async decision=>{let payoutReference="";if(decision==="paid"){if(!confirm("Confirm you have already sent KSh "+Number(row.amount_kes).toLocaleString()+" to "+row.payout_phone+"?"))return;payoutReference=prompt("Enter the actual M-Pesa payout reference:","")||"";if(payoutReference.trim().length<5){alert("A valid payout reference is required.");return;}}else if(!confirm("Reject this request and return the reserved earnings?"))return;const note=prompt("Finance note (minimum 8 characters):","");if(note===null||note.trim().length<8)return;const button=td.querySelector("[data-withdraw='"+decision+"']");if(button)button.disabled=true;try{const response=await fetch(ADMIN_API+"/api/admin/withdrawals/"+encodeURIComponent(row.id)+"/review",{method:"POST",credentials:"include",headers:{"Content-Type":"application/json"},body:JSON.stringify({decision,note,payoutReference})});const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.error||"Could not review withdrawal.");alert(data.message||"Withdrawal reviewed.");await loadAdminSection("withdrawals");}catch(e){alert(e.message);if(button)button.disabled=false;}};
+    const paid=document.createElement("button");paid.className="btn primary";paid.textContent="Mark paid";paid.dataset.withdraw="paid";paid.style.margin="2px";paid.addEventListener("click",()=>review("paid"));td.append(paid);
+    const reject=document.createElement("button");reject.className="btn";reject.textContent="Reject / refund";reject.dataset.withdraw="reject";reject.style.margin="2px";reject.addEventListener("click",()=>review("reject"));td.append(reject);
+   }else td.textContent="Reviewed";tr.append(td);
+  }
   if(section==="payments"){
    const td=document.createElement("td");
    let meta=row.metadata||{};
