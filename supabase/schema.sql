@@ -109,3 +109,26 @@ drop policy if exists "Members submit reports" on public.member_reports;
 create policy "Members submit reports" on public.member_reports
  for insert to authenticated with check(auth.uid()=reporter_id);
 -- Reports are intentionally not readable by ordinary members; expose them only through a secured admin workflow.
+
+
+-- Member-visible security alerts for Supabase-authenticated accounts.
+create table if not exists public.security_notifications (
+ id bigint generated always as identity primary key,
+ member_id uuid not null references auth.users(id) on delete cascade,
+ event_type varchar(64) not null,
+ details varchar(240) not null default '',
+ created_at timestamptz not null default now(),
+ read_at timestamptz
+);
+create index if not exists security_notifications_member_created_idx
+ on public.security_notifications(member_id,created_at desc);
+alter table public.security_notifications enable row level security;
+drop policy if exists "Members read own security alerts" on public.security_notifications;
+create policy "Members read own security alerts" on public.security_notifications
+ for select to authenticated using (auth.uid()=member_id);
+drop policy if exists "Members create own security alerts" on public.security_notifications;
+create policy "Members create own security alerts" on public.security_notifications
+ for insert to authenticated with check (auth.uid()=member_id);
+drop policy if exists "Members mark own security alerts read" on public.security_notifications;
+create policy "Members mark own security alerts read" on public.security_notifications
+ for update to authenticated using (auth.uid()=member_id) with check (auth.uid()=member_id);
