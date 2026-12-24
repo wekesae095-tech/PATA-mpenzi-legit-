@@ -1208,7 +1208,7 @@ liveStage.innerHTML='<div><div class="live-dot">🔴</div><h3>Live Streaming</h3
 livePanel.insertBefore(liveStage,livePanel.querySelector("#start-live"));
 function showJourneyPage(page){
  if(page!=="live"&&typeof window.__pataLeaveLive==="function")window.__pataLeaveLive(true);
- if(!["profile","verification","plans","wallet","discovery","gifts","chats","calls","live","night"].includes(page)&&!onboardingVerified){page=window.pendingOnboardingSelfieBlob?"profile":"verification";}
+ if(!["profile","verification","plans","wallet","discovery","gifts","chats","massage","calls","live","night"].includes(page)&&!onboardingVerified){page=window.pendingOnboardingSelfieBlob?"profile":"verification";}
 
  // The hub is created hidden; explicitly reveal it for every hub destination.
  // Without this, navigation handlers run but Profile, Wallet and Verification remain invisible.
@@ -1266,7 +1266,7 @@ journey.addEventListener("click",event=>{
   if(!onboardingVerified){showJourneyPage("verification");return;}
   window.location.href="./calls.html";return;
  }
- if(!["wallet","profile","plans","gifts","discovery","chats","calls","live","night"].includes(page))return;
+ if(!["wallet","profile","plans","gifts","discovery","chats","massage","calls","live","night"].includes(page))return;
  if(!document.body.classList.contains("authenticated"))return;
  journey.querySelectorAll("button[data-page]").forEach(item=>{
   const active=item===button;
@@ -1278,7 +1278,7 @@ journey.addEventListener("click",event=>{
 });
 window.addEventListener("popstate",event=>{
  const page=event.state?.pataPage||location.hash.slice(1);
- if(["wallet","profile","plans","gifts","discovery","chats","calls","live","night"].includes(page)&&document.body.classList.contains("authenticated")){
+ if(["wallet","profile","plans","gifts","discovery","chats","massage","calls","live","night"].includes(page)&&document.body.classList.contains("authenticated")){
   journey.querySelectorAll("button[data-page]").forEach(item=>{
    const active=item.dataset.page===page;item.classList.toggle("active",active);
    if(active)item.setAttribute("aria-current","page");else item.removeAttribute("aria-current");
