@@ -546,6 +546,8 @@ document.querySelector("#reset-password-btn")?.addEventListener("click",async()=
 
 let currentMemberId=null;
 function renderAuth(member){currentMemberId=member?.id||null;document.querySelector("#auth-state").textContent=member?"Signed in as "+(member.email||member.phone_e164||"your account"):"Not signed in";document.querySelector("#logout-btn").disabled=!member;document.querySelector("#account-menu").hidden=false;const role=String(member?.role||member?.app_role||member?.user_metadata?.role||"").toLowerCase();const isAdmin=member?.is_admin===true||member?.is_owner===true||["owner","admin","super_admin"].includes(role);const adminLink=document.querySelector("#admin-dashboard-link");if(adminLink)adminLink.hidden=!(member&&isAdmin);if(isAdmin)authMsg("Your single account has Member access and authorized Admin access. Choose Admin Dashboard from your account menu whenever you need it.");}
+// Capture the original account-state renderer immediately, before any member startup can run.
+const baseRenderAuth=renderAuth;
 let myPhotoRows=[];
 let onboardingPhotosReady=false,onboardingVerified=false;
 async function refreshOnboardingGate(){
@@ -1224,11 +1226,10 @@ function leaveMemberApp(){
  journey.querySelectorAll("button").forEach(b=>b.classList.toggle("active",b.dataset.page==="discovery"));
  authPanel.scrollIntoView({behavior:"smooth",block:"start"});
 }
-const oldRenderAuth=renderAuth;
 function activateMemberArea(member){
  if(!member||!member.id)throw new Error("The account response is missing its member ID.");
  currentMemberId=member.id;
- oldRenderAuth(member);
+ baseRenderAuth(member);
  // Establish the member state before running any page/profile requests.
  document.body.classList.add("authenticated");
  authPanel.hidden=true;
@@ -1248,7 +1249,7 @@ function activateMemberArea(member){
  }
 }
 renderAuth=function(member){
- if(!member){oldRenderAuth(null);leaveMemberApp();return;}
+ if(!member){baseRenderAuth(null);leaveMemberApp();return;}
  activateMemberArea(member);
 };
 const swipeTarget=document.querySelector(".app");
