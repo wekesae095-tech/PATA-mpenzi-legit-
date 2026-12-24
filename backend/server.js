@@ -26,9 +26,13 @@ const app = express();
 const { Pool } = pg;
 const PORT = process.env.PORT || 10000;
 // Start the HTTP listener before loading middleware and running database migrations.
+// Render uses /healthz as its deploy health check, so do not report healthy until
+// every schema migration has completed successfully.
+let databaseSchemaReady = false;
 app.get("/healthz", (_req,res) => {
   res.set("Cache-Control","no-store");
-  res.json({ ok:true, status:"alive", version:process.env.RENDER_GIT_COMMIT||"unknown" });
+  if (!databaseSchemaReady) return res.status(503).json({ ok:false, status:"initializing", database:"migrations_pending", version:process.env.RENDER_GIT_COMMIT||"unknown" });
+  return res.json({ ok:true, status:"alive", database:"ready", version:process.env.RENDER_GIT_COMMIT||"unknown" });
 });
 app.listen(PORT,"0.0.0.0",()=>console.log("Pata Mpenzi API listening on "+PORT));
 const DATABASE_URL = process.env.DATABASE_URL;
@@ -70,7 +74,6 @@ app.use(cookieParser());
 const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 20, standardHeaders: "draft-7", legacyHeaders: false, keyGenerator: req => { const identifier=String(req.body?.identifier||req.body?.email||"").trim().toLowerCase(); return identifier ? "account:"+crypto.createHash("sha256").update(identifier).digest("hex") : req.ip; }, message: { error: "Too many sign-in attempts for this account. Wait a few minutes, then try again or use Forgot password if your password is not accepted." } });
 const cookieOptions = { httpOnly: true, secure: true, sameSite: "none", path: "/", maxAge: SESSION_COOKIE_MAX_AGE_MS };
 
-let databaseSchemaReady = false;
 app.get("/readyz", async (_req,res) => {
   if (!databaseSchemaReady) {
     res.set("Cache-Control","no-store");
