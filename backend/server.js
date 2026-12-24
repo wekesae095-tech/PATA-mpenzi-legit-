@@ -1528,6 +1528,51 @@ app.get("/api/admin/payments",requireAuth,requireAdmin,requireAdminRoles("financ
   res.json({payments:r.rows});
  }catch(e){res.status(500).json({error:"Could not load payment records."})}
 });
+app.post("/api/admin/payments/:id/manual-review",requireAuth,requireAdmin,requireAdminRoles("finance"),async(req,res)=>{
+ const decision=String(req.body?.decision||"");
+ const note=String(req.body?.note||"").trim().slice(0,500);
+ const transactionId=Number(req.params.id);
+ if(!Number.isSafeInteger(transactionId)||transactionId<1)return res.status(400).json({error:"Invalid payment request."});
+ if(!["confirm","reject"].includes(decision))return res.status(400).json({error:"Choose confirm or reject."});
+ if(note.length<8)return res.status(400).json({error:"Add a finance review note of at least 8 characters."});
+ if(decision==="confirm"&&req.body?.confirmedAgainstStatement!==true)return res.status(400).json({error:"Confirm only after matching the receipt in the official M-Pesa statement."});
+ const client=await pool.connect();
+ try{
+  await client.query("BEGIN");
+  const tx=await client.query("SELECT id,member_id,kind,amount_kes,status,provider,metadata FROM wallet_transactions WHERE id=$1 FOR UPDATE",[transactionId]);
+  if(!tx.rowCount){await client.query("ROLLBACK");return res.status(404).json({error:"Payment request not found."});}
+  const row=tx.rows[0],meta=row.metadata||{},receipt=String(meta.manualReceipt?.receiptNumber||"").trim().toUpperCase();
+  if(row.kind!=="subscription"||!["mpesa_till","mpesa_pochi"].includes(row.provider)||!receipt){await client.query("ROLLBACK");return res.status(409).json({error:"This is not a pending Till/Pochi subscription receipt."});}
+  if(row.status!=="pending"||meta.manualReceipt?.reviewStatus!=="awaiting_independent_verification"){await client.query("ROLLBACK");return res.status(409).json({error:"This receipt has already been reviewed or is no longer pending."});}
+  const sub=await client.query("SELECT id,member_id,plan_key FROM subscriptions WHERE payment_transaction_id=$1 AND status='pending' FOR UPDATE",[transactionId]);
+  if(!sub.rowCount){await client.query("ROLLBACK");return res.status(409).json({error:"No pending subscription is attached to this payment."});}
+  const plan=PLAN_RULES[sub.rows[0].plan_key];
+  if(!plan||Number(row.amount_kes)!==plan.price){await client.query("ROLLBACK");return res.status(409).json({error:"Payment amount does not match the selected subscription plan."});}
+  await client.query("SELECT id FROM members WHERE id=$1 FOR UPDATE",[row.member_id]);
+  if(decision==="reject"){
+   const nextMeta={...meta,manualReceipt:{...meta.manualReceipt,reviewStatus:"rejected",reviewedAt:new Date().toISOString(),reviewedBy:req.member.id,reviewNote:note}};
+   await client.query("UPDATE wallet_transactions SET status='failed',metadata=$1,description=description||' · receipt rejected by finance' WHERE id=$2",[JSON.stringify(nextMeta),transactionId]);
+   await client.query("UPDATE subscriptions SET status='failed' WHERE payment_transaction_id=$1 AND status='pending'",[transactionId]);
+   await client.query("INSERT INTO audit_events(actor_id,action,target_id,details) VALUES($1,'payment.manual.receipt.rejected',$2,$3)",[req.member.id,String(transactionId),JSON.stringify({receipt,amountKes:Number(row.amount_kes),note})]);
+   await client.query("INSERT INTO security_notifications(member_id,event_type,details) VALUES($1,'payment.receipt.rejected',$2)",[row.member_id,JSON.stringify({transactionId,receipt,note})]);
+   await client.query("COMMIT");
+   return res.json({reviewed:true,decision,message:"Receipt rejected. The subscription remains inactive."});
+  }
+  const nextMeta={...meta,manualReceipt:{...meta.manualReceipt,reviewStatus:"confirmed_by_finance",reviewedAt:new Date().toISOString(),reviewedBy:req.member.id,reviewNote:note}};
+  await client.query("UPDATE wallet_transactions SET status='confirmed',provider_reference=$1,metadata=$2,confirmed_at=NOW() WHERE id=$3",[receipt,JSON.stringify(nextMeta),transactionId]);
+  const activated=await client.query("UPDATE subscriptions AS target SET status='active',starts_at=GREATEST(NOW(),COALESCE((SELECT MAX(s.ends_at) FROM subscriptions s WHERE s.member_id=target.member_id AND s.status='active' AND s.ends_at>NOW()),NOW())),ends_at=GREATEST(NOW(),COALESCE((SELECT MAX(s.ends_at) FROM subscriptions s WHERE s.member_id=target.member_id AND s.status='active' AND s.ends_at>NOW()),NOW()))+($2::int*INTERVAL '1 hour') WHERE target.payment_transaction_id=$1 AND target.status='pending' RETURNING id,plan_key,starts_at,ends_at",[transactionId,plan.hours]);
+  if(!activated.rowCount){await client.query("ROLLBACK");return res.status(409).json({error:"Payment was not activated because the subscription is no longer pending."});}
+  await client.query("INSERT INTO audit_events(actor_id,action,target_id,details) VALUES($1,'payment.manual.receipt.confirmed',$2,$3)",[req.member.id,String(transactionId),JSON.stringify({receipt,amountKes:Number(row.amount_kes),planKey:plan.planKey||sub.rows[0].plan_key,note})]);
+  await client.query("INSERT INTO security_notifications(member_id,event_type,details) VALUES($1,'subscription.activated',$2)",[row.member_id,JSON.stringify({transactionId,receipt,planKey:sub.rows[0].plan_key,manualFinanceReview:true})]);
+  await client.query("COMMIT");
+  return res.json({reviewed:true,decision,subscription:activated.rows[0],message:"Receipt matched and subscription activated."});
+ }catch(e){
+  await client.query("ROLLBACK").catch(()=>{});
+  if(e.code==="23505")return res.status(409).json({error:"This M-Pesa receipt is already linked to another payment."});
+  console.error("manual payment review failed",e.message);
+  return res.status(500).json({error:"Could not review this payment receipt."});
+ }finally{client.release();}
+});
 app.get("/api/admin/subscriptions",requireAuth,requireAdmin,requireAdminRoles("finance"),async(req,res)=>{
  try{
   const r=await pool.query("SELECT s.id,s.member_id,m.email,s.plan_key,s.status,s.starts_at,s.ends_at,s.message_limit,s.messages_used,s.voice_minutes,s.video_minutes,s.payment_transaction_id FROM subscriptions s JOIN members m ON m.id=s.member_id ORDER BY s.created_at DESC LIMIT 200");
