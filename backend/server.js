@@ -14,7 +14,7 @@ import { AccessToken, RoomServiceClient } from "livekit-server-sdk";
 import { normalizeMpesaPhone } from "./mpesa.js";
 import { supportRisk } from "./support-policy.js";
 import { supportAssistantReply, isSupportAIConfigured } from "./support-assistant.js";
-import { isMemberVerificationApproved, canApproveVerification } from "./verification-policy.js";
+import { isMemberVerificationApproved, canApproveVerification, areProviderFaceMatchesApproved } from "./verification-policy.js";
 import { getIntegrationStatus } from "./integration-status.js";
 import { SESSION_TTL_SECONDS, SESSION_COOKIE_MAX_AGE_MS } from "./session-policy.js";
 import { createPasswordResetToken, hashPasswordResetToken } from "./password-reset.js";
@@ -1293,7 +1293,7 @@ app.post("/api/webhooks/didit",async(req,res)=>{
   const liveness=Array.isArray(decision.liveness_checks)?decision.liveness_checks:[];
   const matches=Array.isArray(decision.face_matches)?decision.face_matches:[];
   const livenessPassed=liveness.length>0&&liveness.every(x=>String(x.status||"").toLowerCase()==="approved");
-  const providerFaceMatchPassed=matches.every(x=>String(x.status||"").toLowerCase()==="approved");
+  const providerFaceMatchPassed=areProviderFaceMatchesApproved(matches);
   const evidence=await pool.query("SELECT (SELECT COUNT(*) FROM verification_evidence_photos WHERE verification_request_id=$1)::int AS photos,(SELECT COUNT(*) FROM didit_verification_jobs WHERE verification_request_id=$1 AND status='approved')::int AS photo_matches,EXISTS(SELECT 1 FROM verification_selfies s JOIN verification_requests v ON v.selfie_storage_key='db-selfie:'||s.id::text WHERE v.id=$1) AS selfie",[lookup.rows[0].id]);
   const faceMatchPassed=providerFaceMatchPassed&&evidence.rows[0].photo_matches===4;
   let nextStatus="pending";
