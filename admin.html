@@ -37,7 +37,7 @@ body.admin-authorized .wrap>.hero{display:block!important}body.admin-authorized 
 </nav>
 <div class="content">
 <section class="panel section active" id="overview"><h2>Owner overview</h2><p class="muted">The sections below define the administration workspace. Live figures will appear only after the authenticated backend is connected.</p><div class="grid"><div class="card"><b>Platform health</b><p class="muted">Live backend and database status is checked when the dashboard loads.</p></div><div class="card"><b>Payment reconciliation</b><p class="muted">Payment intents are recorded; automatic provider confirmation remains disabled until a verified webhook is configured.</p></div><div class="card"><b>Safety operations</b><p class="muted">Protected report and verification queues are available to authorized staff.</p></div><div class="card"><b>Audit protection</b><p class="muted">Server-side audit records are available; backup and retention verification remain a launch requirement.</p></div></div></section>
-<section class="panel section" id="members"><h2>Member management</h2><p class="muted">Search members, inspect account status, apply authorized restrictions, suspend or restore accounts. Actions must be permission-checked and logged by the server.</p><input class="field" placeholder="Search by member ID or email" disabled><div class="tablewrap"><table><tr><th>Member</th><th>Status</th><th>Verification</th><th>Actions</th></tr><tr><td>Live member records appear after connection</td><td><span class="pill">No database</span></td><td>—</td><td>Disabled</td></tr></table></div></section>
+<section class="panel section" id="members"><h2>Member management</h2><p class="muted">Search members, inspect account status, apply authorized restrictions, suspend or restore accounts. Actions must be permission-checked and logged by the server.</p><input class="field" id="members-search" type="search" placeholder="Search members by email, name, city or ID" aria-label="Search members"><div class="tablewrap"><table><tr><th>Member</th><th>Status</th><th>Verification</th><th>Actions</th></tr><tr><td>Member records load when this section opens</td><td><span class="pill">Loading records</span></td><td>—</td><td>Disabled</td></tr></table></div></section>
 <section class="panel section" id="reports"><h2>Safety & reports</h2><p class="muted">Review member reports, preserve evidence, record decisions, escalate urgent threats and apply sanctions. Deleted messages/evidence must remain available to authorized reviewers under retention policy.</p><div class="pill">Protected report queue · status changes are audited</div></section>
 <section class="panel section" id="verification"><h2>Camera verification reviews</h2><p class="muted">Review selfie capture, trusted face-match result and liveness result. No verification badge should be issued unless provider checks pass and an authorized reviewer approves.</p><div class="pill">Verification provider not connected</div></section>
 <section class="panel section" id="payments"><h2>Payments & wallet</h2><p class="muted">Reconcile M-Pesa Till 1951587 and Pochi 0743188689 payment references and wallet ledger entries. No third-party checkout, bank or card payment integration is enabled. Never manually activate a subscription from an unconfirmed payment.</p><div class="pill">Payment instructions only · automatic confirmation is not connected; paid access stays locked</div><p class="muted">Configured payment channels: Buy Goods Till 1951587 and Pochi la Biashara 0743188689 (separate channels). Confirm the recipient name in M-Pesa before paying; never request or send a PIN/OTP for reversals.</p></section>
@@ -128,6 +128,12 @@ const adminSections={
 };
 function safeCell(value){const td=document.createElement("td");td.textContent=value==null?"—":String(value);return td}
 function renderRows(section,rows){
+ if(section==="members"){
+  const search=document.querySelector("#members-search");
+  if(search)search.oninput=()=>renderRows("members",rows);
+ }
+ const query=section==="members"?(document.querySelector("#members-search")?.value||"").trim().toLowerCase():"";
+ const visibleRows=section==="members"&&query?rows.filter(row=>[row.id,row.email,row.display_name,row.city].some(value=>String(value||"").toLowerCase().includes(query))):rows;
  const panel=document.getElementById(section),wrap=document.createElement("div");wrap.className="tablewrap";
  const table=document.createElement("table"),head=document.createElement("tr");
  const cols={
@@ -144,7 +150,7 @@ function renderRows(section,rows){
  cols.forEach(c=>{const th=document.createElement("th");th.textContent=c.replaceAll("_"," ");head.append(th)});
  if(section==="payments"){const th=document.createElement("th");th.textContent="Finance review";head.append(th);}
  table.append(head);
- rows.forEach(row=>{
+ visibleRows.forEach(row=>{
   const tr=document.createElement("tr");
   cols.forEach(col=>tr.append(safeCell(typeof row[col]==="object"&&row[col]!==null?JSON.stringify(row[col]):row[col])));
   if(section==="payments"){
