@@ -478,7 +478,7 @@ async function apiRequest(path,body){
   if(sessionToken){localStorage.setItem("pata_api_session",sessionToken);sessionStorage.removeItem("pata_api_session");headers.Authorization="Bearer "+sessionToken;}
   const response=await fetch(API_BASE+path,{method,credentials:"include",headers,body:body?JSON.stringify(body):undefined,signal:controller.signal,cache:"no-store"});
   let data={};try{data=await response.json()}catch{}
-  if(!response.ok)throw new Error(data.error||(response.status===502||response.status===503||response.status===504?"Account server is temporarily unavailable. Please retry shortly.":"Account service request failed ("+response.status+")."));
+  if(!response.ok){const error=new Error(data.error||(response.status===502||response.status===503||response.status===504?"Account server is temporarily unavailable. Please retry shortly.":"Account service request failed ("+response.status+")."));error.status=response.status;throw error;}
   if(data.sessionToken){localStorage.setItem("pata_api_session",data.sessionToken);sessionStorage.removeItem("pata_api_session");}
   if(path==="/api/auth/logout"){localStorage.removeItem("pata_api_session");sessionStorage.removeItem("pata_api_session");}
   return data;
@@ -1331,12 +1331,16 @@ if("serviceWorker" in navigator && location.protocol.startsWith("http")) navigat
  if(resetToken){document.querySelector("#reset-password-form").hidden=false;document.querySelectorAll("[data-access-mode]").forEach(b=>b.disabled=true);document.querySelector("#reset-new-password").focus();}
  const savedSession=localStorage.getItem("pata_api_session")||sessionStorage.getItem("pata_api_session");
  if(savedSession){
-  apiRequest("/api/auth/me").then(result=>{
+  // Renew the long-lived server session on app open. Keep the saved token through
+  // temporary network/server failures; only clear it when the API rejects it.
+  apiRequest("/api/auth/refresh",{}).then(result=>{
    if(result.member){renderAuth(result.member);}
-   else throw new Error("Session expired");
-  }).catch(()=>{
-   localStorage.removeItem("pata_api_session");sessionStorage.removeItem("pata_api_session");
-   document.body.classList.remove("authenticated");
+   else throw new Error("Session could not be renewed.");
+  }).catch(error=>{
+   if(error.status===401||error.status===403){
+    localStorage.removeItem("pata_api_session");sessionStorage.removeItem("pata_api_session");
+    document.body.classList.remove("authenticated");
+   }
   });
  }
  networkState();
