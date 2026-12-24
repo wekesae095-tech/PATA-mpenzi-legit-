@@ -34,9 +34,14 @@ const API="https://pata-mpenzi-api.onrender.com";
 const $=id=>document.getElementById(id);
 let liveRoom=null,activeRoomId=null,activeRole=null,localTracks=[];
 async function api(path,body){
- const response=await fetch(API+path,{method:body?"POST":"GET",credentials:"include",headers:body?{"Content-Type":"application/json"}:{},body:body?JSON.stringify(body):undefined});
+ const headers={};
+ const sessionToken=localStorage.getItem("pata_api_session")||sessionStorage.getItem("pata_api_session");
+ if(sessionToken){localStorage.setItem("pata_api_session",sessionToken);sessionStorage.removeItem("pata_api_session");headers.Authorization="Bearer "+sessionToken;}
+ if(body)headers["Content-Type"]="application/json";
+ const response=await fetch(API+path,{method:body?"POST":"GET",credentials:"include",headers,body:body?JSON.stringify(body):undefined,cache:"no-store"});
  let data={};try{data=await response.json()}catch{}
- if(!response.ok)throw new Error(data.error||"Request failed ("+response.status+").");
+ if(!response.ok)throw new Error(data.error||(response.status===401?"Your session expired. Return to the app and sign in again.":"Request failed ("+response.status+")."));
+ if(data.sessionToken){localStorage.setItem("pata_api_session",data.sessionToken);sessionStorage.removeItem("pata_api_session");}
  return data;
 }
 function clearStage(){ $("stage").replaceChildren(); }
