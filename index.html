@@ -1331,17 +1331,24 @@ if("serviceWorker" in navigator && location.protocol.startsWith("http")) navigat
  if(resetToken){document.querySelector("#reset-password-form").hidden=false;document.querySelectorAll("[data-access-mode]").forEach(b=>b.disabled=true);document.querySelector("#reset-new-password").focus();}
  const savedSession=localStorage.getItem("pata_api_session")||sessionStorage.getItem("pata_api_session");
  if(savedSession){
-  // Renew the long-lived server session on app open. Keep the saved token through
-  // temporary network/server failures; only clear it when the API rejects it.
-  apiRequest("/api/auth/refresh",{}).then(result=>{
-   if(result.member){renderAuth(result.member);}
-   else throw new Error("Session could not be renewed.");
-  }).catch(error=>{
-   if(error.status===401||error.status===403){
-    localStorage.removeItem("pata_api_session");sessionStorage.removeItem("pata_api_session");
-    document.body.classList.remove("authenticated");
+  // Restore the saved member session and retry through cold starts or brief outages.
+  // Never discard a valid saved token for a temporary network/server failure.
+  (async()=>{
+   for(let attempt=0;attempt<3;attempt++){
+    try{
+     const result=await apiRequest("/api/auth/refresh",{});
+     if(result.member){renderAuth(result.member);return;}
+     throw new Error("Session could not be renewed.");
+    }catch(error){
+     if(error.status===401||error.status===403){
+      localStorage.removeItem("pata_api_session");sessionStorage.removeItem("pata_api_session");
+      document.body.classList.remove("authenticated");
+      return;
+     }
+     if(attempt<2)await new Promise(resolve=>setTimeout(resolve,3000*(attempt+1)));
+    }
    }
-  });
+  })();
  }
  networkState();
 })();
