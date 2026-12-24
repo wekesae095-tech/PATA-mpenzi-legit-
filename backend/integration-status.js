@@ -22,7 +22,7 @@ export function getIntegrationStatus(env = process.env) {
       // Didit's face-match endpoint. Report the active implementation.
       configured: rekognitionEnabled || diditConfigured,
       provider: rekognitionEnabled ? "Amazon Rekognition" : "Didit",
-      regionConfigured: rekognitionEnabled ? present(env.AWS_REGION) : diditConfigured
+      regionConfigured: rekognitionEnabled ? present(env.AWS_REGION) : false
     },
     liveStreaming: {
       configured: [env.LIVEKIT_URL, env.LIVEKIT_API_KEY, env.LIVEKIT_API_SECRET].every(present),
