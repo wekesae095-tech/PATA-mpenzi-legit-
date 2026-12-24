@@ -17,6 +17,7 @@ import { supportAssistantReply, isSupportAIConfigured } from "./support-assistan
 import { isMemberVerificationApproved, canApproveVerification, areProviderFaceMatchesApproved } from "./verification-policy.js";
 import { getIntegrationStatus } from "./integration-status.js";
 import { checkProviderConnections } from "./integration-probes.js";
+import { isAllowedAppOrigin } from "./origin-policy.js";
 import { SESSION_TTL_SECONDS, SESSION_COOKIE_MAX_AGE_MS } from "./session-policy.js";
 import { createPasswordResetToken, hashPasswordResetToken } from "./password-reset.js";
 import { RekognitionClient } from "@aws-sdk/client-rekognition";
@@ -48,17 +49,8 @@ const pool = new Pool({ connectionString: DATABASE_URL, ssl: process.env.NODE_EN
 app.set("trust proxy", 1);
 app.use(helmet({ crossOriginResourcePolicy: { policy: "cross-origin" } }));
 const allowedOrigins = new Set([APP_ORIGIN, "https://pata-mpenzi-legit.onrender.com", "https://localhost", "capacitor://localhost", ...(process.env.APP_ORIGINS || "").split(",").map(value => value.trim()).filter(Boolean)]);
-function isAllowedOrigin(origin) {
-  if (!origin) return false;
-  // The production frontend is served from Render. Keep this exact origin
-  // allowed even if APP_ORIGIN still contains a retired preview hostname.
-  if (origin === "https://pata-mpenzi-legit.onrender.com") return true;
-  if (allowedOrigins.has(origin)) return true;
-  try {
-    const url = new URL(origin);
-    return url.protocol === "https:" && /^[a-z0-9-]+\.vercel\.app$/i.test(url.hostname);
-  } catch { return false; }
-}
+function isAllowedOrigin(origin) { return isAllowedAppOrigin(origin, { appOrigin: APP_ORIGIN, extraOrigins: [...allowedOrigins] }); }
+
 app.use(cors({ origin(origin, callback) {
   if (!origin || isAllowedOrigin(origin)) return callback(null, true);
   return callback(new Error("Origin not allowed."));
