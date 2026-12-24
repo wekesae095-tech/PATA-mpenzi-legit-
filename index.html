@@ -492,6 +492,7 @@ const SUPABASE_URL=window.PATA_SUPABASE_URL||"";
 const SUPABASE_ANON_KEY=window.PATA_SUPABASE_ANON_KEY||"";
 const supabaseReady=!!(SUPABASE_URL&&SUPABASE_ANON_KEY&&window.supabase);
 const supa=supabaseReady?window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}}):null;
+if(supabaseReady){supa.auth.onAuthStateChange((event,session)=>{if(event==="SIGNED_IN"&&session?.user?.id){queueMicrotask(async()=>{try{await supa.from("security_notifications").insert({member_id:session.user.id,event_type:"account.sign_in",details:"A new sign-in was recorded."});}catch(error){console.warn("Could not record sign-in alert:",error.message)}});}});}
 const API_BASE="https://pata-mpenzi-api.onrender.com";
 async function apiRequest(path,body){
  const method=body?(path==="/api/profile"?"PUT":"POST"):"GET";
@@ -1045,11 +1046,16 @@ async function renderHubPage(page){
   };
   async function loadSecurityAlerts(){
    const list=content.querySelector("#security-alert-list");list.textContent="Loading…";
-   try{if(supabaseReady)throw new Error("Security alerts are not yet connected for this identity provider.");const data=await apiRequest("/api/security/alerts");list.replaceChildren();if(!data.alerts.length){list.textContent="No security alerts yet.";return}data.alerts.forEach(alert=>{const item=document.createElement("p");item.textContent=new Date(alert.created_at).toLocaleString()+" · "+alert.event_type.replaceAll("."," ")+" · "+(alert.read_at?"Read":"New");list.append(item)})}
-   catch(e){list.textContent=e.message}
+   try{
+    let alerts=[];
+    if(supabaseReady){const {data,error}=await supa.from("security_notifications").select("id,event_type,details,created_at,read_at").order("created_at",{ascending:false}).limit(30);if(error)throw error;alerts=data||[];}
+    else{const data=await apiRequest("/api/security/alerts");alerts=data.alerts||[];}
+    list.replaceChildren();if(!alerts.length){list.textContent="No security alerts yet.";return}
+    alerts.forEach(alert=>{const item=document.createElement("p");item.textContent=new Date(alert.created_at).toLocaleString()+" · "+String(alert.event_type||"security event").replaceAll("."," ")+" · "+(alert.read_at?"Read":"New");list.append(item)})
+   }catch(e){list.textContent=e.message}
   }
   content.querySelector("#security-alert-refresh").onclick=loadSecurityAlerts;
-  content.querySelector("#security-alert-read").onclick=async()=>{try{if(supabaseReady)throw new Error("Not available for this identity provider.");await apiRequest("/api/security/alerts/read",{});await loadSecurityAlerts()}catch(e){content.querySelector("#security-alert-list").textContent=e.message}};
+  content.querySelector("#security-alert-read").onclick=async()=>{try{if(supabaseReady){const {error}=await supa.from("security_notifications").update({read_at:new Date().toISOString()}).is("read_at",null);if(error)throw error;}else await apiRequest("/api/security/alerts/read",{});await loadSecurityAlerts()}catch(e){content.querySelector("#security-alert-list").textContent=e.message}};
   loadSecurityAlerts();
   content.querySelector("#account-export").onclick=async()=>{
    const out=content.querySelector("#account-export-result"),button=content.querySelector("#account-export");button.disabled=true;out.textContent="Preparing your export…";
