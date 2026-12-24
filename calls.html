@@ -33,7 +33,7 @@ async function api(path,method="GET",body){
  if(sessionToken){localStorage.setItem("pata_api_session",sessionToken);sessionStorage.removeItem("pata_api_session");headers.Authorization="Bearer "+sessionToken;}
  const r=await fetch(API+path,{method,credentials:"include",headers,body:body?JSON.stringify(body):undefined,cache:"no-store"});
  const data=await r.json().catch(()=>({}));
- if(!r.ok)throw new Error(data.error||"Request failed ("+r.status+").");
+ if(!r.ok)throw new Error(data.error||(r.status===401?"Your session expired. Return to the app and sign in again.":"Request failed ("+r.status+")."));
  return data;
 }
 function show(text){$("status").textContent=text}
