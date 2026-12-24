@@ -836,12 +836,15 @@ async function openChat(memberId,name){
 }
 async function loadChatMessages(){
  if(!activeChatMember)return;
- const box=document.querySelector("#chat-messages");box.replaceChildren();
+ const box=document.querySelector("#chat-messages");
+ // Do not replace active audio controls during the inbox refresh poll.
+ if([...box.querySelectorAll("audio")].some(audio=>!audio.paused&&!audio.ended))return;
+ box.replaceChildren();
  try{
   const {messages=[],voiceMessages=[]}=await apiRequest("/api/messages/"+encodeURIComponent(activeChatMember));
   if(!messages.length&&!voiceMessages.length){const empty=document.createElement("p");empty.className="muted";empty.textContent="Say hello and start your conversation.";box.append(empty)}
   messages.forEach(m=>{const bubble=document.createElement("div");bubble.style.cssText="padding:9px 12px;border-radius:12px;background:"+(m.sender_id===currentMemberId?"#63304b":"#302536")+";justify-self:"+(m.sender_id===currentMemberId?"end":"start");bubble.style.maxWidth="88%";bubble.textContent=m.body;box.append(bubble)});
-   voiceMessages.forEach(v=>{const bubble=document.createElement("div");bubble.style.cssText="padding:9px 12px;border-radius:12px;background:"+(v.sender_id===currentMemberId?"#63304b":"#302536")+";justify-self:"+(v.sender_id===currentMemberId?"end":"start");bubble.style.maxWidth="88%";const label=document.createElement("p");label.textContent="🎙 Voice note · "+Math.ceil(v.duration_ms/1000)+" sec";const audio=document.createElement("audio");audio.controls=true;audio.preload="none";audio.src=API_BASE+"/api/voice-messages/"+v.id+"/audio";bubble.append(label,audio);box.append(bubble)});
+   voiceMessages.forEach(v=>{const bubble=document.createElement("div");bubble.style.cssText="padding:9px 12px;border-radius:12px;background:"+(v.sender_id===currentMemberId?"#63304b":"#302536")+";justify-self:"+(v.sender_id===currentMemberId?"end":"start");bubble.style.maxWidth="88%";const label=document.createElement("p");label.textContent="🎙 Voice note · "+Math.ceil(v.duration_ms/1000)+" sec";const audio=document.createElement("audio");audio.controls=true;audio.preload="none";audio.dataset.voiceId=String(v.id);audio.addEventListener("play",async()=>{if(audio.dataset.loaded==="true")return;audio.pause();label.textContent="🎙 Loading secure voice note…";try{const token=localStorage.getItem("pata_api_session")||"";const response=await fetch(API_BASE+"/api/voice-messages/"+encodeURIComponent(v.id)+"/audio",{headers:{"Authorization":"Bearer "+token}});if(!response.ok)throw Error(response.status===401?"Please sign in again to play this voice note.":"Could not load this voice note.");const blob=await response.blob();audio.src=URL.createObjectURL(blob);audio.dataset.loaded="true";label.textContent="🎙 Voice note · "+Math.ceil(v.duration_ms/1000)+" sec";await audio.play();}catch(error){label.textContent=error.message;}});bubble.append(label,audio);box.append(bubble)});
   document.querySelector("#chat-status").textContent="Messages are private to this matched conversation.";
   box.scrollTop=box.scrollHeight;
  }catch(e){document.querySelector("#chat-status").textContent=e.message}
