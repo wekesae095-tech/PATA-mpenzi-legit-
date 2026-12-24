@@ -11,7 +11,7 @@ import { base32Encode, verifyTotp } from "./security.js";
 import { CALL_MAX_SECONDS, callRoomName, callSecondsRemaining } from "./call-policy.js";
 import { isValidRecipientId, normalizeMessageBody } from "./message-policy.js";
 import { AccessToken, RoomServiceClient } from "livekit-server-sdk";
-import { normalizeMpesaPhone } from "./mpesa.js";
+import { normalizeMpesaPhone, isMatchingMpesaStkSuccess } from "./mpesa.js";
 import { supportRisk } from "./support-policy.js";
 import { supportAssistantReply, isSupportAIConfigured } from "./support-assistant.js";
 import { isMemberVerificationApproved, canApproveVerification, areProviderFaceMatchesApproved } from "./verification-policy.js";
@@ -1026,10 +1026,10 @@ app.post("/api/webhooks/mpesa/stk",async(req,res)=>{
    await pool.query("UPDATE subscriptions SET status='failed' WHERE payment_transaction_id=$1 AND status='pending'",[tx.rows[0].id]);
    return res.status(200).json({ResultCode:0,ResultDesc:"Payment not completed."});
   }
+  if(!isMatchingMpesaStkSuccess({callback,transaction:tx.rows[0]}))return res.status(400).json({error:"Safaricom callback does not match the original checkout, phone number, amount and receipt."});
   const metadata=callback.CallbackMetadata?.Item||[];
   const item=name=>metadata.find(x=>x.Name===name)?.Value;
-  const amount=Number(item("Amount")),receipt=String(item("MpesaReceiptNumber")||"");
-  if(amount!==Number(tx.rows[0].amount_kes)||!receipt)return res.status(400).json({error:"M-Pesa callback amount or receipt does not match the payment intent."});
+  const amount=Number(item("Amount")),receipt=String(item("MpesaReceiptNumber")||"").trim().toUpperCase();
   const {token,base}=await mpesaAccessToken(),timestamp=mpesaTimestamp(),shortcode=process.env.MPESA_SHORTCODE||"1951587",passkey=process.env.MPESA_PASSKEY;
   const password=Buffer.from(shortcode+passkey+timestamp).toString("base64");
   const query=await fetch(base+"/mpesa/stkpushquery/v1/query",{method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},body:JSON.stringify({BusinessShortCode:shortcode,Password:password,Timestamp:timestamp,CheckoutRequestID:String(callback.CheckoutRequestID)})});
