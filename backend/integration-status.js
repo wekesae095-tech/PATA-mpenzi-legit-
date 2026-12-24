@@ -8,17 +8,21 @@ export function getIntegrationStatus(env = process.env) {
     env.MPESA_SHORTCODE,
     env.MPESA_CALLBACK_URL
   ].every(present);
+  const diditConfigured = [env.DIDIT_API_KEY, env.DIDIT_WORKFLOW_ID, env.DIDIT_WEBHOOK_SECRET].every(present);
+  const rekognitionEnabled = String(env.AWS_REKOGNITION_ENABLED || "").trim().toLowerCase() === "true";
   const aiProvider = present(env.GROQ_API_KEY) ? "Groq" : present(env.OPENAI_API_KEY) ? "OpenAI" : "Not configured";
 
   return {
     identityVerification: {
-      configured: [env.DIDIT_API_KEY, env.DIDIT_WORKFLOW_ID, env.DIDIT_WEBHOOK_SECRET].every(present),
+      configured: diditConfigured,
       provider: "Didit"
     },
     faceMatching: {
-      configured: String(env.AWS_REKOGNITION_ENABLED || "").trim().toLowerCase() === "true",
-      provider: "Amazon Rekognition",
-      regionConfigured: present(env.AWS_REGION)
+      // The selfie route uses Rekognition when enabled; otherwise it uses
+      // Didit's face-match endpoint. Report the active implementation.
+      configured: rekognitionEnabled || diditConfigured,
+      provider: rekognitionEnabled ? "Amazon Rekognition" : "Didit",
+      regionConfigured: rekognitionEnabled ? present(env.AWS_REGION) : diditConfigured
     },
     liveStreaming: {
       configured: [env.LIVEKIT_URL, env.LIVEKIT_API_KEY, env.LIVEKIT_API_SECRET].every(present),
