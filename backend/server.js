@@ -1221,6 +1221,7 @@ app.post("/api/verification/selfie",requireAuth,express.raw({type:["image/jpeg",
   if(photos.rowCount!==4){await db.query("ROLLBACK");return res.status(403).json({error:"Exactly four profile photos are required",uploadedPhotos:photos.rowCount});}
   if(photos.rows.some(x=>x.content_type!=="image/jpeg"||x.image_data[0]!==255||x.image_data[1]!==216||x.image_data[2]!==255||x.image_data.length>5*1024*1024)){await db.query("ROLLBACK");return res.status(415).json({error:"All four profile photos must be valid JPEG images under 5 MB."});}
   const duplicate=await db.query("SELECT 1 FROM verification_requests WHERE member_id=$1 AND status IN ('pending','reviewing') LIMIT 1",[req.member.id]);
+  if(duplicate.rowCount){await db.query("ROLLBACK");return res.status(409).json({error:"Your verification is already in progress."});}
   // Provider-independent fallback: queue private camera evidence for authorised human safety review.
   // A reviewer must compare all four photos and observe a live liveness challenge before approval.
   if(!process.env.DIDIT_API_KEY||!process.env.DIDIT_WORKFLOW_ID||!process.env.DIDIT_WEBHOOK_SECRET){
@@ -1259,7 +1260,6 @@ app.post("/api/verification/selfie",requireAuth,express.raw({type:["image/jpeg",
    await db.query("ROLLBACK");
    return res.status(422).json({error:"One or more profile photos did not pass the automatic face-match check. Upload four clear photos showing only you, then retry.",photoChecks:photoMatches.map(x=>({status:x.status,score:x.score,warnings:x.warnings}))});
   }
-  if(duplicate.rowCount){await db.query("ROLLBACK");return res.status(409).json({error:"Your verification is already in progress."});}
   const providerResponse=await fetch("https://verification.didit.me/v3/session/",{method:"POST",headers:{"x-api-key":apiKey,"Content-Type":"application/json"},body:JSON.stringify({workflow_id:workflowId,vendor_data:req.member.id,callback:APP_ORIGIN+"/?verification=complete",callback_method:"both",language:"en",metadata:{product:"Pata Mpenzi Legit",member_id:req.member.id}})});
   const providerData=await providerResponse.json().catch(()=>({}));
   if(!providerResponse.ok||!providerData.session_id||!providerData.url)throw Error(providerData.detail||providerData.message||"Didit could not create a verification session.");
