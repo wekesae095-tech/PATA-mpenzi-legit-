@@ -15,12 +15,35 @@ export async function checkProviderConnections({ env = process.env, fetchImpl = 
           method: "GET", headers: { "x-api-key": env.DIDIT_API_KEY.trim(), Accept: "application/json" }, signal: timeout()
         });
         if (!response.ok) throw new Error("Didit rejected the credentials (" + response.status + ").");
-        const data = await response.json();
-        const workflows = Array.isArray(data.results) ? data.results : [];
-        const match = workflows.find(item => String(item.workflow_id || item.uuid || "") === String(env.DIDIT_WORKFLOW_ID).trim());
-        checks.didit = match
-          ? result(String(match.status || "").toLowerCase() === "published" ? "connected" : "needs_setup", String(match.status || "workflow found"))
-          : result("needs_setup", "API authenticated, but the configured workflow ID was not found.");
+        const targetWorkflowId = String(env.DIDIT_WORKFLOW_ID).trim();
+        let pageUrl = "https://verification.didit.me/v3/workflows/";
+        let match = null;
+        let pagesRead = 0;
+        // Didit returns {count,next,previous,results}; follow its next link so
+        // workflows beyond the first 50 records are not incorrectly reported missing.
+        while (pageUrl && pagesRead < 100) {
+          const parsedUrl = new URL(pageUrl);
+          if (parsedUrl.protocol !== "https:" || parsedUrl.hostname !== "verification.didit.me") {
+            throw new Error("Didit returned an unexpected pagination URL.");
+          }
+          const pageResponse = pagesRead === 0 ? response : await fetchImpl(pageUrl, {
+            method: "GET", headers: { "x-api-key": env.DIDIT_API_KEY.trim(), Accept: "application/json" }, signal: timeout()
+          });
+          if (!pageResponse.ok) throw new Error("Didit rejected the workflow-list request (" + pageResponse.status + ").");
+          const data = await pageResponse.json();
+          const workflows = Array.isArray(data.results) ? data.results : [];
+          match = workflows.find(item => String(item.workflow_id || "") === targetWorkflowId) || match;
+          if (match) break;
+          pageUrl = typeof data.next === "string" && data.next ? data.next : "";
+          pagesRead++;
+        }
+        if (!match && pageUrl) {
+          checks.didit = result("needs_setup", "Workflow list exceeded the safe pagination limit; configured workflow was not confirmed.");
+        } else {
+          checks.didit = match
+            ? result(String(match.status || "").toLowerCase() === "published" ? "connected" : "needs_setup", String(match.status || "workflow found"))
+            : result("needs_setup", "API authenticated, but the configured workflow ID was not found."); 
+        }
       } catch (error) {
         checks.didit = result("failed", error?.name === "TimeoutError" ? "Provider timed out." : String(error.message || "Provider check failed."));
       }
