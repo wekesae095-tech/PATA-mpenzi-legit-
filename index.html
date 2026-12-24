@@ -1230,7 +1230,7 @@ document.addEventListener("click",event=>{
  event.preventDefault();
  event.stopImmediatePropagation();
  const page=button.dataset.page;
- if(!["wallet","profile","plans","gifts","discovery","chats","calls","live","night"].includes(page))return;
+ if(!["wallet","profile","plans","gifts","discovery","chats","massage","calls","live","night"].includes(page))return;
  if(!document.body.classList.contains("authenticated"))return;
  if(page==="calls"){
   if(!onboardingVerified){showJourneyPage("verification");return;}
