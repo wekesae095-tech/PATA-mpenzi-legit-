@@ -1225,7 +1225,27 @@ function leaveMemberApp(){
  authPanel.scrollIntoView({behavior:"smooth",block:"start"});
 }
 const oldRenderAuth=renderAuth;
-renderAuth=function(member){oldRenderAuth(member);if(member)enterMemberApp();else leaveMemberApp();};
+renderAuth=function(member){
+ oldRenderAuth(member);
+ if(!member){leaveMemberApp();return;}
+ currentMemberId=member.id||currentMemberId;
+ // Make the authenticated state explicit here instead of relying only on a
+ // late-installed window.enterMemberApp wrapper to open the member interface.
+ try{enterMemberApp();}catch(error){console.error("Member area startup failed:",error);}
+ authPanel.hidden=true;
+ authPanel.setAttribute("aria-hidden","true");
+ document.body.classList.add("authenticated");
+ if(supportLaunch)supportLaunch.hidden=false;
+ showJourneyPage("verification");
+ // Run first-profile setup once from the same auth handoff. This also covers
+ // restored sessions; the previous enterMemberApp wrapper could race or fail.
+ if(typeof window.pataShowFirstProfileSetup==="function"){
+  setTimeout(()=>window.pataShowFirstProfileSetup().catch(error=>{
+   console.error("First profile setup failed:",error);
+   authMsg("Your account is signed in, but profile setup could not open. Please try again.");
+  }),0);
+ }
+};
 const swipeTarget=document.querySelector(".app");
 let touchStartX=0,touchStartY=0;
 swipeTarget.addEventListener("touchstart",e=>{const t=e.changedTouches[0];touchStartX=t.screenX;touchStartY=t.screenY},{passive:true});
@@ -1496,14 +1516,8 @@ body.first-profile-setup #interactive-dating,body.first-profile-setup #live-demo
    }catch(e){document.body.classList.add("first-profile-setup");panel.scrollIntoView({behavior:"smooth",block:"start"});authMsg("Signed in, but your profile setup could not load: "+e.message);}
  }
  window.pataShowFirstProfileSetup=showSetupForNewMember;
- const previousEnter=window.enterMemberApp;
- if(typeof previousEnter==="function"){
-   window.enterMemberApp=function(){
-     window.pataFirstProfileSetupActive=true;window.pataFirstProfileSetupCompleted=false;
-     previousEnter();
-     if(currentMemberId)setTimeout(showSetupForNewMember,0);
-   };
- }
+ // Member-area activation and first-profile routing are coordinated by renderAuth
+ // so there is one deterministic handoff for both fresh and restored sessions.
  // Use the single original Register/Login listeners above. A second capture handler
  // intercepted taps and could prevent the visible button from completing.
  save.addEventListener("click",async()=>{
