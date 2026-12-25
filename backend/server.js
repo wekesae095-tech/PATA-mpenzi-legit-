@@ -91,8 +91,8 @@ app.get("/readyz", async (_req,res) => {
         didit:!!(process.env.DIDIT_API_KEY?.trim()&&process.env.DIDIT_WORKFLOW_ID?.trim()&&process.env.DIDIT_WEBHOOK_SECRET?.trim()),
         diditConfig:{apiKey:!!process.env.DIDIT_API_KEY?.trim(),workflowId:!!process.env.DIDIT_WORKFLOW_ID?.trim(),webhookSecret:!!process.env.DIDIT_WEBHOOK_SECRET?.trim()},
         livekit:!!(process.env.LIVEKIT_URL&&process.env.LIVEKIT_API_KEY&&process.env.LIVEKIT_API_SECRET),
-        mpesaStkPush:!!(process.env.MPESA_CONSUMER_KEY&&process.env.MPESA_CONSUMER_SECRET&&process.env.MPESA_PASSKEY&&process.env.MPESA_SHORTCODE&&process.env.MPESA_CALLBACK_URL),
-        paymentConfirmation:!!(String(process.env.MPESA_ENVIRONMENT||"sandbox").toLowerCase()==="production"&&process.env.MPESA_CONSUMER_KEY&&process.env.MPESA_CONSUMER_SECRET&&process.env.MPESA_PASSKEY&&process.env.MPESA_SHORTCODE&&process.env.MPESA_CALLBACK_URL),
+        mpesaStkPush:!!(process.env.MPESA_CONSUMER_KEY&&process.env.MPESA_CONSUMER_SECRET&&process.env.MPESA_PASSKEY&&process.env.MPESA_SHORTCODE&&process.env.MPESA_STORE_NUMBER&&process.env.MPESA_CALLBACK_URL),
+        paymentConfirmation:!!(String(process.env.MPESA_ENVIRONMENT||"sandbox").toLowerCase()==="production"&&process.env.MPESA_CONSUMER_KEY&&process.env.MPESA_CONSUMER_SECRET&&process.env.MPESA_PASSKEY&&process.env.MPESA_SHORTCODE&&process.env.MPESA_STORE_NUMBER&&process.env.MPESA_CALLBACK_URL),
         mpesaEnvironment:String(process.env.MPESA_ENVIRONMENT||"sandbox").toLowerCase(),
         aiSupport:isSupportAIConfigured()
       }
@@ -1058,9 +1058,9 @@ app.post("/api/payments/mpesa/stk-push",requireAuth,async(req,res)=>{
  const phone=normalizeMpesaPhone(req.body?.phoneNumber),planKey=String(req.body?.planKey||""),plan=PLAN_RULES[planKey];
  if(!phone)return res.status(400).json({error:"Enter a valid Kenyan Safaricom number, for example 0712345678."});
  if(!plan)return res.status(400).json({error:"Choose a valid subscription plan."});
- const shortcode=process.env.MPESA_SHORTCODE||"1951587",passkey=process.env.MPESA_PASSKEY,callback=process.env.MPESA_CALLBACK_URL||API_ORIGIN+"/api/webhooks/mpesa/stk";
- const productionReady=String(process.env.MPESA_ENVIRONMENT||"sandbox").toLowerCase()==="production"&&!!process.env.MPESA_CONSUMER_KEY&&!!process.env.MPESA_CONSUMER_SECRET&&!!passkey&&!!process.env.MPESA_SHORTCODE&&!!process.env.MPESA_CALLBACK_URL;
- if(!productionReady)return res.status(503).json({error:"Automatic M-Pesa payments are not enabled yet. Safaricom Daraja production approval, credentials, shortcode and callback URL must all be configured. No payment request was created."});
+ const shortcode=String(process.env.MPESA_STORE_NUMBER||"").trim(),tillNumber=String(process.env.MPESA_SHORTCODE||"1951587").trim(),passkey=process.env.MPESA_PASSKEY,callback=process.env.MPESA_CALLBACK_URL||API_ORIGIN+"/api/webhooks/mpesa/stk";
+ const productionReady=String(process.env.MPESA_ENVIRONMENT||"sandbox").toLowerCase()==="production"&&!!process.env.MPESA_CONSUMER_KEY&&!!process.env.MPESA_CONSUMER_SECRET&&!!passkey&&!!process.env.MPESA_SHORTCODE&&!!shortcode&&!!process.env.MPESA_CALLBACK_URL;
+ if(!productionReady)return res.status(503).json({error:"Automatic M-Pesa payments are not enabled yet. Safaricom Daraja production approval, credentials, Till number, Safaricom Store number and callback URL must all be configured. No payment request was created."});
  const db=await pool.connect();let tx;
  try{
   await db.query("BEGIN");
@@ -1073,7 +1073,7 @@ app.post("/api/payments/mpesa/stk-push",requireAuth,async(req,res)=>{
  }catch(e){await db.query("ROLLBACK").catch(()=>{});console.error("M-Pesa payment intent failed",e.message);return res.status(500).json({error:"Could not create M-Pesa payment request."});}finally{db.release();}
  try{
   const {token,base}=await mpesaAccessToken(),timestamp=mpesaTimestamp(),password=Buffer.from(shortcode+passkey+timestamp).toString("base64");
-  const response=await fetch(base+"/mpesa/stkpush/v1/processrequest",{method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},body:JSON.stringify({BusinessShortCode:shortcode,Password:password,Timestamp:timestamp,TransactionType:"CustomerBuyGoodsOnline",Amount:Number(tx.rows[0].amount_kes),PartyA:phone,PartyB:shortcode,PhoneNumber:phone,CallBackURL:callback,AccountReference:"PATA"+tx.rows[0].id,TransactionDesc:"Pata Mpenzi subscription"})});
+  const response=await fetch(base+"/mpesa/stkpush/v1/processrequest",{method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},body:JSON.stringify({BusinessShortCode:shortcode,Password:password,Timestamp:timestamp,TransactionType:"CustomerBuyGoodsOnline",Amount:Number(tx.rows[0].amount_kes),PartyA:phone,PartyB:tillNumber,PhoneNumber:phone,CallBackURL:callback,AccountReference:"PATA"+tx.rows[0].id,TransactionDesc:"Pata Mpenzi subscription"})});
   const data=await response.json().catch(()=>({}));
   if(!response.ok||data.ResponseCode!=="0"||!data.CheckoutRequestID)throw Error(data.errorMessage||data.ResponseDescription||"Safaricom did not accept the STK Push request.");
   await pool.query("UPDATE wallet_transactions SET mpesa_checkout_request_id=$1,mpesa_merchant_request_id=$2 WHERE id=$3",[data.CheckoutRequestID,data.MerchantRequestID,tx.rows[0].id]);
@@ -1091,9 +1091,9 @@ app.post("/api/payments/mpesa/stk-push-transaction",requireAuth,async(req,res)=>
  const transactionId=Number(req.body?.transactionId),phone=normalizeMpesaPhone(req.body?.phoneNumber);
  if(!Number.isSafeInteger(transactionId)||transactionId<1)return res.status(400).json({error:"Choose a valid pending payment request."});
  if(!phone)return res.status(400).json({error:"Enter a valid Kenyan Safaricom number, for example 0712345678."});
- const shortcode=process.env.MPESA_SHORTCODE||"1951587",passkey=process.env.MPESA_PASSKEY,callback=process.env.MPESA_CALLBACK_URL||API_ORIGIN+"/api/webhooks/mpesa/stk";
- const productionReady=String(process.env.MPESA_ENVIRONMENT||"sandbox").toLowerCase()==="production"&&!!process.env.MPESA_CONSUMER_KEY&&!!process.env.MPESA_CONSUMER_SECRET&&!!passkey&&!!process.env.MPESA_SHORTCODE&&!!process.env.MPESA_CALLBACK_URL;
- if(!productionReady)return res.status(503).json({error:"Automatic M-Pesa payments require Safaricom Daraja production approval and configured production credentials. No payment request was sent."});
+ const shortcode=String(process.env.MPESA_STORE_NUMBER||"").trim(),tillNumber=String(process.env.MPESA_SHORTCODE||"1951587").trim(),passkey=process.env.MPESA_PASSKEY,callback=process.env.MPESA_CALLBACK_URL||API_ORIGIN+"/api/webhooks/mpesa/stk";
+ const productionReady=String(process.env.MPESA_ENVIRONMENT||"sandbox").toLowerCase()==="production"&&!!process.env.MPESA_CONSUMER_KEY&&!!process.env.MPESA_CONSUMER_SECRET&&!!passkey&&!!process.env.MPESA_SHORTCODE&&!!shortcode&&!!process.env.MPESA_CALLBACK_URL;
+ if(!productionReady)return res.status(503).json({error:"Automatic M-Pesa payments require Safaricom Daraja production approval, credentials, Till number and Safaricom Store number are required. No payment request was sent."});
  const tx=await pool.query("SELECT id,kind,amount_kes,status,mpesa_checkout_request_id FROM wallet_transactions WHERE id=$1 AND member_id=$2",[transactionId,req.member.id]);
  if(!tx.rowCount||!["deposit","live_pass"].includes(tx.rows[0].kind)||tx.rows[0].status!=="pending")return res.status(404).json({error:"Pending wallet deposit or Live/Night pass payment not found."});
  if(tx.rows[0].mpesa_checkout_request_id)return res.status(409).json({error:"An STK payment request already exists for this transaction. Check your M-Pesa messages before retrying."});
@@ -1103,7 +1103,7 @@ app.post("/api/payments/mpesa/stk-push-transaction",requireAuth,async(req,res)=>
  }
  try{
   const {token,base}=await mpesaAccessToken(),timestamp=mpesaTimestamp(),password=Buffer.from(shortcode+passkey+timestamp).toString("base64");
-  const response=await fetch(base+"/mpesa/stkpush/v1/processrequest",{method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},body:JSON.stringify({BusinessShortCode:shortcode,Password:password,Timestamp:timestamp,TransactionType:"CustomerBuyGoodsOnline",Amount:Number(tx.rows[0].amount_kes),PartyA:phone,PartyB:shortcode,PhoneNumber:phone,CallBackURL:callback,AccountReference:"PATA"+transactionId,TransactionDesc:tx.rows[0].kind==="deposit"?"Pata Mpenzi wallet deposit":"Pata Mpenzi Live/Night pass"})});
+  const response=await fetch(base+"/mpesa/stkpush/v1/processrequest",{method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},body:JSON.stringify({BusinessShortCode:shortcode,Password:password,Timestamp:timestamp,TransactionType:"CustomerBuyGoodsOnline",Amount:Number(tx.rows[0].amount_kes),PartyA:phone,PartyB:tillNumber,PhoneNumber:phone,CallBackURL:callback,AccountReference:"PATA"+transactionId,TransactionDesc:tx.rows[0].kind==="deposit"?"Pata Mpenzi wallet deposit":"Pata Mpenzi Live/Night pass"})});
   const data=await response.json().catch(()=>({}));
   if(!response.ok||data.ResponseCode!=="0"||!data.CheckoutRequestID)throw Error(data.errorMessage||data.ResponseDescription||"Safaricom did not accept the STK Push request.");
   const updated=await pool.query("UPDATE wallet_transactions SET mpesa_checkout_request_id=$1,mpesa_merchant_request_id=$2,mpesa_phone_number=$3 WHERE id=$4 AND member_id=$5 AND status='pending' AND mpesa_checkout_request_id IS NULL RETURNING id",[data.CheckoutRequestID,data.MerchantRequestID,phone,transactionId,req.member.id]);
@@ -1226,7 +1226,7 @@ app.post("/api/webhooks/mpesa/stk",async(req,res)=>{
   const amount=Number(item("Amount")),receipt=String(item("MpesaReceiptNumber")||"").trim().toUpperCase();
   const {token,base}=await mpesaAccessToken(),timestamp=mpesaTimestamp(),shortcode=process.env.MPESA_SHORTCODE||"1951587",passkey=process.env.MPESA_PASSKEY;
   const password=Buffer.from(shortcode+passkey+timestamp).toString("base64");
-  const query=await fetch(base+"/mpesa/stkpushquery/v1/query",{method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},body:JSON.stringify({BusinessShortCode:shortcode,Password:password,Timestamp:timestamp,CheckoutRequestID:String(callback.CheckoutRequestID)})});
+  const query=await fetch(base+"/mpesa/stkpushquery/v1/query",{method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},body:JSON.stringify({BusinessShortCode:String(process.env.MPESA_STORE_NUMBER||"").trim(),Password:password,Timestamp:timestamp,CheckoutRequestID:String(callback.CheckoutRequestID)})});
   const verified=await query.json().catch(()=>({}));
   if(!query.ok||!isMatchingMpesaStkQuery({response:verified,checkoutRequestId:callback.CheckoutRequestID}))throw Error("Safaricom transaction status query did not confirm this exact checkout.");
   const client=await pool.connect();
