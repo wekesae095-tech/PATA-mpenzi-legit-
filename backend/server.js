@@ -65,6 +65,7 @@ app.use((req,res,next)=>{
 });
 app.use(cookieParser());
 const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 20, standardHeaders: "draft-7", legacyHeaders: false, keyGenerator: req => { const identifier=String(req.body?.identifier||req.body?.email||"").trim().toLowerCase(); return identifier ? "account:"+crypto.createHash("sha256").update(identifier).digest("hex") : req.ip; }, message: { error: "Too many sign-in attempts for this account. Wait a few minutes, then try again or use Forgot password if your password is not accepted." } });
+const manualReceiptLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 8, standardHeaders: "draft-7", legacyHeaders: false, keyGenerator: req => "member:"+crypto.createHash("sha256").update(String(req.member?.id||"anonymous")).digest("hex"), message: { error: "Too many receipt submissions. Wait 15 minutes or contact support if you need help." } });
 const cookieOptions = { httpOnly: true, secure: true, sameSite: "none", path: "/", maxAge: SESSION_COOKIE_MAX_AGE_MS };
 
 app.get("/readyz", async (_req,res) => {
@@ -991,7 +992,7 @@ app.post("/api/subscriptions/intent",requireAuth,async(req,res)=>{
   }catch(e){await client.query("ROLLBACK").catch(()=>{});console.error("subscription intent failed",e.message);res.status(500).json({error:"Could not start subscription purchase."})}
   finally{client.release()}
 });
-app.post("/api/payments/manual/receipt",requireAuth,async(req,res)=>{
+app.post("/api/payments/manual/receipt",requireAuth,manualReceiptLimiter,async(req,res)=>{
  const transactionId=Number(req.body?.transactionId),receiptNumber=String(req.body?.receiptNumber||"").trim().toUpperCase(),payerPhone=String(req.body?.payerPhone||"").trim();
  if(!Number.isSafeInteger(transactionId)||transactionId<1)return res.status(400).json({error:"Enter the payment request number shown in the app."});
  if(!/^[A-Z0-9]{8,12}$/.test(receiptNumber))return res.status(400).json({error:"Enter the M-Pesa receipt code from your confirmation message."});
