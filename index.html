@@ -1892,3 +1892,57 @@ body.flow-mode.authenticated .journey-nav button[data-page="wallet"]{order:2!imp
  #discovery-list .member-gallery img:first-child{aspect-ratio:4/5!important;max-height:480px!important}
 }
 </style>
+
+<style id="pata-page-flip-navigation">
+body.authenticated #page-flip-controls{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:14px 0 18px;padding:10px 12px;border:1px solid #76506a;border-radius:16px;background:linear-gradient(120deg,#211522,#100b13)}
+#page-flip-controls[hidden]{display:none!important}
+#page-flip-controls button{min-width:78px;border:1px solid #a94371;border-radius:24px;padding:10px 12px;background:#281526;color:#ffe2ef;font-weight:750;touch-action:manipulation}
+#page-flip-controls button:disabled{opacity:.35}
+#page-flip-progress{flex:1;text-align:center;min-width:0}
+#page-flip-title{display:block;color:#fff;font-weight:800;font-size:13px}
+#page-flip-hint{display:block;color:#c8b5c4;font-size:10px;margin-top:3px}
+body.authenticated .page-flip-enter{animation:pataPageFlipIn .24s ease both}
+@keyframes pataPageFlipIn{from{opacity:.35;transform:translateX(18px)}to{opacity:1;transform:translateX(0)}}
+@media(prefers-reduced-motion:reduce){body.authenticated .page-flip-enter{animation:none}}
+</style>
+<script id="pata-swipe-page-flip">
+(()=> {
+ const pages=[["discovery","Discovery"],["massage","Massage"],["wallet","Wallet"],["plans","Subscription"],["gifts","Gifts"],["chats","Messages"],["calls","Calls"],["live","Live Streaming"],["night","Night Session"],["profile","Profile"]];
+ const main=document.querySelector("main.app"),nav=document.querySelector(".journey-nav");
+ if(!main||!nav||document.getElementById("page-flip-controls"))return;
+ const controls=document.createElement("div");controls.id="page-flip-controls";controls.hidden=true;
+ controls.innerHTML='<button type="button" id="page-flip-prev" aria-label="Previous page">← Back</button><div id="page-flip-progress"><span id="page-flip-title">Discovery</span><span id="page-flip-hint">Swipe left or right to turn pages</span></div><button type="button" id="page-flip-next" aria-label="Next page">Next →</button>';
+ nav.insertAdjacentElement("afterend",controls);
+ let current="discovery",startX=0,startY=0,eligible=false;
+ const title=controls.querySelector("#page-flip-title"),prev=controls.querySelector("#page-flip-prev"),next=controls.querySelector("#page-flip-next");
+ const index=()=>Math.max(0,pages.findIndex(p=>p[0]===current));
+ function update(){const i=index();title.textContent=pages[i][1]+" · "+(i+1)+"/"+pages.length;prev.disabled=i===0;next.disabled=i===pages.length-1;controls.hidden=!document.body.classList.contains("authenticated");}
+ function go(i){
+  if(i<0||i>=pages.length||!document.body.classList.contains("authenticated"))return;
+  current=pages[i][0];
+  nav.querySelectorAll("button[data-page]").forEach(b=>{const active=b.dataset.page===current;b.classList.toggle("active",active);if(active)b.setAttribute("aria-current","page");else b.removeAttribute("aria-current")});
+  try{history.pushState({pataPage:current},"","#"+current)}catch{}
+  showJourneyPage(current);
+  const panel=current==="discovery"?document.querySelector("#interactive-dating"):document.querySelector("#member-hub");
+  if(panel){panel.classList.remove("page-flip-enter");void panel.offsetWidth;panel.classList.add("page-flip-enter")}
+  update();
+ }
+ prev.addEventListener("click",()=>go(index()-1));next.addEventListener("click",()=>go(index()+1));
+ main.addEventListener("touchstart",e=>{
+  if(!document.body.classList.contains("authenticated"))return;
+  const t=e.target;
+  eligible=!t.closest("input,textarea,select,button,a,[contenteditable=true],audio,video,#chat-messages,#support-box,.journey-nav,#page-flip-controls");
+  if(!eligible)return;startX=e.changedTouches[0].clientX;startY=e.changedTouches[0].clientY;
+ },{passive:true});
+ main.addEventListener("touchend",e=>{
+  if(!eligible||!document.body.classList.contains("authenticated"))return;eligible=false;
+  const t=e.changedTouches[0],dx=t.clientX-startX,dy=t.clientY-startY;
+  if(Math.abs(dx)<75||Math.abs(dx)<Math.abs(dy)*1.25)return;
+  go(index()+(dx<0?1:-1));
+ },{passive:true});
+ nav.addEventListener("click",e=>{const b=e.target.closest("button[data-page]");if(b){current=b.dataset.page;update()}});
+ window.addEventListener("popstate",()=>{const p=location.hash.slice(1);if(pages.some(x=>x[0]===p)){current=p;update()}});
+ new MutationObserver(()=>{if(!document.body.classList.contains("authenticated")){controls.hidden=true;return}const b=nav.querySelector("button.active");if(b){current=b.dataset.page;update()}}).observe(document.body,{attributes:true,attributeFilter:["class"]});
+ update();
+})();
+</script>
