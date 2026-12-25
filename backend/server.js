@@ -1002,7 +1002,7 @@ app.post("/api/payments/manual/receipt",requireAuth,manualReceiptLimiter,async(r
  const client=await pool.connect();
  try{
   await client.query("BEGIN");
-  const tx=await client.query("SELECT id,kind,status,provider,metadata FROM wallet_transactions WHERE id=$1 AND member_id=$2 FOR UPDATE",[transactionId,req.member.id]);
+  const tx=await client.query("SELECT id,kind,status,provider,amount_kes,metadata FROM wallet_transactions WHERE id=$1 AND member_id=$2 FOR UPDATE",[transactionId,req.member.id]);
   if(!tx.rowCount){await client.query("ROLLBACK");return res.status(404).json({error:"Payment request not found on your account."});}
   const row=tx.rows[0],meta=row.metadata||{};
   if(!["subscription","live_pass","deposit"].includes(row.kind)||!["mpesa_till","mpesa_pochi"].includes(row.provider)){await client.query("ROLLBACK");return res.status(400).json({error:"This receipt form is only for a Till or Pochi membership, wallet deposit or Live/Night pass request."});}
@@ -1014,9 +1014,28 @@ app.post("/api/payments/manual/receipt",requireAuth,manualReceiptLimiter,async(r
   if(duplicate.rowCount){await client.query("ROLLBACK");return res.status(409).json({error:"That M-Pesa receipt has already been submitted. Contact support if you believe this is an error."});}
   const next={...meta,manualReceipt:{receiptNumber,payerPhone:normalizedPhone,submittedAt:new Date().toISOString(),reviewStatus:"awaiting_independent_verification"}};
   await client.query("UPDATE wallet_transactions SET metadata=$1 WHERE id=$2",[JSON.stringify(next),transactionId]);
-  await client.query("INSERT INTO audit_events(actor_id,action,target_id,details) VALUES($1,'payment.manual.receipt.submitted',$2,$3)",[req.member.id,String(transactionId),JSON.stringify({receiptNumber,payerPhoneLast4:normalizedPhone?normalizedPhone.slice(-4):null,provider:row.provider})]);
+  // Match only an authenticated Safaricom C2B receipt with exact payer, amount and shortcode.
+  let automaticallyCredited=false;
+  if(row.kind==="deposit"&&row.provider==="mpesa_till"&&normalizedPhone){
+   const c2b=await client.query("SELECT receipt_number,amount_kes,business_shortcode,payer_msisdn,status FROM mpesa_c2b_receipts WHERE receipt_number=$1 FOR UPDATE",[receiptNumber]);
+   if(c2b.rowCount){
+    const paidBy=normalizeMpesaPhone(c2b.rows[0].payer_msisdn);
+    const valid=Number(c2b.rows[0].amount_kes)===Number(row.amount_kes)
+      &&String(c2b.rows[0].business_shortcode)===String(process.env.MPESA_SHORTCODE||"1951587")
+      &&paidBy===normalizedPhone
+      &&["received","unmatched"].includes(c2b.rows[0].status);
+    if(valid){
+     await client.query("INSERT INTO wallet_accounts(member_id,balance_kes) VALUES($1,$2) ON CONFLICT(member_id) DO UPDATE SET balance_kes=wallet_accounts.balance_kes+EXCLUDED.balance_kes,updated_at=NOW()",[req.member.id,Number(row.amount_kes)]);
+     await client.query("UPDATE wallet_transactions SET status='confirmed',provider='Safaricom C2B Till',provider_reference=$1,confirmed_at=NOW() WHERE id=$2 AND status='pending'",[receiptNumber,transactionId]);
+     await client.query("UPDATE mpesa_c2b_receipts SET transaction_id=$1,status='confirmed',matched_at=NOW() WHERE receipt_number=$2",[transactionId,receiptNumber]);
+     await client.query("INSERT INTO security_notifications(member_id,event_type,details) VALUES($1,'wallet.deposit.confirmed',$2)",[req.member.id,JSON.stringify({transactionId,receipt:receiptNumber,amountKes:Number(row.amount_kes),provider:"Safaricom C2B Till"})]);
+     automaticallyCredited=true;
+    }
+   }
+  }
+  await client.query("INSERT INTO audit_events(actor_id,action,target_id,details) VALUES($1,'payment.manual.receipt.submitted',$2,$3)",[req.member.id,String(transactionId),JSON.stringify({receiptNumber,payerPhoneLast4:normalizedPhone?normalizedPhone.slice(-4):null,provider:row.provider,automaticallyCredited})]);
   await client.query("COMMIT");
-  res.status(201).json({message:"M-Pesa receipt recorded for finance review. Your membership or Live/Night pass remains locked until the payment is independently verified.",transactionId,receiptNumber});
+  res.status(201).json({message:automaticallyCredited?"Safaricom confirmed this receipt. Your wallet has been credited automatically.":"Receipt recorded. Wallet credit will happen automatically when Safaricom confirms the matching payment; otherwise Finance must verify it.",transactionId,receiptNumber,automaticallyCredited});
  }catch(e){await client.query("ROLLBACK").catch(()=>{});if(e.code==="23505")return res.status(409).json({error:"That M-Pesa receipt has already been submitted. Contact support if you believe this is an error."});console.error("manual payment receipt recording failed",e.message);res.status(500).json({error:"Could not record the M-Pesa receipt."})}
  finally{client.release()}
 });
@@ -1117,15 +1136,20 @@ app.post("/api/webhooks/c2b/confirm/:token",async(req,res)=>{
   let candidate=null;
   const refId=billRef.match(/^PATA-?(\d+)$/i)?.[1];
   const payerPhone=normalizeMpesaPhone(p.MSISDN);
-  if(refId){
+  // Match a receipt submitted before the Safaricom callback arrives.
+  if(payerPhone){
+   const byReceipt=await client.query("SELECT t.id,t.member_id,t.kind,t.amount_kes,t.status,t.provider FROM wallet_transactions t WHERE t.provider='mpesa_till' AND t.status='pending' AND t.amount_kes=$1 AND UPPER(t.metadata->'manualReceipt'->>'receiptNumber')=$2 AND t.metadata->'manualReceipt'->>'payerPhone'=$3 FOR UPDATE",[amount,receipt,payerPhone]);
+   if(byReceipt.rowCount===1)candidate=byReceipt.rows[0];
+  }
+  if(!candidate&&refId){
    const q=await client.query("SELECT t.id,t.member_id,t.kind,t.amount_kes,t.status,t.provider FROM wallet_transactions t JOIN members m ON m.id=t.member_id WHERE t.id=$1 AND t.provider='mpesa_till' AND t.status='pending' AND ($2::text IS NULL OR m.phone_e164=$2) FOR UPDATE OF t",[Number(refId),payerPhone]);
    if(q.rowCount&&Number(q.rows[0].amount_kes)===amount)candidate=q.rows[0];
-  }else if(payerPhone){
+  }else if(!candidate&&payerPhone){
    // Till callbacks often omit BillRefNumber. A verified payer phone plus exact amount
    // can identify the pending purchase without asking the member to type a receipt.
    const q=await client.query("SELECT t.id,t.member_id,t.kind,t.amount_kes,t.status,t.provider FROM wallet_transactions t JOIN members m ON m.id=t.member_id WHERE t.provider='mpesa_till' AND t.status='pending' AND t.amount_kes=$1 AND m.phone_e164=$2 AND t.created_at>NOW()-INTERVAL '30 minutes' ORDER BY t.created_at FOR UPDATE OF t",[amount,payerPhone]);
    if(q.rowCount===1)candidate=q.rows[0];
-  }else{
+  }else if(!candidate){
    // Only use amount-only matching when Safaricom omitted the payer number too,
    // and only when exactly one pending Till purchase has that amount.
    const q=await client.query("SELECT id,member_id,kind,amount_kes,status,provider FROM wallet_transactions WHERE provider='mpesa_till' AND status='pending' AND amount_kes=$1 AND created_at>NOW()-INTERVAL '30 minutes' ORDER BY created_at FOR UPDATE",[amount]);
