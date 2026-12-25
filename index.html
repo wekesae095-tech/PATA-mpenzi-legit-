@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#09070b"><meta name="description" content="Pata Mpenzi Legit — Love, Chat, Connect, Belong"><meta name="app-build" content="pata-main-release-2026-12-23-three-choice-entry-v23">
+<meta name="theme-color" content="#09070b"><meta name="description" content="Pata Mpenzi Legit — Love, Chat, Connect, Belong"><meta name="app-build" content="pata-main-release-2026-12-25-auto-update-v24">
 <title>Pata Mpenzi Legit ❤️</title>
 <link rel="manifest" href="./manifest.webmanifest"><link rel="icon" href="./icons/pata-icon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="./icons/pata-icon.svg">
 <style>
@@ -1483,15 +1483,28 @@ if("serviceWorker" in navigator && location.protocol.startsWith("http")) navigat
 
 <script id="force-latest-installed-shell">
 (()=>{if(!("serviceWorker" in navigator)||!location.protocol.startsWith("http"))return;
- let reloading=false;
+ let reloading=false,lastCheck=0;
+ const checkForUpdate=async(force=false)=>{
+  const now=Date.now();
+  if(!force&&now-lastCheck<60000)return;
+  lastCheck=now;
+  try{
+   let reg=await navigator.serviceWorker.getRegistration();
+   if(!reg)reg=await navigator.serviceWorker.register("./sw.js",{updateViaCache:"none"});
+   await reg.update();
+  }catch(error){console.warn("Pata update check:",error);}
+ };
  navigator.serviceWorker.addEventListener("controllerchange",()=>{
-  if(reloading)return;reloading=true;
-  try{if(sessionStorage.getItem("pata-shell-v22-reloaded"))return;sessionStorage.setItem("pata-shell-v22-reloaded","1");}catch(e){}
+  if(reloading)return;
+  reloading=true;
   location.reload();
  });
- navigator.serviceWorker.getRegistration().then(reg=>{
-  if(reg)reg.update().catch(()=>{});
- }).catch(()=>{});
+ checkForUpdate(true);
+ setInterval(()=>checkForUpdate(),5*60*1000);
+ window.addEventListener("focus",()=>checkForUpdate());
+ document.addEventListener("visibilitychange",()=>{
+  if(document.visibilityState==="visible")checkForUpdate();
+ });
 })();
 </script>
 
