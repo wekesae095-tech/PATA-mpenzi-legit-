@@ -58,7 +58,7 @@ app.use(cors({ origin(origin, callback) {
 app.use(express.json({ limit: "20kb" }));
 app.use((req,res,next)=>{
   if (["POST","PUT","PATCH","DELETE"].includes(req.method)) {
-    const providerCallback=!req.get("origin")&&["/api/webhooks/didit","/api/webhooks/mpesa/stk"].includes(req.path);
+    const providerCallback=!req.get("origin")&&["/api/webhooks/didit","/api/webhooks/mpesa/stk","/api/webhooks/c2b/confirm","/api/webhooks/c2b/validate"].includes(req.path);
     if (!providerCallback&&!isAllowedOrigin(req.get("origin"))) return res.status(403).json({error:"Request origin not allowed."});
   }
   next();
@@ -398,6 +398,7 @@ await pool.query("ALTER TABLE wallet_transactions ADD COLUMN IF NOT EXISTS mpesa
 await pool.query("ALTER TABLE wallet_transactions ADD COLUMN IF NOT EXISTS mpesa_merchant_request_id TEXT");
 await pool.query("ALTER TABLE wallet_transactions ADD COLUMN IF NOT EXISTS mpesa_phone_number TEXT");
 await pool.query("CREATE UNIQUE INDEX IF NOT EXISTS wallet_transactions_mpesa_checkout_idx ON wallet_transactions(mpesa_checkout_request_id) WHERE mpesa_checkout_request_id IS NOT NULL");
+await pool.query(`CREATE TABLE IF NOT EXISTS mpesa_c2b_receipts (receipt_number TEXT PRIMARY KEY, amount_kes BIGINT NOT NULL, business_shortcode TEXT NOT NULL, bill_reference TEXT, payer_msisdn TEXT, payload JSONB NOT NULL DEFAULT '{}'::jsonb, transaction_id BIGINT REFERENCES wallet_transactions(id), status TEXT NOT NULL DEFAULT 'received' CHECK(status IN ('received','unmatched','confirmed')), received_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), matched_at TIMESTAMPTZ)`);
 
 await pool.query("ALTER TABLE verification_requests ADD COLUMN IF NOT EXISTS didit_session_id TEXT");
 await pool.query("CREATE UNIQUE INDEX IF NOT EXISTS verification_requests_didit_session_idx ON verification_requests(didit_session_id) WHERE didit_session_id IS NOT NULL");
@@ -1093,6 +1094,75 @@ app.post("/api/payments/mpesa/stk-push-transaction",requireAuth,async(req,res)=>
  }catch(e){console.error("M-Pesa transaction STK initiation failed",e.message);return res.status(502).json({error:"Safaricom could not start the payment request. No wallet funds or pass access were activated."});}
 });
 
+
+// Safaricom C2B callbacks: direct Buy Goods Till payments can be reconciled without member-entered receipt codes.
+app.post("/api/webhooks/c2b/validate",async(req,res)=>{
+ const p=req.body||{};
+ const valid=String(p.BusinessShortCode||"")===String(process.env.MPESA_SHORTCODE||"1951587")&&Number(p.TransAmount)>0;
+ return res.status(200).json({ResultCode:valid?0:1,ResultDesc:valid?"Accepted":"Invalid merchant or amount"});
+});
+app.post("/api/webhooks/c2b/confirm",async(req,res)=>{
+ const p=req.body||{},receipt=String(p.TransID||"").trim().toUpperCase(),shortcode=String(p.BusinessShortCode||""),amount=Number(p.TransAmount),billRef=String(p.BillRefNumber||"").trim();
+ if(!/^[A-Z0-9]{8,12}$/.test(receipt)||shortcode!==String(process.env.MPESA_SHORTCODE||"1951587")||!Number.isSafeInteger(amount)||amount<1)return res.status(200).json({ResultCode:0,ResultDesc:"Invalid or unsupported payment notification."});
+ const client=await pool.connect();
+ try{
+  await client.query("BEGIN");
+  await client.query("INSERT INTO mpesa_c2b_receipts(receipt_number,amount_kes,business_shortcode,bill_reference,payer_msisdn,payload,status) VALUES($1,$2,$3,$4,$5,$6,'received') ON CONFLICT(receipt_number) DO NOTHING",[receipt,amount,shortcode,billRef||null,String(p.MSISDN||""),JSON.stringify(p)]);
+  const prior=await client.query("SELECT transaction_id,status FROM mpesa_c2b_receipts WHERE receipt_number=$1 FOR UPDATE",[receipt]);
+  if(prior.rows[0]?.status==="confirmed"){await client.query("COMMIT");return res.status(200).json({ResultCode:0,ResultDesc:"Payment already processed."});}
+  let candidate=null;
+  const refId=billRef.match(/^PATA-?(\d+)$/i)?.[1];
+  if(refId){
+   const q=await client.query("SELECT id,member_id,kind,amount_kes,status,provider FROM wallet_transactions WHERE id=$1 AND provider='mpesa_till' AND status='pending' FOR UPDATE",[Number(refId)]);
+   if(q.rowCount&&Number(q.rows[0].amount_kes)===amount)candidate=q.rows[0];
+  }else{
+   const q=await client.query("SELECT id,member_id,kind,amount_kes,status,provider FROM wallet_transactions WHERE provider='mpesa_till' AND status='pending' AND amount_kes=$1 AND created_at>NOW()-INTERVAL '30 minutes' ORDER BY created_at FOR UPDATE",[amount]);
+   if(q.rowCount===1)candidate=q.rows[0];
+  }
+  if(!candidate){
+   await client.query("UPDATE mpesa_c2b_receipts SET status='unmatched' WHERE receipt_number=$1",[receipt]);
+   await client.query("COMMIT");
+   return res.status(200).json({ResultCode:0,ResultDesc:"Payment safely received; automatic matching is pending reconciliation."});
+  }
+  if(candidate.kind==="deposit"){
+   await client.query("INSERT INTO wallet_accounts(member_id,balance_kes) VALUES($1,$2) ON CONFLICT(member_id) DO UPDATE SET balance_kes=wallet_accounts.balance_kes+EXCLUDED.balance_kes,updated_at=NOW()",[candidate.member_id,amount]);
+   await client.query("UPDATE wallet_transactions SET status='confirmed',provider='Safaricom C2B Till',provider_reference=$1,confirmed_at=NOW() WHERE id=$2 AND status='pending'",[receipt,candidate.id]);
+  }else if(candidate.kind==="subscription"){
+   const sub=await client.query("SELECT id,member_id,plan_key FROM subscriptions WHERE payment_transaction_id=$1 AND status='pending' FOR UPDATE",[candidate.id]);
+   if(!sub.rowCount){await client.query("UPDATE mpesa_c2b_receipts SET status='unmatched' WHERE receipt_number=$1",[receipt]);await client.query("COMMIT");return res.status(200).json({ResultCode:0,ResultDesc:"No pending subscription matched this payment."});}
+   await client.query("UPDATE wallet_transactions SET status='confirmed',provider='Safaricom C2B Till',provider_reference=$1,confirmed_at=NOW() WHERE id=$2 AND status='pending'",[receipt,candidate.id]);
+   const active=await client.query("UPDATE subscriptions AS target SET status='active',starts_at=GREATEST(NOW(),COALESCE((SELECT MAX(s.ends_at) FROM subscriptions s WHERE s.member_id=target.member_id AND s.status='active' AND s.ends_at>NOW()),NOW())),ends_at=GREATEST(NOW(),COALESCE((SELECT MAX(s.ends_at) FROM subscriptions s WHERE s.member_id=target.member_id AND s.status='active' AND s.ends_at>NOW()),NOW()))+(CASE target.plan_key WHEN 'africa_6h' THEN 6 WHEN 'africa_24h' THEN 24 WHEN 'africa_weekly' THEN 168 WHEN 'africa_vip_weekly' THEN 168 WHEN 'africa_monthly' THEN 720 WHEN 'international_6h' THEN 6 WHEN 'international_24h' THEN 24 WHEN 'international_weekly' THEN 168 WHEN 'international_vip_weekly' THEN 168 WHEN 'international_monthly' THEN 720 ELSE 0 END)*INTERVAL '1 hour' WHERE target.payment_transaction_id=$1 AND target.status='pending' RETURNING id",[candidate.id]);
+   if(!active.rowCount)throw Error("Subscription activation did not update.");
+  }else if(candidate.kind==="live_pass"){
+   const order=await client.query("SELECT * FROM live_pass_orders WHERE transaction_id=$1 AND status='pending' FOR UPDATE",[candidate.id]);
+   if(!order.rowCount){await client.query("UPDATE mpesa_c2b_receipts SET status='unmatched' WHERE receipt_number=$1",[receipt]);await client.query("COMMIT");return res.status(200).json({ResultCode:0,ResultDesc:"No pending Live/Night pass matched this payment."});}
+   const pass=order.rows[0];
+   await client.query("UPDATE wallet_transactions SET status='confirmed',provider='Safaricom C2B Till',provider_reference=$1,confirmed_at=NOW() WHERE id=$2 AND status='pending'",[receipt,candidate.id]);
+   await client.query("INSERT INTO member_live_passes(member_id,room_type,pass_role,starts_at,ends_at,transaction_id) VALUES($1,$2,$3,NOW(),NOW()+($4::int*INTERVAL '1 second'),$5)",[pass.member_id,pass.room_type,pass.pass_role,pass.duration_seconds,candidate.id]);
+   await client.query("UPDATE live_pass_orders SET status='active' WHERE id=$1 AND status='pending'",[pass.id]);
+  }else{
+   await client.query("UPDATE mpesa_c2b_receipts SET status='unmatched' WHERE receipt_number=$1",[receipt]);await client.query("COMMIT");return res.status(200).json({ResultCode:0,ResultDesc:"Payment type requires reconciliation."});
+  }
+  await client.query("UPDATE mpesa_c2b_receipts SET transaction_id=$1,status='confirmed',matched_at=NOW() WHERE receipt_number=$2",[candidate.id,receipt]);
+  await client.query("INSERT INTO security_notifications(member_id,event_type,details) VALUES($1,'payment.c2b.confirmed',$2)",[candidate.member_id,JSON.stringify({transactionId:candidate.id,receipt,amountKes:amount})]);
+  await client.query("INSERT INTO audit_events(actor_id,action,target_id,details) VALUES(NULL,'payment.mpesa.c2b.confirmed',$1,$2)",[String(candidate.id),JSON.stringify({receipt,amountKes:amount,shortcode})]);
+  await client.query("COMMIT");
+  return res.status(200).json({ResultCode:0,ResultDesc:"Payment confirmed and account updated."});
+ }catch(e){await client.query("ROLLBACK").catch(()=>{});console.error("C2B confirmation processing failed",e.message);return res.status(200).json({ResultCode:0,ResultDesc:"Payment notification received for safe reconciliation."});}
+ finally{client.release();}
+});
+app.post("/api/admin/payments/register-c2b",requireAuth,async(req,res)=>{
+ if(!req.member.is_admin)return res.status(403).json({error:"Owner or administrator access required."});
+ if(String(process.env.MPESA_ENVIRONMENT||"").toLowerCase()!=="production"||!process.env.MPESA_SHORTCODE||!process.env.MPESA_CONSUMER_KEY||!process.env.MPESA_CONSUMER_SECRET)return res.status(503).json({error:"Daraja production approval, shortcode and production credentials are required before registering C2B URLs."});
+ try{
+  const {token,base}=await mpesaAccessToken();
+  const response=await fetch(base+"/mpesa/c2b/v2/registerurl",{method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},body:JSON.stringify({ShortCode:String(process.env.MPESA_SHORTCODE),ResponseType:"Completed",ConfirmationURL:API_ORIGIN+"/api/webhooks/c2b/confirm",ValidationURL:API_ORIGIN+"/api/webhooks/c2b/validate"})});
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok||String(data.ResponseCode)!=="0")return res.status(502).json({error:"Safaricom did not confirm C2B URL registration.",providerResponse:data});
+  await audit(req.member.id,"payment.mpesa.c2b.urls_registered",String(process.env.MPESA_SHORTCODE),{confirmationUrl:API_ORIGIN+"/api/webhooks/c2b/confirm"});
+  return res.json({registered:true,message:"Safaricom accepted C2B callback URL registration.",responseCode:data.ResponseCode});
+ }catch(e){console.error("C2B URL registration failed",e.message);return res.status(502).json({error:"Could not register C2B URLs with Safaricom."});}
+});
 app.post("/api/webhooks/mpesa/stk",async(req,res)=>{
  const callback=req.body?.Body?.stkCallback;
  if(!callback?.CheckoutRequestID)return res.status(400).json({error:"Invalid Safaricom callback."});
