@@ -175,12 +175,19 @@ function renderRows(section,rows){
       ?"Confirm only if the receipt, exact amount and Till/Pochi destination match the official M-Pesa statement. This credits the wallet or activates the purchased membership or Live/Night pass."
       :"Reject this receipt only if it is invalid, duplicated or not found in the official M-Pesa statement.";
      if(!confirm(instruction))return;
+     let statementReceiptNumber="",statementAmountKes="";
+     if(decision==="confirm"){
+      statementReceiptNumber=prompt("Enter the exact M-Pesa receipt code shown on the official statement:","");
+      if(statementReceiptNumber===null)return;
+      statementAmountKes=prompt("Enter the exact whole-number amount in KSh shown on the official statement:","");
+      if(statementAmountKes===null)return;
+     }
      const note=prompt("Finance review note (minimum 8 characters):","");
      if(note===null)return;
      const button=td.querySelector("[data-decision='"+decision+"']");
      if(button)button.disabled=true;
      try{
-      const response=await fetch(ADMIN_API+"/api/admin/payments/"+encodeURIComponent(row.id)+"/manual-review",{method:"POST",credentials:"include",headers:{"Content-Type":"application/json"},body:JSON.stringify({decision,note,confirmedAgainstStatement:decision==="confirm"})});
+      const response=await fetch(ADMIN_API+"/api/admin/payments/"+encodeURIComponent(row.id)+"/manual-review",{method:"POST",credentials:"include",headers:{"Content-Type":"application/json"},body:JSON.stringify({decision,note,confirmedAgainstStatement:decision==="confirm",statementReceiptNumber,statementAmountKes})});
       const data=await response.json().catch(()=>({}));
       if(!response.ok)throw new Error(data.error||"Could not review payment receipt.");
       alert(data.message||"Payment receipt reviewed.");
