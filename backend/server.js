@@ -11,7 +11,7 @@ import { base32Encode, verifyTotp } from "./security.js";
 import { CALL_MAX_SECONDS, callRoomName, callSecondsRemaining } from "./call-policy.js";
 import { isValidRecipientId, normalizeMessageBody } from "./message-policy.js";
 import { AccessToken, RoomServiceClient } from "livekit-server-sdk";
-import { normalizeMpesaPhone, isMatchingMpesaStkSuccess } from "./mpesa.js";
+import { normalizeMpesaPhone, isMatchingMpesaStkSuccess, isMatchingMpesaStkQuery } from "./mpesa.js";
 import { supportRisk } from "./support-policy.js";
 import { supportAssistantReply, isSupportAIConfigured } from "./support-assistant.js";
 import { isMemberVerificationApproved, canApproveVerification, areProviderFaceMatchesApproved } from "./verification-policy.js";
@@ -1122,7 +1122,7 @@ app.post("/api/webhooks/mpesa/stk",async(req,res)=>{
   const password=Buffer.from(shortcode+passkey+timestamp).toString("base64");
   const query=await fetch(base+"/mpesa/stkpushquery/v1/query",{method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},body:JSON.stringify({BusinessShortCode:shortcode,Password:password,Timestamp:timestamp,CheckoutRequestID:String(callback.CheckoutRequestID)})});
   const verified=await query.json().catch(()=>({}));
-  if(!query.ok||String(verified.ResultCode)!=="0")throw Error("Safaricom transaction status query did not confirm a successful payment.");
+  if(!query.ok||!isMatchingMpesaStkQuery({response:verified,checkoutRequestId:callback.CheckoutRequestID}))throw Error("Safaricom transaction status query did not confirm this exact checkout.");
   const client=await pool.connect();
   try{
    await client.query("BEGIN");
