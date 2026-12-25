@@ -1066,6 +1066,33 @@ app.post("/api/payments/mpesa/stk-push",requireAuth,async(req,res)=>{
   return res.status(502).json({error:"Safaricom could not start the payment request. No subscription was activated."});
  }
 });
+
+app.post("/api/payments/mpesa/stk-push-transaction",requireAuth,async(req,res)=>{
+ const transactionId=Number(req.body?.transactionId),phone=normalizeMpesaPhone(req.body?.phoneNumber);
+ if(!Number.isSafeInteger(transactionId)||transactionId<1)return res.status(400).json({error:"Choose a valid pending payment request."});
+ if(!phone)return res.status(400).json({error:"Enter a valid Kenyan Safaricom number, for example 0712345678."});
+ const shortcode=process.env.MPESA_SHORTCODE||"1951587",passkey=process.env.MPESA_PASSKEY,callback=process.env.MPESA_CALLBACK_URL||API_ORIGIN+"/api/webhooks/mpesa/stk";
+ const productionReady=String(process.env.MPESA_ENVIRONMENT||"sandbox").toLowerCase()==="production"&&!!process.env.MPESA_CONSUMER_KEY&&!!process.env.MPESA_CONSUMER_SECRET&&!!passkey&&!!process.env.MPESA_SHORTCODE&&!!process.env.MPESA_CALLBACK_URL;
+ if(!productionReady)return res.status(503).json({error:"Automatic M-Pesa payments require Safaricom Daraja production approval and configured production credentials. No payment request was sent."});
+ const tx=await pool.query("SELECT id,kind,amount_kes,status,mpesa_checkout_request_id FROM wallet_transactions WHERE id=$1 AND member_id=$2",[transactionId,req.member.id]);
+ if(!tx.rowCount||!["deposit","live_pass"].includes(tx.rows[0].kind)||tx.rows[0].status!=="pending")return res.status(404).json({error:"Pending wallet deposit or Live/Night pass payment not found."});
+ if(tx.rows[0].mpesa_checkout_request_id)return res.status(409).json({error:"An STK payment request already exists for this transaction. Check your M-Pesa messages before retrying."});
+ if(tx.rows[0].kind==="live_pass"){
+  const order=await pool.query("SELECT id FROM live_pass_orders WHERE transaction_id=$1 AND member_id=$2 AND status='pending'",[transactionId,req.member.id]);
+  if(!order.rowCount)return res.status(409).json({error:"No pending Live/Night pass is attached to this payment."});
+ }
+ try{
+  const {token,base}=await mpesaAccessToken(),timestamp=mpesaTimestamp(),password=Buffer.from(shortcode+passkey+timestamp).toString("base64");
+  const response=await fetch(base+"/mpesa/stkpush/v1/processrequest",{method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},body:JSON.stringify({BusinessShortCode:shortcode,Password:password,Timestamp:timestamp,TransactionType:"CustomerBuyGoodsOnline",Amount:Number(tx.rows[0].amount_kes),PartyA:phone,PartyB:shortcode,PhoneNumber:phone,CallBackURL:callback,AccountReference:"PATA"+transactionId,TransactionDesc:tx.rows[0].kind==="deposit"?"Pata Mpenzi wallet deposit":"Pata Mpenzi Live/Night pass"})});
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok||data.ResponseCode!=="0"||!data.CheckoutRequestID)throw Error(data.errorMessage||data.ResponseDescription||"Safaricom did not accept the STK Push request.");
+  const updated=await pool.query("UPDATE wallet_transactions SET mpesa_checkout_request_id=$1,mpesa_merchant_request_id=$2,mpesa_phone_number=$3 WHERE id=$4 AND member_id=$5 AND status='pending' AND mpesa_checkout_request_id IS NULL RETURNING id",[data.CheckoutRequestID,data.MerchantRequestID,phone,transactionId,req.member.id]);
+  if(!updated.rowCount)return res.status(409).json({error:"This payment request changed while Safaricom was processing it. Contact support before paying again."});
+  await audit(req.member.id,"payment.mpesa.stk_requested",String(transactionId),{checkoutRequestId:data.CheckoutRequestID,kind:tx.rows[0].kind,phoneLast4:phone.slice(-4)});
+  return res.status(201).json({transactionId,checkoutRequestId:data.CheckoutRequestID,message:"Safaricom STK Push sent. Enter your M-Pesa PIN. Wallet funds or pass access activate only after Safaricom confirms the exact payment."});
+ }catch(e){console.error("M-Pesa transaction STK initiation failed",e.message);return res.status(502).json({error:"Safaricom could not start the payment request. No wallet funds or pass access were activated."});}
+});
+
 app.post("/api/webhooks/mpesa/stk",async(req,res)=>{
  const callback=req.body?.Body?.stkCallback;
  if(!callback?.CheckoutRequestID)return res.status(400).json({error:"Invalid Safaricom callback."});
@@ -1093,6 +1120,15 @@ app.post("/api/webhooks/mpesa/stk",async(req,res)=>{
    const locked=await client.query("SELECT * FROM wallet_transactions WHERE id=$1 FOR UPDATE",[tx.rows[0].id]);
    if(locked.rows[0].status==="confirmed"){await client.query("COMMIT");return res.status(200).json({ResultCode:0,ResultDesc:"Already confirmed."});}
    if(locked.rows[0].status!=="pending"){await client.query("ROLLBACK");return res.status(200).json({ResultCode:0,ResultDesc:"Payment is no longer pending."});}
+
+   if(locked.rows[0].kind==="deposit"){
+    await client.query("INSERT INTO wallet_accounts(member_id,balance_kes) VALUES($1,$2) ON CONFLICT(member_id) DO UPDATE SET balance_kes=wallet_accounts.balance_kes+EXCLUDED.balance_kes,updated_at=NOW()",[locked.rows[0].member_id,Number(locked.rows[0].amount_kes)]);
+    await client.query("UPDATE wallet_transactions SET status='confirmed',provider='Safaricom Daraja STK Push',provider_reference=$1,confirmed_at=NOW() WHERE id=$2 AND status='pending'",[receipt,tx.rows[0].id]);
+    await client.query("INSERT INTO security_notifications(member_id,event_type,details) VALUES($1,'wallet.deposit.confirmed',$2)",[locked.rows[0].member_id,JSON.stringify({transactionId:tx.rows[0].id,receipt,amountKes:amount,provider:"Safaricom Daraja STK Push"})]);
+    await client.query("INSERT INTO audit_events(actor_id,action,target_id,details) VALUES(NULL,'wallet.deposit.mpesa.confirmed',$1,$2)",[String(tx.rows[0].id),JSON.stringify({receipt,amountKes:amount,checkoutRequestId:callback.CheckoutRequestID})]);
+    await client.query("COMMIT");
+    return res.status(200).json({ResultCode:0,ResultDesc:"Payment confirmed and wallet credited."});
+   }
    const liveOrder=await client.query("SELECT * FROM live_pass_orders WHERE transaction_id=$1 AND status='pending' FOR UPDATE",[tx.rows[0].id]);
    if(liveOrder.rowCount){
     const pass=liveOrder.rows[0];
