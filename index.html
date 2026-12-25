@@ -944,7 +944,7 @@ if(authPanel&&welcomePanel){mainApp.insertBefore(authPanel,welcomePanel);welcome
 const journey=document.createElement("nav");
 journey.className="journey-nav";
 journey.setAttribute("aria-label","Main app pages");
-journey.innerHTML='<button type="button" data-page="profile"><span>👤</span><b>Profile</b></button><button type="button" data-page="massage"><span>💆</span><b>Massage</b></button><button type="button" data-page="wallet"><span>👛</span><b>Wallet</b></button><button type="button" data-page="plans"><span>💎</span><b>Subscription</b></button><button type="button" data-page="gifts"><span>🎁</span><b>Gifts</b></button><button type="button" data-page="discovery" class="active"><span>💞</span><b>Discovery</b></button><button type="button" data-page="chats"><span>💬</span><b>Messages</b></button><button type="button" data-page="calls"><span>📞</span><b>Calls</b></button><button type="button" data-page="live"><span>🔴</span><b>Live</b></button><button type="button" data-page="night"><span>🌙</span><b>Night</b></button>';
+journey.innerHTML='<button type="button" data-page="discovery" class="active"><span>💞</span><b>Discover</b></button><button type="button" data-page="massage"><span>💆</span><b>Massage</b></button><button type="button" data-page="chats"><span>💬</span><b>Messages</b></button><button type="button" data-page="live"><span>🔴</span><b>Live</b></button><button type="button" data-page="night"><span>🌙</span><b>Night</b></button><button type="button" data-page="wallet"><span>👛</span><b>Wallet</b></button><button type="button" data-page="gifts"><span>🎁</span><b>Gifts</b></button><button type="button" data-page="plans"><span>💎</span><b>Plans</b></button><button type="button" data-page="profile"><span>👤</span><b>Profile</b></button>';
 authPanel.insertAdjacentElement("afterend",journey);
 const memberHub=document.createElement("section");
 memberHub.id="member-hub";memberHub.className="room";memberHub.style.display="none";
@@ -1961,7 +1961,7 @@ body.authenticated .page-flip-enter{animation:pataPageFlipIn .24s ease both}
 </style>
 <script id="pata-swipe-page-flip">
 (()=> {
- const pages=[["discovery","Discovery"],["massage","Massage"],["wallet","Wallet"],["plans","Subscription"],["gifts","Gifts"],["chats","Messages"],["calls","Calls"],["live","Live Streaming"],["night","Night Session"],["profile","Profile"]];
+ const pages=[["discovery","Page 1 · Discover & Message"],["live","Page 2 · Live Streaming & Night Session"]];
  const main=document.querySelector("main.app"),nav=document.querySelector(".journey-nav");
  if(!main||!nav||document.getElementById("page-flip-controls"))return;
  const controls=document.createElement("div");controls.id="page-flip-controls";controls.hidden=true;
@@ -1969,8 +1969,8 @@ body.authenticated .page-flip-enter{animation:pataPageFlipIn .24s ease both}
  nav.insertAdjacentElement("afterend",controls);
  let current="discovery",startX=0,startY=0,eligible=false;
  const title=controls.querySelector("#page-flip-title"),prev=controls.querySelector("#page-flip-prev"),next=controls.querySelector("#page-flip-next");
- const index=()=>Math.max(0,pages.findIndex(p=>p[0]===current));
- function update(){const i=index();title.textContent=pages[i][1]+" · "+(i+1)+"/"+pages.length;prev.disabled=i===0;next.disabled=i===pages.length-1;controls.hidden=!document.body.classList.contains("authenticated");}
+ const index=()=>current==="live"||current==="night"?1:0;
+ function update(){const i=index();title.textContent=pages[i][1];prev.disabled=i===0;next.disabled=i===pages.length-1;controls.hidden=!document.body.classList.contains("authenticated");}
  function go(i){
   if(i<0||i>=pages.length||!document.body.classList.contains("authenticated"))return;
   current=pages[i][0];
@@ -2018,4 +2018,28 @@ body.authenticated.page-discovery #discovery-id-space>h3{font-size:14px}
 body.authenticated.page-discovery #discovery-id-space>p{font-size:12px}
 </style>
 
+
+<style id="pata-two-flip-page-refresh">
+/* Two clear page-flips; the left navigation remains available on every member page. */
+body.authenticated #page-flip-controls{margin:10px 0 14px;padding:8px 10px;border-color:#d8ae63;background:linear-gradient(120deg,#291426,#100b13)}
+#page-flip-title{font:italic 15px Georgia,serif;color:#ffe1a1}
+#page-flip-hint{display:none}
+body.authenticated .journey-nav button[data-page="discovery"],body.authenticated .journey-nav button[data-page="massage"],body.authenticated .journey-nav button[data-page="chats"],body.authenticated .journey-nav button[data-page="live"],body.authenticated .journey-nav button[data-page="night"]{border-color:#d8ae6344}
+body.authenticated .journey-nav button[data-page="live"],body.authenticated .journey-nav button[data-page="night"]{background:linear-gradient(145deg,#301a31,#130d18)}
+/* Clean digital dashboard: keep the working controls, remove roadmap and repeated guidance blocks. */
+body.flow-mode #interactive-dating>.roadmap-wrap,body.flow-mode #interactive-dating>.discovery-trust,body.flow-mode #interactive-dating>.flow-note{display:none!important}
+body.flow-mode #interactive-dating{padding-top:16px}
+body.flow-mode #interactive-dating .discovery-welcome{padding:22px 20px;margin-bottom:14px}
+body.flow-mode #interactive-dating .discovery-welcome p{display:none}
+body.flow-mode .journey-nav{scrollbar-width:thin}
+/* Full-screen live canvas; controls float over the video instead of shrinking it into a card. */
+#live-media.pata-live-fullscreen{position:fixed!important;inset:0!important;z-index:2500!important;display:block!important;width:100vw!important;height:100dvh!important;max-width:none!important;margin:0!important;padding:0!important;border:0!important;border-radius:0!important;background:#050407!important;overflow:hidden!important}
+#live-media.pata-live-fullscreen #live-video-grid{position:absolute!important;inset:0!important;display:grid!important;grid-template-columns:1fr!important;grid-template-rows:1fr!important;gap:0!important;background:#050407!important}
+#live-media.pata-live-fullscreen #live-video-grid video{width:100%!important;height:100%!important;max-height:none!important;object-fit:contain!important;border-radius:0!important;background:#050407!important}
+#live-media.pata-live-fullscreen #live-media-controls{position:absolute!important;left:12px!important;right:12px!important;bottom:12px!important;z-index:3!important;justify-content:center!important;padding:10px;border-radius:18px;background:#09070bd9!important;backdrop-filter:blur(12px)}
+#live-media.pata-live-fullscreen #live-media-controls button{min-height:44px}
+#live-media.pata-live-fullscreen #live-chat-overlay{position:absolute;left:12px;bottom:88px;z-index:4;width:min(330px,calc(100vw - 24px));max-height:34dvh;display:flex;flex-direction:column;gap:7px;padding:10px;border:1px solid #d8ae6377;border-radius:16px;background:#09070bbd;backdrop-filter:blur(12px)}
+#live-chat-overlay[hidden]{display:none!important}#live-chat-feed{overflow:auto;min-height:30px;max-height:22dvh;display:flex;flex-direction:column;gap:5px;font-size:13px;color:#fff}#live-chat-form{display:flex;gap:6px}#live-chat-input{min-width:0;flex:1;background:#1a111d;color:white;border:1px solid #80506a;border-radius:10px;padding:9px}#live-chat-form button,#live-gift-tray button{border:1px solid #d8ae63;border-radius:10px;background:#4b1c39;color:#fff;padding:8px 10px;font-weight:700}#live-gift-tray{display:flex;gap:5px;flex-wrap:wrap}#live-gift-tray button{padding:6px 8px;font-size:12px}
+#live-media.pata-live-fullscreen #live-exit-fullscreen{position:absolute;right:12px;top:12px;z-index:5;border:1px solid #d8ae63;border-radius:22px;padding:9px 13px;background:#09070bdc;color:#fff}
+</style>
 </body></html>
