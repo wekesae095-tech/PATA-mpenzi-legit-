@@ -35,5 +35,5 @@ test("manual receipt claims serialize by normalized receipt code before duplicat
   const lock = route.indexOf("pg_advisory_xact_lock(hashtext($1))");
   const duplicate = route.indexOf("UPPER(metadata->'manualReceipt'->>'receiptNumber')=$1");
   assert.ok(lock >= 0 && duplicate > lock, "receipt lock must precede normalized duplicate lookup");
-  assert.match(route, /e\\.code===\"23505\"/);
+  assert.ok(route.includes('e.code==="23505"'));
 });
