@@ -6,6 +6,7 @@ export function getIntegrationStatus(env = process.env) {
     env.MPESA_CONSUMER_SECRET,
     env.MPESA_PASSKEY,
     env.MPESA_SHORTCODE,
+    env.MPESA_STORE_NUMBER,
     env.MPESA_CALLBACK_URL
   ].every(present);
   const diditConfigured = [env.DIDIT_API_KEY, env.DIDIT_WORKFLOW_ID, env.DIDIT_WEBHOOK_SECRET].every(present);
