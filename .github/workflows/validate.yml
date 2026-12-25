@@ -275,10 +275,17 @@ jobs:
             if (selectedRow?.sort_order !== 0 || previousRow?.sort_order !== 1) throw new Error("Selected Discovery photo was not saved as the first photo");
             const discovery = await call("/api/discovery", { token });
             if (discovery.response.status !== 403 || discovery.data.code !== "MEMBER_VERIFICATION_REQUIRED") throw new Error("Unverified account was not kept behind the verification gate");
-            const wrongPassword = await call("/api/auth/login", {
-              method: "POST", body: { identifier, password: "DefinitelyWrong-" + process.env.GITHUB_RUN_ID }
-            });
-            if (wrongPassword.response.status !== 401) throw new Error("Incorrect password was not rejected");
+            let wrongPassword;
+            for (let attempt = 0; attempt < 5; attempt++) {
+              wrongPassword = await call("/api/auth/login", {
+                method: "POST", body: { identifier, password: "DefinitelyWrong-" + process.env.GITHUB_RUN_ID }
+              });
+              if (![502, 503, 504].includes(wrongPassword.response.status)) break;
+              await new Promise(resolve => setTimeout(resolve, 5000));
+            }
+            if (wrongPassword.response.status !== 401) {
+              throw new Error(`Incorrect password was not rejected: HTTP ${wrongPassword.response.status} ${wrongPassword.data.error || ""}`);
+            }
             console.log("Production register, login, session restore, profile save, photo-list access and verification gate passed.");
           } catch (error) {
             failure = error;
