@@ -1100,9 +1100,18 @@ app.post("/api/webhooks/mpesa/stk",async(req,res)=>{
   const tx=await pool.query("SELECT * FROM wallet_transactions WHERE mpesa_checkout_request_id=$1",[String(callback.CheckoutRequestID)]);
   if(!tx.rowCount)return res.status(200).json({ResultCode:0,ResultDesc:"Unknown or already processed checkout."});
   if(Number(callback.ResultCode)!==0){
-   await pool.query("UPDATE wallet_transactions SET status='failed' WHERE id=$1 AND status='pending'",[tx.rows[0].id]);
-   await pool.query("UPDATE subscriptions SET status='failed' WHERE payment_transaction_id=$1 AND status='pending'",[tx.rows[0].id]);
-   await pool.query("UPDATE live_pass_orders SET status='failed' WHERE transaction_id=$1 AND status='pending'",[tx.rows[0].id]);
+   const client=await pool.connect();
+   try{
+    await client.query("BEGIN");
+    const locked=await client.query("SELECT status FROM wallet_transactions WHERE id=$1 FOR UPDATE",[tx.rows[0].id]);
+    if(locked.rowCount&&locked.rows[0].status==="pending"){
+     await client.query("UPDATE wallet_transactions SET status='failed' WHERE id=$1 AND status='pending'",[tx.rows[0].id]);
+     await client.query("UPDATE subscriptions SET status='failed' WHERE payment_transaction_id=$1 AND status='pending'",[tx.rows[0].id]);
+     await client.query("UPDATE live_pass_orders SET status='failed' WHERE transaction_id=$1 AND status='pending'",[tx.rows[0].id]);
+     await client.query("INSERT INTO audit_events(actor_id,action,target_id,details) VALUES(NULL,'payment.mpesa.stk.failed',$1,$2)",[String(tx.rows[0].id),JSON.stringify({checkoutRequestId:callback.CheckoutRequestID,resultCode:Number(callback.ResultCode)})]);
+    }
+    await client.query("COMMIT");
+   }catch(e){await client.query("ROLLBACK");throw e;}finally{client.release();}
    return res.status(200).json({ResultCode:0,ResultDesc:"Payment not completed."});
   }
   if(!isMatchingMpesaStkSuccess({callback,transaction:tx.rows[0]}))return res.status(400).json({error:"Safaricom callback does not match the original checkout, phone number, amount and receipt."});
