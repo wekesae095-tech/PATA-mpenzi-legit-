@@ -1007,7 +1007,8 @@ app.post("/api/payments/manual/receipt",requireAuth,async(req,res)=>{
   if(row.status!=="pending"){await client.query("ROLLBACK");return res.status(409).json({error:"This payment request is no longer pending."});}
   if(row.kind==="live_pass"){const order=await client.query("SELECT id FROM live_pass_orders WHERE transaction_id=$1 AND status='pending' FOR UPDATE",[transactionId]);if(!order.rowCount){await client.query("ROLLBACK");return res.status(409).json({error:"No pending Live/Night pass is attached to this payment."});}}
   if(meta.manualReceipt?.receiptNumber){await client.query("ROLLBACK");return res.status(409).json({error:"A receipt has already been submitted for this request. Contact support if it is incorrect."});}
-  const duplicate=await client.query("SELECT id FROM wallet_transactions WHERE metadata->'manualReceipt'->>'receiptNumber'=$1 LIMIT 1",[receiptNumber]);
+  await client.query("SELECT pg_advisory_xact_lock(hashtext($1))",["mpesa-receipt:"+receiptNumber]);
+  const duplicate=await client.query("SELECT id FROM wallet_transactions WHERE UPPER(metadata->'manualReceipt'->>'receiptNumber')=$1 LIMIT 1",[receiptNumber]);
   if(duplicate.rowCount){await client.query("ROLLBACK");return res.status(409).json({error:"That M-Pesa receipt has already been submitted. Contact support if you believe this is an error."});}
   const next={...meta,manualReceipt:{receiptNumber,payerPhone:normalizedPhone,submittedAt:new Date().toISOString(),reviewStatus:"awaiting_independent_verification"}};
   await client.query("UPDATE wallet_transactions SET metadata=$1 WHERE id=$2",[JSON.stringify(next),transactionId]);
