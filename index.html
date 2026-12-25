@@ -1978,7 +1978,10 @@ body.authenticated .page-flip-enter{animation:pataPageFlipIn .24s ease both}
  },{passive:true});
  nav.addEventListener("click",e=>{const b=e.target.closest("button[data-page]");if(b){current=b.dataset.page;update()}});
  window.addEventListener("popstate",()=>{const p=location.hash.slice(1);if(pages.some(x=>x[0]===p)){current=p;update()}});
- new MutationObserver(()=>{if(!document.body.classList.contains("authenticated")){controls.hidden=true;return}const b=nav.querySelector("button.active");if(b){current=b.dataset.page;update()}}).observe(document.body,{attributes:true,attributeFilter:["class"]});
+ const syncNavigation=()=>{if(!document.body.classList.contains("authenticated")){controls.hidden=true;return}const b=nav.querySelector("button.active");if(b){current=b.dataset.page;update()}};
+ const navigationObserver=new MutationObserver(syncNavigation);
+ navigationObserver.observe(document.body,{attributes:true,attributeFilter:["class"]});
+ navigationObserver.observe(nav,{subtree:true,attributes:true,attributeFilter:["class","aria-current"]});
  update();
 })();
 </script>
