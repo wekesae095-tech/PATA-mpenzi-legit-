@@ -1995,7 +1995,7 @@ body.authenticated .page-flip-enter{animation:pataPageFlipIn .24s ease both}
   go(index()+(dx<0?1:-1));
  },{passive:true});
  nav.addEventListener("click",e=>{const b=e.target.closest("button[data-page]");if(b){current=b.dataset.page;update()}});
- window.addEventListener("popstate",()=>{const requested=location.hash.slice(1),p=pages.some(x=>x[0]===requested)?requested:"discovery";current=p;nav.querySelectorAll("button[data-page]").forEach(b=>{const active=b.dataset.page===current;b.classList.toggle("active",active);if(active)b.setAttribute("aria-current","page");else b.removeAttribute("aria-current")});showJourneyPage(current);update()});
+ window.addEventListener("popstate",()=>{const requested=location.hash.slice(1),known=Array.from(nav.querySelectorAll("button[data-page]")).some(b=>b.dataset.page===requested),p=known?requested:"discovery";current=p;nav.querySelectorAll("button[data-page]").forEach(b=>{const active=b.dataset.page===current;b.classList.toggle("active",active);if(active)b.setAttribute("aria-current","page");else b.removeAttribute("aria-current")});showJourneyPage(current);update()});
  const syncNavigation=()=>{if(!document.body.classList.contains("authenticated")){controls.hidden=true;return}const b=nav.querySelector("button.active");if(b){current=b.dataset.page;update()}};
  const navigationObserver=new MutationObserver(syncNavigation);
  navigationObserver.observe(document.body,{attributes:true,attributeFilter:["class"]});
