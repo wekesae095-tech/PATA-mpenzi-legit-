@@ -21,3 +21,14 @@ test("creator withdrawal reserves earnings under a row lock before creating a re
   const debit = route.indexOf("UPDATE creator_balances SET available_kes=available_kes-\$1");
   assert.ok(lock >= 0 && debit > lock, "available creator balance must be locked before it is reserved");
 });
+
+test("Finance normalizes and serializes payout references and rejects receipt reuse", () => {
+  const route = server.slice(server.indexOf('app.post("\/api\/admin\/withdrawals\/:id\/review"'), server.indexOf('app.get("\/api\/admin\/staff"'));
+  assert.match(route, /payoutReference\|\|""\)\)\.trim\(\)\.toUpperCase\(\)/);
+  assert.match(route, /\^\[A-Z0-9\]\{8,12\}\$/);
+  const lock = route.indexOf('payout-reference:"+reference');
+  const duplicate = route.indexOf("UPPER(COALESCE(provider_reference");
+  const paid = route.indexOf("UPDATE creator_withdrawal_requests SET status='paid'");
+  assert.ok(lock >= 0 && duplicate > lock && paid > duplicate, "normalize, lock and reject reused references before marking a payout paid");
+  assert.match(route, /manualReceipt.*receiptNumber/);
+});
