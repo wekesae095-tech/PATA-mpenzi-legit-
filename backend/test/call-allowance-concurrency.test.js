@@ -37,3 +37,10 @@ test("manual receipt claims serialize by normalized receipt code before duplicat
   assert.ok(lock >= 0 && duplicate > lock, "receipt lock must precede normalized duplicate lookup");
   assert.ok(route.includes('e.code==="23505"'));
 });
+
+
+test("manual M-Pesa receipt submissions are rate-limited per authenticated member", () => {
+  assert.match(server, /const manualReceiptLimiter = rateLimit\(\{ windowMs: 15 \* 60 \* 1000, limit: 8/);
+  assert.match(server, /app\.post\("\/api\/payments\/manual\/receipt",requireAuth,manualReceiptLimiter,async/);
+  assert.match(server, /Too many receipt submissions/);
+});
