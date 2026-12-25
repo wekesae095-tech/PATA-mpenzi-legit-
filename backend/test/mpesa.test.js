@@ -40,3 +40,12 @@ test("accepts only successful Safaricom callbacks matching the original checkout
   assert.equal(isMatchingMpesaStkSuccess({ callback: { ...callback, CallbackMetadata: { Item: callback.CallbackMetadata.Item.map(x => x.Name === "Amount" ? { ...x, Value: 99 } : x) } }, transaction }), false);
   assert.equal(isMatchingMpesaStkSuccess({ callback: { ...callback, CallbackMetadata: { Item: callback.CallbackMetadata.Item.filter(x => x.Name !== "MpesaReceiptNumber") } }, transaction }), false);
 });
+
+test("requires the Safaricom status query to confirm the exact checkout and successful result", () => {
+  const response = { ResponseCode: "0", CheckoutRequestID: "ws_CO_123", ResultCode: "0" };
+  assert.equal(isMatchingMpesaStkQuery({ response, checkoutRequestId: "ws_CO_123" }), true);
+  assert.equal(isMatchingMpesaStkQuery({ response: { ...response, CheckoutRequestID: "other" }, checkoutRequestId: "ws_CO_123" }), false);
+  assert.equal(isMatchingMpesaStkQuery({ response: { ...response, ResponseCode: "1" }, checkoutRequestId: "ws_CO_123" }), false);
+  assert.equal(isMatchingMpesaStkQuery({ response: { ...response, ResultCode: "1032" }, checkoutRequestId: "ws_CO_123" }), false);
+  assert.equal(isMatchingMpesaStkQuery({ response: { ...response, CheckoutRequestID: undefined }, checkoutRequestId: "ws_CO_123" }), false);
+});
