@@ -20,5 +20,5 @@ test("failed M-Pesa callback settles payment and linked access atomically under 
  assert.match(branch,/payment\.mpesa\.stk\.failed/);
  assert.match(branch,/await client\.query\("COMMIT"\)/);
  assert.match(branch,/await client\.query\("ROLLBACK"\)/);
- assert.match(branch,/finally\{client\.release\(\)\}/);
+ assert.match(branch,/finally\{client\.release\(\);\}/);
 });
