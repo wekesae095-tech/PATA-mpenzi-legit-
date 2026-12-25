@@ -1,5 +1,5 @@
 const CACHE_NAME='pata-shell-v28';
-const APP_SHELL=['./','./index.html','./manifest.webmanifest','./icons/pata-icon.svg'];
+const APP_SHELL=['./','./index.html','./calls.html','./admin.html','./manifest.webmanifest','./icons/pata-icon.svg'];
 self.addEventListener('install',event=>{
   event.waitUntil(caches.open(CACHE_NAME).then(cache=>cache.addAll(APP_SHELL)).then(()=>self.skipWaiting()));
 });
