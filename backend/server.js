@@ -1504,8 +1504,10 @@ app.post("/api/gifts/send",requireAuth,requireMemberVerified,async(req,res)=>{
  const client=await pool.connect();
  try{
   await client.query("BEGIN");
+  // Serialize retries using the same idempotency key before checking or charging.
+  await client.query("SELECT pg_advisory_xact_lock(hashtext($1))",[requestKey]);
   const prior=await client.query("SELECT id,sender_id,creator_id,gift_key,price_kes,creator_share_kes FROM gift_events WHERE request_key=$1 FOR UPDATE",[requestKey]);
-  if(prior.rowCount){const e=prior.rows[0];if(e.sender_id!==req.member.id||e.creator_id!==creatorId||e.gift_key!==giftKey){await client.query("ROLLBACK");return res.status(409).json({error:"Request key was already used for a different gift."})}await client.query("COMMIT");return res.json({gift:e,duplicate:true})}
+  if(prior.rowCount){const e=prior.rows[0];if(e.sender_id!==req.member.id||e.creator_id!==creatorId||e.gift_key!==giftKey){await client.query("ROLLBACK");return res.status(409).json({error:"Request key was already used for a different gift."})}const balance=await client.query("SELECT balance_kes FROM wallet_accounts WHERE member_id=$1",[req.member.id]);await client.query("COMMIT");return res.json({gift:e,duplicate:true,walletBalanceKes:Number(balance.rows[0]?.balance_kes||0),message:"This gift was already processed; no additional charge was made."})}
   const session=await client.query("SELECT id,creator_id,room_type,status FROM live_sessions WHERE id=$1 AND creator_id=$2 AND status='live' FOR UPDATE",[sessionId,creatorId]);
   if(!session.rowCount){await client.query("ROLLBACK");return res.status(404).json({error:"That creator is not currently live in this room."})}
   const catalog=await client.query("SELECT gift_key,name,price_kes,creator_share_kes,night_only FROM gift_catalog WHERE gift_key=$1 AND enabled=TRUE",[giftKey]);
