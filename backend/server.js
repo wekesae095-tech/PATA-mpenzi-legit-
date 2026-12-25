@@ -997,8 +997,8 @@ app.post("/api/payments/manual/receipt",requireAuth,manualReceiptLimiter,async(r
  const transactionId=Number(req.body?.transactionId),receiptNumber=String(req.body?.receiptNumber||"").trim().toUpperCase(),payerPhone=String(req.body?.payerPhone||"").trim();
  if(!Number.isSafeInteger(transactionId)||transactionId<1)return res.status(400).json({error:"Enter the payment request number shown in the app."});
  if(!/^[A-Z0-9]{8,12}$/.test(receiptNumber))return res.status(400).json({error:"Enter the M-Pesa receipt code from your confirmation message."});
- const normalizedPhone=payerPhone?normalizeMpesaPhone(payerPhone):null;
- if(payerPhone&&!normalizedPhone)return res.status(400).json({error:"Enter a valid Kenyan phone number or leave it blank."});
+ const normalizedPhone=normalizeMpesaPhone(payerPhone);
+ if(!normalizedPhone)return res.status(400).json({error:"Enter the M-Pesa number that paid."});
  const client=await pool.connect();
  try{
   await client.query("BEGIN");
