@@ -10,7 +10,7 @@ const server = readFileSync(resolve(here, "../server.js"), "utf8");
 
 test("gift UI keeps the same idempotency key across retries", () => {
   assert.match(html, /let requestKey=crypto\.randomUUID\(\);send\.addEventListener\("click"/);
-  assert.match(html, /giftKey:g\\.gift_key,requestKey\\}/);
+  assert.match(html, /giftKey:g\.gift_key,requestKey\}/);
   assert.match(html, /requestKey=crypto\.randomUUID\(\);\}catch\(error\)/);
 });
 
