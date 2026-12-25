@@ -1224,7 +1224,7 @@ app.post("/api/webhooks/mpesa/stk",async(req,res)=>{
   const metadata=callback.CallbackMetadata?.Item||[];
   const item=name=>metadata.find(x=>x.Name===name)?.Value;
   const amount=Number(item("Amount")),receipt=String(item("MpesaReceiptNumber")||"").trim().toUpperCase();
-  const {token,base}=await mpesaAccessToken(),timestamp=mpesaTimestamp(),shortcode=process.env.MPESA_SHORTCODE||"1951587",passkey=process.env.MPESA_PASSKEY;
+  const {token,base}=await mpesaAccessToken(),timestamp=mpesaTimestamp(),shortcode=String(process.env.MPESA_STORE_NUMBER||"").trim(),passkey=process.env.MPESA_PASSKEY;
   const password=Buffer.from(shortcode+passkey+timestamp).toString("base64");
   const query=await fetch(base+"/mpesa/stkpushquery/v1/query",{method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},body:JSON.stringify({BusinessShortCode:String(process.env.MPESA_STORE_NUMBER||"").trim(),Password:password,Timestamp:timestamp,CheckoutRequestID:String(callback.CheckoutRequestID)})});
   const verified=await query.json().catch(()=>({}));
