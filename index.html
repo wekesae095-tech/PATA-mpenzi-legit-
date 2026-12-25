@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#09070b"><meta name="description" content="Pata Mpenzi Legit — Love, Chat, Connect, Belong"><meta name="app-build" content="pata-main-release-2026-12-25-auto-update-v24">
+<meta name="theme-color" content="#09070b"><meta name="description" content="Pata Mpenzi Legit — Love, Chat, Connect, Belong"><meta name="app-build" content="pata-main-release-2026-12-23-three-choice-entry-v23"><meta name="app-release" content="pata-main-release-2026-12-25-auto-update-v24">
 <title>Pata Mpenzi Legit ❤️</title>
 <link rel="manifest" href="./manifest.webmanifest"><link rel="icon" href="./icons/pata-icon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="./icons/pata-icon.svg">
 <style>
@@ -1428,7 +1428,7 @@ if("serviceWorker" in navigator && location.protocol.startsWith("http")) navigat
    const data=await response.json().catch(()=>({}));
    if(!response.ok||!data.ok||data.database!=="connected")throw new Error("Service returned "+response.status);
    apiPill.dataset.state="good";apiLabel.textContent="Account server: connected";
-   message.textContent="Connection checks passed. Build "+(document.querySelector('meta[name="app-build"]')?.content||"current")+".";
+   message.textContent="Connection checks passed. Build "+(document.querySelector('meta[name="app-release"]')?.content||document.querySelector('meta[name="app-build"]')?.content||"current")+".";
   }catch(error){
    apiPill.dataset.state="bad";apiLabel.textContent="Account server: unavailable";
    message.textContent=error.name==="AbortError"?"The account server is taking too long to respond. Try again shortly.":"The website is open, but the account server did not respond. Login and registration may fail until it recovers.";
