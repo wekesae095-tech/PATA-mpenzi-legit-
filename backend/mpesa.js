@@ -25,3 +25,10 @@ export function isMatchingMpesaStkSuccess({ callback, transaction }) {
     && !!expectedPhone
     && phone === expectedPhone;
 }
+
+export function isMatchingMpesaStkQuery({ response, checkoutRequestId }) {
+  if (!response || !checkoutRequestId) return false;
+  return String(response.CheckoutRequestID || "") === String(checkoutRequestId)
+    && String(response.ResponseCode) === "0"
+    && String(response.ResultCode) === "0";
+}
