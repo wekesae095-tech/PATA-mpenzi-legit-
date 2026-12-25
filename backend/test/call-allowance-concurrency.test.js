@@ -6,6 +6,7 @@ import { dirname, resolve } from "node:path";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const server = readFileSync(resolve(here, "../server.js"), "utf8");
+const callPolicy = readFileSync(resolve(here, "../call-policy.js"), "utf8");
 
 test("call acceptance locks and rechecks the selected allowance row", () => {
   const route = server.slice(server.indexOf('app.post("/api/calls/:id/accept"'), server.indexOf('app.get("/api/calls/:id/token"'));
