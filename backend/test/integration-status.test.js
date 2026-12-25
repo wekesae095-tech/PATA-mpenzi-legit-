@@ -38,9 +38,12 @@ test("payments are never marked production-ready in sandbox mode", () => {
     MPESA_CONSUMER_SECRET:"secret",
     MPESA_PASSKEY:"pass",
     MPESA_SHORTCODE:"1951587",
+    MPESA_STORE_NUMBER:"1468714",
     MPESA_CALLBACK_URL:"https://example.test/callback"
   };
   assert.deepEqual(getIntegrationStatus({ ...credentials, MPESA_ENVIRONMENT:"sandbox" }).payments, { configured:false, mode:"sandbox" });
   assert.deepEqual(getIntegrationStatus({ ...credentials, MPESA_ENVIRONMENT:"production" }).payments, { configured:true, mode:"production" });
+  const { MPESA_STORE_NUMBER, ...missingStoreNumber } = credentials;
+  assert.deepEqual(getIntegrationStatus({ ...missingStoreNumber, MPESA_ENVIRONMENT:"production" }).payments, { configured:false, mode:"production" });
   assert.deepEqual(getIntegrationStatus({ ...credentials, MPESA_ENVIRONMENT:"production", MPESA_PASSKEY:" " }).payments, { configured:false, mode:"production" });
 });
