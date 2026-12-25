@@ -328,6 +328,19 @@ body.flow-mode .pill,.discovery-subscription,.dashboard-shortcut,.dashboard-prof
  .brand-mark{width:48px;height:48px}
 }
 </style>
+<style id="pata-discovery-cleanup">
+body.authenticated.page-discovery #my-discovery-id,
+body.authenticated.page-discovery #discovery-id-space,
+body.authenticated.page-discovery #member-profile-card,
+body.authenticated.page-discovery #app-updates,
+body.authenticated.page-discovery #discovery-matches-heading,
+body.authenticated.page-discovery #matches-status,
+body.authenticated.page-discovery #matches-list,
+body.authenticated.page-discovery #chat-panel{display:none!important}
+body.authenticated.page-profile #member-hub #member-profile-card{display:block!important;visibility:visible!important}
+body.authenticated.page-profile #member-hub #my-discovery-id{display:flex!important;visibility:visible!important}
+body.authenticated.page-profile #member-hub #discovery-id-space{display:block!important;visibility:visible!important}
+</style>
 </head>
 <body class="flow-mode"><main class="app">
 <header class="top"><div class="brand"><img src="./icons/pata-icon.svg" alt="" class="brand-mark"><span class="brand-name">Pata Mpenzi <em>Legit</em> ❤️<small>Love · Chat · Connect · Belong</small></span></div><details class="account-menu" id="account-menu"><summary aria-label="Account options" title="Account options">👤</summary><div class="account-menu-panel"><b id="auth-state">Not signed in</b><p class="muted">One account · Member + Admin access when authorized</p><a id="admin-dashboard-link" href="./admin.html" hidden style="display:block;margin:10px 0;padding:11px;border:1px solid #e7bd62;border-radius:11px;text-align:center;text-decoration:none;color:#ffe5b0">Open Admin Dashboard</a><button class="action ghost" id="logout-btn" disabled>Log out</button></div></details></header>
@@ -1033,7 +1046,10 @@ async function renderHubPage(page){
  }
  if(page==="profile"){
   content.innerHTML='<h3>Account & security</h3><p class="muted">Manage your signed-in account. Passwords are never displayed or stored in this page.</p><div class="mini-card" style="margin:12px 0"><h4>Account</h4><p class="muted">Signed in to Pata Mpenzi Legit. Log out securely when you finish.</p><button class="action ghost" id="profile-logout" type="button">Log out</button></div><div class="mini-card"><h4>Change password</h4><label class="muted">Current password<input class="field" id="account-current-password" type="password" autocomplete="current-password"></label><label class="muted">New password (10–128 characters)<input class="field" id="account-new-password" type="password" autocomplete="new-password"></label><label class="muted">Confirm new password<input class="field" id="account-confirm-password" type="password" autocomplete="new-password"></label><button class="action" id="account-change-password">Update password</button><p class="muted" id="account-password-result" aria-live="polite"></p></div><div class="mini-card" style="margin-top:12px"><h4>Session security</h4><p class="muted">Revoke other signed-in devices if you suspect someone else has access. You will need to sign in again on this device.</p><button class="action ghost" id="account-revoke-sessions">Sign out all devices</button><p class="muted" id="account-session-result" aria-live="polite"></p></div><div class="mini-card" style="margin-top:12px"><h4>Profile details</h4><p class="muted">Edit your public details in the Discovery profile editor. Get help with profile, verification, payments or safety below.</p><button type="button" class="action" id="open-profile-ai-assistant">💗 Open AI Assistant</button></div><div class="mini-card" style="margin-top:12px"><h4>Privacy & account data</h4><p class="muted">Download a copy of your account information or permanently close your account. Financial and safety evidence may be retained where required.</p><button class="action ghost" id="account-export">Download my data</button><p id="account-export-result" class="muted" aria-live="polite"></p><label class="muted">Confirm current password to close account<input class="field" id="account-close-password" type="password" autocomplete="current-password"></label><button class="action ghost" id="account-close">Close my account</button><p id="account-close-result" class="muted" aria-live="polite"></p></div><div class="mini-card" style="margin-top:12px"><h4>Security alerts</h4><div id="security-alert-list" class="muted">Loading recent sign-ins and account security changes…</div><button class="action ghost" id="security-alert-refresh">Refresh alerts</button><button class="action ghost" id="security-alert-read">Mark all as read</button></div>';
-  content.querySelector("#profile-logout").onclick=()=>document.querySelector("#logout-btn")?.click();
+  const profileExtras=document.createElement("section");profileExtras.className="mini-card";profileExtras.style.margin="14px 0";profileExtras.innerHTML='<h3>My public profile</h3><p class="muted">Your member ID, profile photos and profile details are managed here—not on Discovery.</p>';
+   [document.querySelector("#my-discovery-id"),document.querySelector("#discovery-id-space"),document.querySelector("#member-profile-card")].forEach(node=>{if(node){node.hidden=false;profileExtras.append(node);}});
+   content.append(profileExtras);
+   content.querySelector("#profile-logout").onclick=()=>document.querySelector("#logout-btn")?.click();
   content.querySelector("#account-change-password").onclick=async()=>{
    const currentPassword=content.querySelector("#account-current-password").value,newPassword=content.querySelector("#account-new-password").value,confirmPassword=content.querySelector("#account-confirm-password").value,out=content.querySelector("#account-password-result"),button=content.querySelector("#account-change-password");
    if(newPassword.length<10||newPassword.length>128){out.textContent="Use a new password between 10 and 128 characters.";return;}
