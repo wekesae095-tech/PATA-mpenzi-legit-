@@ -1965,7 +1965,7 @@ body.authenticated .page-flip-enter{animation:pataPageFlipIn .24s ease both}
  const main=document.querySelector("main.app"),nav=document.querySelector(".journey-nav");
  if(!main||!nav||document.getElementById("page-flip-controls"))return;
  const controls=document.createElement("div");controls.id="page-flip-controls";controls.hidden=true;
- controls.innerHTML='<button type="button" id="page-flip-prev" aria-label="Previous page">← Back</button><div id="page-flip-progress"><span id="page-flip-title">Discovery</span><span id="page-flip-hint">Swipe left or right to turn pages</span></div><button type="button" id="page-flip-next" aria-label="Next page">Next →</button>';
+ controls.innerHTML='<button type="button" id="page-flip-prev" aria-label="Previous Page">← Previous Page</button><div id="page-flip-progress"><span id="page-flip-title">Discovery</span><span id="page-flip-hint">Swipe left or right to turn pages</span></div><button type="button" id="page-flip-next" aria-label="Next Page">Next Page →</button>';
  nav.insertAdjacentElement("afterend",controls);
  let current="discovery",startX=0,startY=0,eligible=false;
  const title=controls.querySelector("#page-flip-title"),prev=controls.querySelector("#page-flip-prev"),next=controls.querySelector("#page-flip-next");
