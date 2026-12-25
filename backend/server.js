@@ -58,7 +58,7 @@ app.use(cors({ origin(origin, callback) {
 app.use(express.json({ limit: "20kb" }));
 app.use((req,res,next)=>{
   if (["POST","PUT","PATCH","DELETE"].includes(req.method)) {
-    const providerCallback=!req.get("origin")&&["/api/webhooks/didit","/api/webhooks/mpesa/stk","/api/webhooks/c2b/confirm","/api/webhooks/c2b/validate"].includes(req.path);
+    const providerCallback=!req.get("origin")&&(["/api/webhooks/didit","/api/webhooks/mpesa/stk"].includes(req.path)||req.path.startsWith("/api/webhooks/c2b/confirm/")||req.path.startsWith("/api/webhooks/c2b/validate/"));
     if (!providerCallback&&!isAllowedOrigin(req.get("origin"))) return res.status(403).json({error:"Request origin not allowed."});
   }
   next();
@@ -1096,12 +1096,16 @@ app.post("/api/payments/mpesa/stk-push-transaction",requireAuth,async(req,res)=>
 
 
 // Safaricom C2B callbacks: direct Buy Goods Till payments can be reconciled without member-entered receipt codes.
-app.post("/api/webhooks/c2b/validate",async(req,res)=>{
+app.post("/api/webhooks/c2b/validate/:token",async(req,res)=>{
+ const expected=String(process.env.PAYMENT_WEBHOOK_SECRET||""),supplied=String(req.params.token||"");
+ if(!expected||Buffer.byteLength(expected)!==Buffer.byteLength(supplied)||!crypto.timingSafeEqual(Buffer.from(expected),Buffer.from(supplied)))return res.status(401).json({ResultCode:1,ResultDesc:"Callback authentication failed."});
  const p=req.body||{};
  const valid=String(p.BusinessShortCode||"")===String(process.env.MPESA_SHORTCODE||"1951587")&&Number(p.TransAmount)>0;
  return res.status(200).json({ResultCode:valid?0:1,ResultDesc:valid?"Accepted":"Invalid merchant or amount"});
 });
-app.post("/api/webhooks/c2b/confirm",async(req,res)=>{
+app.post("/api/webhooks/c2b/confirm/:token",async(req,res)=>{
+ const expected=String(process.env.PAYMENT_WEBHOOK_SECRET||""),supplied=String(req.params.token||"");
+ if(!expected||Buffer.byteLength(expected)!==Buffer.byteLength(supplied)||!crypto.timingSafeEqual(Buffer.from(expected),Buffer.from(supplied)))return res.status(401).json({ResultCode:1,ResultDesc:"Callback authentication failed."});
  const p=req.body||{},receipt=String(p.TransID||"").trim().toUpperCase(),shortcode=String(p.BusinessShortCode||""),amount=Number(p.TransAmount),billRef=String(p.BillRefNumber||"").trim();
  if(!/^[A-Z0-9]{8,12}$/.test(receipt)||shortcode!==String(process.env.MPESA_SHORTCODE||"1951587")||!Number.isSafeInteger(amount)||amount<1)return res.status(200).json({ResultCode:0,ResultDesc:"Invalid or unsupported payment notification."});
  const client=await pool.connect();
@@ -1148,18 +1152,18 @@ app.post("/api/webhooks/c2b/confirm",async(req,res)=>{
   await client.query("INSERT INTO audit_events(actor_id,action,target_id,details) VALUES(NULL,'payment.mpesa.c2b.confirmed',$1,$2)",[String(candidate.id),JSON.stringify({receipt,amountKes:amount,shortcode})]);
   await client.query("COMMIT");
   return res.status(200).json({ResultCode:0,ResultDesc:"Payment confirmed and account updated."});
- }catch(e){await client.query("ROLLBACK").catch(()=>{});console.error("C2B confirmation processing failed",e.message);return res.status(200).json({ResultCode:0,ResultDesc:"Payment notification received for safe reconciliation."});}
+ }catch(e){await client.query("ROLLBACK").catch(()=>{});console.error("C2B confirmation processing failed",e.message);return res.status(500).json({ResultCode:1,ResultDesc:"Temporary processing failure; please retry."});}
  finally{client.release();}
 });
 app.post("/api/admin/payments/register-c2b",requireAuth,async(req,res)=>{
  if(!req.member.is_admin)return res.status(403).json({error:"Owner or administrator access required."});
- if(String(process.env.MPESA_ENVIRONMENT||"").toLowerCase()!=="production"||!process.env.MPESA_SHORTCODE||!process.env.MPESA_CONSUMER_KEY||!process.env.MPESA_CONSUMER_SECRET)return res.status(503).json({error:"Daraja production approval, shortcode and production credentials are required before registering C2B URLs."});
+ if(String(process.env.MPESA_ENVIRONMENT||"").toLowerCase()!=="production"||!process.env.MPESA_SHORTCODE||!process.env.MPESA_CONSUMER_KEY||!process.env.MPESA_CONSUMER_SECRET||!process.env.PAYMENT_WEBHOOK_SECRET)return res.status(503).json({error:"Daraja production approval, shortcode, production credentials and the payment webhook secret are required before registering protected C2B URLs."});
  try{
   const {token,base}=await mpesaAccessToken();
-  const response=await fetch(base+"/mpesa/c2b/v2/registerurl",{method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},body:JSON.stringify({ShortCode:String(process.env.MPESA_SHORTCODE),ResponseType:"Completed",ConfirmationURL:API_ORIGIN+"/api/webhooks/c2b/confirm",ValidationURL:API_ORIGIN+"/api/webhooks/c2b/validate"})});
+  const response=await fetch(base+"/mpesa/c2b/v2/registerurl",{method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},body:JSON.stringify({ShortCode:String(process.env.MPESA_SHORTCODE),ResponseType:"Completed",ConfirmationURL:API_ORIGIN+"/api/webhooks/c2b/confirm/"+encodeURIComponent(process.env.PAYMENT_WEBHOOK_SECRET),ValidationURL:API_ORIGIN+"/api/webhooks/c2b/validate/"+encodeURIComponent(process.env.PAYMENT_WEBHOOK_SECRET)})});
   const data=await response.json().catch(()=>({}));
   if(!response.ok||String(data.ResponseCode)!=="0")return res.status(502).json({error:"Safaricom did not confirm C2B URL registration.",providerResponse:data});
-  await audit(req.member.id,"payment.mpesa.c2b.urls_registered",String(process.env.MPESA_SHORTCODE),{confirmationUrl:API_ORIGIN+"/api/webhooks/c2b/confirm"});
+  await audit(req.member.id,"payment.mpesa.c2b.urls_registered",String(process.env.MPESA_SHORTCODE),{confirmationUrl:API_ORIGIN+"/api/webhooks/c2b/confirm/[protected]"});
   return res.json({registered:true,message:"Safaricom accepted C2B callback URL registration.",responseCode:data.ResponseCode});
  }catch(e){console.error("C2B URL registration failed",e.message);return res.status(502).json({error:"Could not register C2B URLs with Safaricom."});}
 });
