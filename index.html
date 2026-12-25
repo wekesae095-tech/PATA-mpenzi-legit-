@@ -448,7 +448,7 @@ body.flow-mode .pill,.discovery-subscription,.dashboard-shortcut,.dashboard-prof
 <button class="action" id="save-profile" type="button">Save all 10 objectives</button><span id="profile-status" class="status" aria-live="polite"></span></div><div class="mini-card" style="margin-top:12px">
 <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><h3>People discovery</h3><button class="action ghost" type="button" id="refresh-discovery">Refresh people</button></div>
 <p class="muted">Real adult member profiles from the database. Like someone to save your interest; mutual likes become matches.</p>
-<section id="discovery-id-space" aria-label="Eight Discovery profile ID spaces"><h3>DISCOVERY PROFILE IDs</h3><p>Each person’s ID appears here and on their profile card.</p><div id="discovery-id-slots" class="discovery-id-slots"><div class="discovery-id-slot"><span>PROFILE 1</span><strong>Waiting for member</strong></div><div class="discovery-id-slot"><span>PROFILE 2</span><strong>Waiting for member</strong></div><div class="discovery-id-slot"><span>PROFILE 3</span><strong>Waiting for member</strong></div><div class="discovery-id-slot"><span>PROFILE 4</span><strong>Waiting for member</strong></div><div class="discovery-id-slot"><span>PROFILE 5</span><strong>Waiting for member</strong></div><div class="discovery-id-slot"><span>PROFILE 6</span><strong>Waiting for member</strong></div><div class="discovery-id-slot"><span>PROFILE 7</span><strong>Waiting for member</strong></div><div class="discovery-id-slot"><span>PROFILE 8</span><strong>Waiting for member</strong></div></div></section>
+<section id="discovery-id-space" aria-label="Six Discovery profile ID spaces"><h3>DISCOVERY PROFILE IDs</h3><p>Each person’s ID appears here and on their profile card.</p><div id="discovery-id-slots" class="discovery-id-slots"><div class="discovery-id-slot"><span>PROFILE 1</span><strong>Waiting for member</strong></div><div class="discovery-id-slot"><span>PROFILE 2</span><strong>Waiting for member</strong></div><div class="discovery-id-slot"><span>PROFILE 3</span><strong>Waiting for member</strong></div><div class="discovery-id-slot"><span>PROFILE 4</span><strong>Waiting for member</strong></div><div class="discovery-id-slot"><span>PROFILE 5</span><strong>Waiting for member</strong></div><div class="discovery-id-slot"><span>PROFILE 6</span><strong>Waiting for member</strong></div></div></section>
 <div id="discovery-status" class="status" aria-live="polite">Loading member profiles…</div>
 <div id="discovery-list" class="feature-grid" style="margin-top:12px"></div>
 <div id="member-profile-viewer" class="member-profile-viewer" hidden aria-modal="true" role="dialog" aria-label="Member profile">
@@ -459,7 +459,7 @@ body.flow-mode .pill,.discovery-subscription,.dashboard-shortcut,.dashboard-prof
   <div class="member-card-actions"><button type="button" class="action" id="member-view-like">💗 Like profile</button><button type="button" class="action ghost" id="member-view-chat" hidden>💬 Open chat</button></div>
  </section>
 </div>
-<h3 style="margin-top:20px">💗 Your matches</h3>
+<h3 id="discovery-matches-heading" style="margin-top:20px">💗 Your matches</h3>
 <div id="matches-status" class="status" aria-live="polite">Loading matches…</div>
 <div id="matches-list" class="feature-grid" style="margin-top:10px"></div>
 <div id="chat-panel" class="member-card" hidden style="margin-top:14px">
@@ -1817,7 +1817,7 @@ body.first-profile-setup .journey-nav{
  body.flow-mode.authenticated #member-hub{width:100%!important;min-width:0!important;overflow-wrap:anywhere}
 }
 </style>
-</body></html>
+
 
 <style id="pata-mobile-auth-touch-repair">
 /* Keep the access controls above decorative layers and responsive to real taps. */
@@ -1953,3 +1953,19 @@ body.authenticated .page-flip-enter{animation:pataPageFlipIn .24s ease both}
  update();
 })();
 </script>
+
+
+<style id="pata-discovery-focus">
+/* Discovery is for people. Profile setup, release notes and conversation lists live in their own sections. */
+body.authenticated.page-discovery #app-updates,
+body.authenticated.page-discovery #member-profile-card,
+body.authenticated.page-discovery #discovery-matches-heading,
+body.authenticated.page-discovery #matches-status,
+body.authenticated.page-discovery #matches-list,
+body.authenticated.page-discovery #chat-panel{display:none!important}
+body.authenticated.page-discovery #discovery-id-space{margin-top:10px}
+body.authenticated.page-discovery #discovery-id-space>h3{font-size:14px}
+body.authenticated.page-discovery #discovery-id-space>p{font-size:12px}
+</style>
+
+</body></html>
