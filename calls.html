@@ -41,6 +41,9 @@ async function loadMatches(){
  const data=await api("/api/matches");matches=data.matches||[];const select=$("match");select.replaceChildren();
  if(!matches.length){const o=document.createElement("option");o.value="";o.textContent="No mutual matches yet";select.append(o);$("start").disabled=true;return;}
  for(const m of matches){const o=document.createElement("option");o.value=m.id;o.textContent=(m.display_name||"Member")+(m.age?", "+m.age:"")+(m.city?" · "+m.city:"");select.append(o)}
+ const params=new URLSearchParams(location.search),requested=params.get("match"),requestedMode=params.get("mode");
+ if(requested&&matches.some(m=>String(m.id)===requested||String(m.member_id)===requested))select.value=requested;
+ if(requestedMode==="voice"||requestedMode==="video")selectCallMode(requestedMode);
  $("start").disabled=!liveKitReady;
 }
 function stopTimer(){if(timerHandle)clearInterval(timerHandle);timerHandle=null}
