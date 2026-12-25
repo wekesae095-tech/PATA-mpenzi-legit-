@@ -1116,10 +1116,18 @@ app.post("/api/webhooks/c2b/confirm/:token",async(req,res)=>{
   if(prior.rows[0]?.status==="confirmed"){await client.query("COMMIT");return res.status(200).json({ResultCode:0,ResultDesc:"Payment already processed."});}
   let candidate=null;
   const refId=billRef.match(/^PATA-?(\d+)$/i)?.[1];
+  const payerPhone=normalizeMpesaPhone(p.MSISDN);
   if(refId){
-   const q=await client.query("SELECT id,member_id,kind,amount_kes,status,provider FROM wallet_transactions WHERE id=$1 AND provider='mpesa_till' AND status='pending' FOR UPDATE",[Number(refId)]);
+   const q=await client.query("SELECT t.id,t.member_id,t.kind,t.amount_kes,t.status,t.provider FROM wallet_transactions t JOIN members m ON m.id=t.member_id WHERE t.id=$1 AND t.provider='mpesa_till' AND t.status='pending' AND ($2::text IS NULL OR m.phone_e164=$2) FOR UPDATE OF t",[Number(refId),payerPhone]);
    if(q.rowCount&&Number(q.rows[0].amount_kes)===amount)candidate=q.rows[0];
+  }else if(payerPhone){
+   // Till callbacks often omit BillRefNumber. A verified payer phone plus exact amount
+   // can identify the pending purchase without asking the member to type a receipt.
+   const q=await client.query("SELECT t.id,t.member_id,t.kind,t.amount_kes,t.status,t.provider FROM wallet_transactions t JOIN members m ON m.id=t.member_id WHERE t.provider='mpesa_till' AND t.status='pending' AND t.amount_kes=$1 AND m.phone_e164=$2 AND t.created_at>NOW()-INTERVAL '30 minutes' ORDER BY t.created_at FOR UPDATE OF t",[amount,payerPhone]);
+   if(q.rowCount===1)candidate=q.rows[0];
   }else{
+   // Only use amount-only matching when Safaricom omitted the payer number too,
+   // and only when exactly one pending Till purchase has that amount.
    const q=await client.query("SELECT id,member_id,kind,amount_kes,status,provider FROM wallet_transactions WHERE provider='mpesa_till' AND status='pending' AND amount_kes=$1 AND created_at>NOW()-INTERVAL '30 minutes' ORDER BY created_at FOR UPDATE",[amount]);
    if(q.rowCount===1)candidate=q.rows[0];
   }
