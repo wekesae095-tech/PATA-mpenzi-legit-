@@ -1634,6 +1634,12 @@ app.post("/api/admin/payments/:id/manual-review",requireAuth,requireAdmin,requir
   const tx=await client.query("SELECT id,member_id,kind,amount_kes,status,provider,metadata FROM wallet_transactions WHERE id=$1 FOR UPDATE",[transactionId]);
   if(!tx.rowCount){await client.query("ROLLBACK");return res.status(404).json({error:"Payment request not found."});}
   const row=tx.rows[0],meta=row.metadata||{},receipt=String(meta.manualReceipt?.receiptNumber||"").trim().toUpperCase();
+  if(decision==="confirm"){
+   const statementReceipt=String(req.body?.statementReceiptNumber||"").trim().toUpperCase();
+   const statementAmount=Number(req.body?.statementAmountKes);
+   if(!/^[A-Z0-9]{8,12}$/.test(statementReceipt)||!Number.isSafeInteger(statementAmount)||statementAmount<1){await client.query("ROLLBACK");return res.status(400).json({error:"Enter the exact receipt code and whole-number amount shown on the official M-Pesa statement."});}
+   if(statementReceipt!==receipt||statementAmount!==Number(row.amount_kes)){await client.query("ROLLBACK");return res.status(409).json({error:"Statement receipt code or amount does not exactly match this payment request. No funds or access were activated."});}
+  }
   if(!["subscription","live_pass","deposit"].includes(row.kind)||!["mpesa_till","mpesa_pochi"].includes(row.provider)||!receipt){await client.query("ROLLBACK");return res.status(409).json({error:"This is not a pending Till/Pochi membership, wallet deposit or Live/Night pass receipt."});}
   if(row.status!=="pending"||meta.manualReceipt?.reviewStatus!=="awaiting_independent_verification"){await client.query("ROLLBACK");return res.status(409).json({error:"This receipt has already been reviewed or is no longer pending."});}
   if(row.kind==="deposit"){
