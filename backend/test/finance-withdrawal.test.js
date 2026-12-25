@@ -24,7 +24,7 @@ test("creator withdrawal reserves earnings under a row lock before creating a re
 
 test("Finance normalizes and serializes payout references and rejects receipt reuse", () => {
   const route = server.slice(server.indexOf('app.post("\/api\/admin\/withdrawals\/:id\/review"'), server.indexOf('app.get("\/api\/admin\/staff"'));
-  assert.match(route, /payoutReference\|\|""\)\)\.trim\(\)\.toUpperCase\(\)/);
+  assert.match(route, /payoutReference\|\|""\)\.trim\(\)\.toUpperCase\(\)/);
   assert.match(route, /\^\[A-Z0-9\]\{8,12\}\$/);
   const lock = route.indexOf('payout-reference:"+reference');
   const duplicate = route.indexOf("UPPER(COALESCE(provider_reference");
