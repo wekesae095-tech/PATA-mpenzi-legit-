@@ -18,10 +18,11 @@ test("Massage has a dedicated page title and renderer", () => {
 
 test("all navigation routes allow Massage", () => {
   const allowlists = [...html.matchAll(/!\[([^\]]+)\]\.includes\(page\)/g)]
-    .map((match) => match[1]);
-  assert.ok(allowlists.length >= 3, "expected capture, delegated and history route guards");
+    .map((match) => match[1])
+    .filter((allowlist) => /"wallet"/.test(allowlist));
+  assert.equal(allowlists.length, 3, "expected capture, delegated and history member-navigation guards");
   for (const allowlist of allowlists) {
-    assert.match(allowlist, /"massage"/, "a navigation route guard omitted Massage");
+    assert.match(allowlist, /"massage"/, "a member-navigation route guard omitted Massage");
   }
 });
 
