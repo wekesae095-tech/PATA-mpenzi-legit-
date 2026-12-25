@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { normalizeMpesaPhone, isMatchingMpesaStkSuccess } from "../mpesa.js";
+import { normalizeMpesaPhone, isMatchingMpesaStkSuccess, isMatchingMpesaStkQuery } from "../mpesa.js";
 
 test("normalizes Kenyan local Safaricom numbers", () => {
   assert.equal(normalizeMpesaPhone("0712 345 678"), "254712345678");
