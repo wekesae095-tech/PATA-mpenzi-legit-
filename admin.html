@@ -54,6 +54,20 @@ body.admin-authorized .wrap>.hero{display:block!important}body.admin-authorized 
 </main><script>
 document.querySelectorAll("[data-tab]").forEach(b=>b.addEventListener("click",()=>{document.querySelectorAll("[data-tab]").forEach(x=>x.classList.toggle("active",x===b));document.querySelectorAll(".section").forEach(x=>x.classList.toggle("active",x.id===b.dataset.tab))}));
 const ADMIN_API="https://pata-mpenzi-api.onrender.com";
+// The API issues a bearer session token as well as a cross-site cookie.
+// Some Android browsers/WebViews do not retain third-party cookies, so keep
+// the short-lived admin session in this tab and attach it to API requests.
+const originalAdminFetch=window.fetch.bind(window);
+let adminSessionToken=sessionStorage.getItem("pata_admin_session")||"";
+window.fetch=(input,init={})=>{
+ const target=typeof input==="string"?input:(input&&input.url)||"";
+ if(adminSessionToken&&target.startsWith(ADMIN_API+"/")){
+  const headers=new Headers(init.headers||(input instanceof Request?input.headers:undefined));
+  headers.set("Authorization","Bearer "+adminSessionToken);
+  init={...init,headers};
+ }
+ return originalAdminFetch(input,init);
+};
 function renderTwoFactorSetup(){
  const notice=document.querySelector("#admin-notice");notice.replaceChildren();
  const box=document.createElement("div");box.className="card";
@@ -84,7 +98,7 @@ function showAdminLogin(message){
  const code=document.createElement("input");code.className="field";code.inputMode="numeric";code.maxLength=6;code.autocomplete="one-time-code";code.placeholder="Authenticator code (if enabled)";code.style.display="block";code.style.margin="10px 0";
  const button=document.createElement("button");button.className="btn primary";button.textContent="Sign in securely";
  const status=document.createElement("p");status.className="muted";status.setAttribute("aria-live","polite");
- button.addEventListener("click",async()=>{button.disabled=true;status.textContent="Checking account…";try{const response=await fetch(ADMIN_API+"/api/auth/login",{method:"POST",credentials:"include",headers:{"Content-Type":"application/json"},body:JSON.stringify({email:email.value.trim().toLowerCase(),password:password.value,totpCode:code.value.trim()})});const data=await response.json();if(!response.ok)throw new Error(data.error||"Sign in failed.");password.value="";if(!data.member?.is_admin)throw new Error("This account is saved, but it has not been assigned Owner or staff access. Ask the owner to authorize it; no permissions were changed.");status.textContent="Account verified. Opening your dashboard…";await loadAdmin();}catch(e){status.textContent=e.message;}finally{button.disabled=false;}});
+ button.addEventListener("click",async()=>{button.disabled=true;status.textContent="Checking account…";try{const response=await fetch(ADMIN_API+"/api/auth/login",{method:"POST",credentials:"include",headers:{"Content-Type":"application/json"},body:JSON.stringify({email:email.value.trim().toLowerCase(),password:password.value,totpCode:code.value.trim()})});const data=await response.json();if(!response.ok)throw new Error(data.error||"Sign in failed.");if(data.sessionToken){adminSessionToken=data.sessionToken;sessionStorage.setItem("pata_admin_session",adminSessionToken);}password.value="";if(!data.member?.is_admin)throw new Error("This account is saved, but it has not been assigned Owner or staff access. Ask the owner to authorize it; no permissions were changed.");status.textContent="Account verified. Opening your dashboard…";await loadAdmin();}catch(e){status.textContent=e.message;}finally{button.disabled=false;}});
  notice.append(email,password,code,button,status);
 }
 async function loadAdmin(){
@@ -114,7 +128,7 @@ async function loadAdmin(){
 loadAdmin();
 document.querySelector("#refresh-admin").addEventListener("click",async()=>{const button=document.querySelector("#refresh-admin");button.disabled=true;button.textContent="Refreshing…";try{await loadAdmin();}finally{button.disabled=false;button.textContent="Refresh dashboard";}});
 document.querySelector("#register-c2b-urls").addEventListener("click",async()=>{const button=document.querySelector("#register-c2b-urls"),out=document.querySelector("#c2b-registration-status");button.disabled=true;out.textContent="Requesting Safaricom C2B URL registration…";try{const response=await fetch(ADMIN_API+"/api/admin/payments/register-c2b",{method:"POST",credentials:"include",headers:{"Content-Type":"application/json"},body:"{}"});const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.error||"Safaricom registration failed.");out.textContent=data.message||"Safaricom accepted the callback registration.";}catch(e){out.textContent=e.message;}finally{button.disabled=false;}});
-document.querySelector("#admin-logout").addEventListener("click",async()=>{const button=document.querySelector("#admin-logout");button.disabled=true;button.textContent="Signing out…";try{const response=await fetch(ADMIN_API+"/api/auth/logout",{method:"POST",credentials:"include",headers:{"Content-Type":"application/json"},body:"{}"});if(!response.ok)throw new Error("Sign-out failed. Please retry.");window.location.replace("./");}catch(e){button.disabled=false;button.textContent="Sign out";document.querySelector("#admin-notice").textContent=e.message;}});
+document.querySelector("#admin-logout").addEventListener("click",async()=>{const button=document.querySelector("#admin-logout");button.disabled=true;button.textContent="Signing out…";try{const response=await fetch(ADMIN_API+"/api/auth/logout",{method:"POST",credentials:"include",headers:{"Content-Type":"application/json"},body:"{}"});if(!response.ok)throw new Error("Sign-out failed. Please retry.");adminSessionToken="";sessionStorage.removeItem("pata_admin_session");window.location.replace("./");}catch(e){button.disabled=false;button.textContent="Sign out";document.querySelector("#admin-notice").textContent=e.message;}});
 
 
 const adminSections={
