@@ -2083,4 +2083,19 @@ body.authenticated.page-discovery #interactive-dating{min-height:60vh}
  body.authenticated #page-flip-title{font-size:10px}
 }
 </style>
+
+<style id="pata-remove-lined-navigation">
+/* Remove the fixed side/bottom line navigation completely.
+   Keep the page-flip Previous/Next controls as the only page navigation. */
+body.authenticated .journey-nav,
+body.flow-mode.authenticated .journey-nav,
+body.first-profile-setup .journey-nav { display:none!important; }
+body.flow-mode.authenticated .app,
+body.flow-mode.authenticated main.app { margin-left:auto!important; margin-right:auto!important; max-width:1240px!important; padding-left:clamp(12px,2.4vw,28px)!important; padding-right:clamp(12px,2.4vw,28px)!important; padding-bottom:24px!important; }
+@media(max-width:899px){
+ body.flow-mode.authenticated .app,
+ body.flow-mode.authenticated main.app { padding-left:12px!important; padding-right:12px!important; padding-bottom:24px!important; }
+}
+</style>
+
 </body></html>
