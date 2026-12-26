@@ -59,7 +59,6 @@ jobs:
         run: |
           python3 - <<'PY'
           from pathlib import Path
-          import re
 
           manifest = Path("android/app/src/main/AndroidManifest.xml")
           source = manifest.read_text(encoding="utf-8")
@@ -74,10 +73,11 @@ jobs:
               if f'android:name="{permission}"' not in source
           ]
           if missing:
-              match = re.search(r'<manifest\\b[^>]*>', source)
-              if not match:
+              start = source.find("<manifest")
+              end = source.find(">", start)
+              if start < 0 or end < 0:
                   raise SystemExit("Android manifest has no opening manifest element")
-              source = source[:match.end()] + "\\n" + "\\n".join(missing) + source[match.end():]
+              source = source[:end + 1] + "\n" + "\n".join(missing) + source[end + 1:]
               manifest.write_text(source, encoding="utf-8")
           print("Android manifest camera/audio permissions configured.")
           PY
