@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#09070b"><meta name="description" content="Pata Mpenzi Legit — Love, Chat, Connect, Belong"><meta name="app-build" content="pata-main-release-2026-12-26-discovery-two-actions-v24"><meta name="app-release" content="pata-main-release-2026-12-26-discovery-two-actions-v26">
+<meta name="theme-color" content="#09070b"><meta name="description" content="Pata Mpenzi Legit — Love, Chat, Connect, Belong"><meta name="app-build" content="pata-main-release-2026-12-26-correct-discovery-v25"><meta name="app-release" content="pata-main-release-2026-12-26-correct-discovery-v27">
 <title>Pata Mpenzi Legit ❤️</title>
 <link rel="manifest" href="./manifest.webmanifest"><link rel="icon" href="./icons/pata-icon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="./icons/pata-icon.svg">
 <style>
@@ -471,7 +471,7 @@ body.authenticated.page-hub #member-hub #discovery-id-space{display:block!import
 </div>
 <p class="roadmap-note">Release rule: keep the existing project and member data. Publish only builds that pass the automated checks and real-device smoke tests.</p>
 </section>
-<h2>💞 Discovery · People Near You</h2><p class="status" id="discovery-member-id">Your Discovery ID appears after you sign in.</p>
+<h2 class="discovery-main-title">Discovery</h2><div class="discovery-category-headings"><h3>New people</h3><h3>People around you</h3><h3>Your likes</h3></div><p class="status" id="discovery-member-id">Your Discovery ID appears after you sign in.</p>
 <p class="muted" id="discovery-profile-instruction">Your member profile is saved to your online account. Manage your details in Profile; use Discovery to meet people.</p>
 <div class="mini-card" id="member-profile-card">
 <h3>Complete your member profile ❤️</h3><p class="muted">Complete the 10 objectives below. Save your progress to your online account.</p>
@@ -987,7 +987,7 @@ if(authPanel&&welcomePanel){mainApp.insertBefore(authPanel,welcomePanel);welcome
 const journey=document.createElement("nav");
 journey.className="journey-nav";
 journey.setAttribute("aria-label","Main app pages");
-journey.innerHTML='<button type="button" data-page="discovery" class="active"><span>💞</span><b>Discover</b></button><button type="button" data-page="massage"><span>💆</span><b>Massage</b></button><button type="button" data-page="chats"><span>💬</span><b>Messages</b></button><button type="button" data-page="live"><span>🔴</span><b>Live</b></button><button type="button" data-page="night"><span>🌙</span><b>Night</b></button><button type="button" data-page="wallet"><span>👛</span><b>Wallet</b></button><button type="button" data-page="gifts"><span>🎁</span><b>Gifts</b></button><button type="button" data-page="plans"><span>💎</span><b>Plans</b></button><button type="button" data-page="profile"><span>👤</span><b>Profile</b></button>';
+journey.innerHTML='<button type="button" data-page="discovery" class="active"><span>💞</span><b>Discovery</b></button><button type="button" data-page="profile"><span>👤</span><b>Profile</b></button><button type="button" data-page="live"><span>📹</span><b>Live Streaming</b></button><button type="button" data-page="night"><span>🌙</span><b>Night Session</b></button>';
 authPanel.insertAdjacentElement("afterend",journey);
 const memberHub=document.createElement("section");
 memberHub.id="member-hub";memberHub.className="room";memberHub.style.display="none";
@@ -1051,11 +1051,7 @@ supportBox.querySelector("#support-send").onclick=async()=>{
  finally{button.disabled=false;}
 };
 
-const memberHome=document.createElement("section");memberHome.id="member-home-highlights";memberHome.className="roadmap-wrap";
-memberHome.innerHTML='<div class="discovery-dashboard"><div class="discovery-subscription"><div><span class="discovery-kicker">YOUR MEMBERSHIP</span><h3>Subscription</h3><p class="muted" id="member-plan-status">Checking membership…</p></div><button type="button" class="action" data-home-page="plans">View plans</button></div><div class="member-id-line"><span id="member-public-id">Loading your member ID…</span><span class="roadmap-state" id="member-verification-badge">CHECKING</span></div></div>';
-discoveryPanel.insertAdjacentElement("beforebegin",memberHome);
-memberHome.querySelectorAll("[data-home-page]").forEach(b=>b.addEventListener("click",()=>showJourneyPage(b.dataset.homePage)));
-(async()=>{try{const me=await apiRequest("/api/auth/me");const m=me.member||{};const id=String(m.id||"");const idNode=memberHome.querySelector("#member-public-id");if(idNode)idNode.textContent=id?"Your Pata Mpenzi ID: PML-"+id.replace(/-/g,"").slice(0,8).toUpperCase():"Profile ID unavailable";const vr=await apiRequest("/api/verification");const isVerified=vr.verified===true;const badge=memberHome.querySelector("#member-verification-badge");if(badge)badge.textContent=isVerified?"VERIFIED":"NOT VERIFIED";const plan=memberHome.querySelector("#member-plan-status");if(plan){if(isVerified){try{const sub=await apiRequest("/api/subscriptions");const active=(sub.subscriptions||[]).find(x=>x.status==="active"&&(!x.ends_at||new Date(x.ends_at)>new Date()));plan.textContent=active?"Membership: "+String(active.plan_key).replaceAll("_"," ").toUpperCase()+" · Active until "+new Date(active.ends_at).toLocaleString():"Membership: No active subscription";}catch(e){plan.textContent="Membership status: "+e.message;}}else plan.textContent="Subscriptions are available now. Complete camera verification to unlock dating and member services.";}}catch(e){const n=memberHome.querySelector("#member-public-id");if(n)n.textContent="Sign in to view your Profile ID and membership status.";}})();
+/* Keep membership and account identifiers inside Profile/Wallet, not on Discovery. */
 async function renderHubPage(page){
  const titles={plans:"Membership plans",massage:"Massage · Private Inbox",chats:"Chats",night:"Night Session · 23:55–03:55",wallet:"Wallet & subscriptions",gifts:"Virtual gifts",verification:"Camera verification",profile:"My profile"};
  memberHub.querySelector("#hub-title").textContent=titles[page]||"Member services";
@@ -2178,31 +2174,18 @@ body.page-hub:has(#verify-camera) #hub-content>.mini-card{max-width:760px;margin
 </style>
 
 
-<style id="pata-discovery-two-actions">
-  /* Discovery is intentionally reduced to the two requested actions only. */
-  body.flow-mode.authenticated #interactive-dating{padding:0!important;border:0!important;background:transparent!important;box-shadow:none!important}
-  #interactive-dating.pata-discovery-two-actions{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;padding:clamp(12px,3vw,24px)!important;min-height:44vh;align-content:center}
-  #interactive-dating .pata-discovery-action{min-height:150px;border:1px solid #d3a64b;border-radius:22px;background:linear-gradient(145deg,#35182f,#140e18);color:#fff;font:700 clamp(18px,3vw,24px) Georgia,serif;box-shadow:0 12px 30px #0006;cursor:pointer}
-  #interactive-dating .pata-discovery-action:active{transform:scale(.98)}
-  @media(max-width:480px){#interactive-dating.pata-discovery-two-actions{grid-template-columns:1fr;min-height:40vh}#interactive-dating .pata-discovery-action{min-height:112px}}
+
+
+<style id="pata-correct-discovery-layout">
+body.flow-mode.authenticated .journey-nav{grid-template-columns:repeat(4,minmax(0,1fr))!important;max-width:900px!important;margin:10px auto!important;gap:8px!important}
+body.flow-mode.authenticated .journey-nav button{min-height:62px!important;display:flex!important;flex-direction:column!important;align-items:center!important;justify-content:center!important;gap:3px!important}
+body.flow-mode.authenticated .journey-nav button span{font-size:22px!important}
+body.flow-mode.authenticated .journey-nav button b{font-size:11px!important}
+body.flow-mode.authenticated #member-home-highlights{display:none!important}
+body.flow-mode #interactive-dating .discovery-category-headings{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:12px 0 16px}
+body.flow-mode #interactive-dating .discovery-category-headings h3{margin:0;padding:12px 7px;text-align:center;border:1px solid #9b5575;border-radius:14px;background:linear-gradient(145deg,#32182d,#130d17);font-size:clamp(12px,2vw,16px);color:#ffe2ef}
+body.flow-mode #discovery-list .member-card .member-gallery img{aspect-ratio:3/4;min-height:180px}
+@media(max-width:480px){body.flow-mode.authenticated .journey-nav button{min-height:58px!important;padding:6px 2px!important}body.flow-mode #interactive-dating .discovery-category-headings{gap:5px}body.flow-mode #interactive-dating .discovery-category-headings h3{padding:10px 4px;font-size:11px}}
 </style>
-<script id="pata-discovery-two-actions-script">
-(function(){
-  const panel=document.getElementById("interactive-dating");
-  if(!panel)return;
-  panel.classList.add("pata-discovery-two-actions");
-  panel.replaceChildren();
-  const live=document.createElement("button");
-  live.type="button";live.className="pata-discovery-action";live.textContent="Live test";
-  live.addEventListener("click",()=>{window.location.href="./live.html";});
-  const selfie=document.createElement("button");
-  selfie.type="button";selfie.className="pata-discovery-action";selfie.textContent="Selfie";
-  selfie.addEventListener("click",()=>{
-    if(typeof window.showJourneyPage==="function")window.showJourneyPage("verification");
-    else window.location.href="./#verification";
-  });
-  panel.append(live,selfie);
-})();
-</script>
 
 </body></html>
