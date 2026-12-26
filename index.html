@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#09070b"><meta name="description" content="Pata Mpenzi Legit — Love, Chat, Connect, Belong"><meta name="app-build" content="pata-main-release-2026-12-23-three-choice-entry-v23"><meta name="app-release" content="pata-main-release-2026-12-25-page-flip-sync-v25">
+<meta name="theme-color" content="#09070b"><meta name="description" content="Pata Mpenzi Legit — Love, Chat, Connect, Belong"><meta name="app-build" content="pata-main-release-2026-12-26-discovery-two-actions-v24"><meta name="app-release" content="pata-main-release-2026-12-26-discovery-two-actions-v26">
 <title>Pata Mpenzi Legit ❤️</title>
 <link rel="manifest" href="./manifest.webmanifest"><link rel="icon" href="./icons/pata-icon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="./icons/pata-icon.svg">
 <style>
@@ -2176,5 +2176,33 @@ body.page-hub:has(#verify-camera) #member-hub #hub-content{width:100%!important;
 body.page-hub:has(#verify-camera) #hub-content>.mini-card{max-width:760px;margin:0 auto 14px!important;border-color:#80506a!important;background:linear-gradient(145deg,#211522,#100b13)!important}
 @media(max-width:480px){.pata-verify-heading{padding:18px 12px}.pata-verify-steps{gap:6px}.pata-verify-steps li{padding:10px 7px}.pata-verify-steps b{font-size:14px}.pata-verify-steps span{font-size:10px}}
 </style>
+
+
+<style id="pata-discovery-two-actions">
+  /* Discovery is intentionally reduced to the two requested actions only. */
+  body.flow-mode.authenticated #interactive-dating{padding:0!important;border:0!important;background:transparent!important;box-shadow:none!important}
+  #interactive-dating.pata-discovery-two-actions{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;padding:clamp(12px,3vw,24px)!important;min-height:44vh;align-content:center}
+  #interactive-dating .pata-discovery-action{min-height:150px;border:1px solid #d3a64b;border-radius:22px;background:linear-gradient(145deg,#35182f,#140e18);color:#fff;font:700 clamp(18px,3vw,24px) Georgia,serif;box-shadow:0 12px 30px #0006;cursor:pointer}
+  #interactive-dating .pata-discovery-action:active{transform:scale(.98)}
+  @media(max-width:480px){#interactive-dating.pata-discovery-two-actions{grid-template-columns:1fr;min-height:40vh}#interactive-dating .pata-discovery-action{min-height:112px}}
+</style>
+<script id="pata-discovery-two-actions-script">
+(function(){
+  const panel=document.getElementById("interactive-dating");
+  if(!panel)return;
+  panel.classList.add("pata-discovery-two-actions");
+  panel.replaceChildren();
+  const live=document.createElement("button");
+  live.type="button";live.className="pata-discovery-action";live.textContent="Live test";
+  live.addEventListener("click",()=>{window.location.href="./live.html";});
+  const selfie=document.createElement("button");
+  selfie.type="button";selfie.className="pata-discovery-action";selfie.textContent="Selfie";
+  selfie.addEventListener("click",()=>{
+    if(typeof window.showJourneyPage==="function")window.showJourneyPage("verification");
+    else window.location.href="./#verification";
+  });
+  panel.append(live,selfie);
+})();
+</script>
 
 </body></html>
