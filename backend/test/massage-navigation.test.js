@@ -7,8 +7,12 @@ import { dirname, resolve } from "node:path";
 const here = dirname(fileURLToPath(import.meta.url));
 const html = readFileSync(resolve(here, "../../index.html"), "utf8");
 
-test("Massage is present in the member navigation", () => {
-  assert.match(html, /data-page="massage"[^>]*>[\s\S]*?<b>Massage<\/b>/i);
+test("main member navigation contains only the four requested destinations", () => {
+  const nav = html.match(/journey\.innerHTML\s*=\s*'([\s\S]*?)';/);
+  assert.ok(nav, "member navigation markup must exist");
+  const destinations = [...nav[1].matchAll(/data-page="([^"]+)"/g)].map((match) => match[1]);
+  assert.deepEqual(destinations, ["discovery", "profile", "live", "night"]);
+  assert.doesNotMatch(nav[1], /Massage|massage|Wallet|wallet|Chats|chats/);
 });
 
 test("Massage has a dedicated page title and renderer", () => {
