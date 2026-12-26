@@ -19,8 +19,6 @@ export async function checkProviderConnections({ env = process.env, fetchImpl = 
         let pageUrl = "https://verification.didit.me/v3/workflows/";
         let match = null;
         let pagesRead = 0;
-        // Didit returns {count,next,previous,results}; follow its next link so
-        // workflows beyond the first 50 records are not incorrectly reported missing.
         while (pageUrl && pagesRead < 100) {
           const parsedUrl = new URL(pageUrl);
           if (parsedUrl.protocol !== "https:" || parsedUrl.hostname !== "verification.didit.me") {
@@ -42,7 +40,7 @@ export async function checkProviderConnections({ env = process.env, fetchImpl = 
         } else {
           checks.didit = match
             ? result(String(match.status || "").toLowerCase() === "published" ? "connected" : "needs_setup", String(match.status || "workflow found"))
-            : result("needs_setup", "API authenticated, but the configured workflow ID was not found."); 
+            : result("needs_setup", "API authenticated, but the configured workflow ID was not found.");
         }
       } catch (error) {
         checks.didit = result("failed", error?.name === "TimeoutError" ? "Provider timed out." : String(error.message || "Provider check failed."));
@@ -65,24 +63,38 @@ export async function checkProviderConnections({ env = process.env, fetchImpl = 
     })());
   }
 
-  const aiKey = present(env.GROQ_API_KEY) ? env.GROQ_API_KEY.trim() : "";
-  const aiUrl = present(env.GROQ_BASE_URL) ? env.GROQ_BASE_URL.trim() : "https://api.groq.com/openai/v1/chat/completions";
-  const aiModel = present(env.GROQ_MODEL) ? env.GROQ_MODEL.trim() : "openai/gpt-oss-120b";
-  if (!aiKey) {
-    checks.ai = result("not_configured", "Groq API key is missing.");
+  // Probe the same provider selection order as supportAssistantReply: Groq first,
+  // then OpenAI. A valid OpenAI fallback must not be reported as disconnected.
+  const aiProvider = present(env.GROQ_API_KEY)
+    ? {
+        name: "Groq",
+        key: env.GROQ_API_KEY.trim(),
+        url: present(env.GROQ_BASE_URL) ? env.GROQ_BASE_URL.trim() : "https://api.groq.com/openai/v1/chat/completions",
+        model: present(env.GROQ_MODEL) ? env.GROQ_MODEL.trim() : "openai/gpt-oss-120b"
+      }
+    : present(env.OPENAI_API_KEY)
+      ? {
+          name: "OpenAI",
+          key: env.OPENAI_API_KEY.trim(),
+          url: present(env.OPENAI_BASE_URL) ? env.OPENAI_BASE_URL.trim() : "https://api.openai.com/v1/chat/completions",
+          model: present(env.OPENAI_MODEL) ? env.OPENAI_MODEL.trim() : "gpt-4o-mini"
+        }
+      : null;
+  if (!aiProvider) {
+    checks.ai = result("not_configured", "Groq or OpenAI API key is missing.");
   } else {
     jobs.push((async () => {
       try {
-        const response = await fetchImpl(aiUrl, {
+        const response = await fetchImpl(aiProvider.url, {
           method: "POST",
-          headers: { Authorization: "Bearer " + aiKey, "Content-Type": "application/json" },
-          body: JSON.stringify({ model: aiModel, max_completion_tokens: 8, messages: [{ role: "user", content: "Reply with OK." }] }),
+          headers: { Authorization: "Bearer " + aiProvider.key, "Content-Type": "application/json" },
+          body: JSON.stringify({ model: aiProvider.model, max_completion_tokens: 8, messages: [{ role: "user", content: "Reply with OK." }] }),
           signal: timeout()
         });
-        if (!response.ok) throw new Error("Groq rejected the request (" + response.status + ").");
+        if (!response.ok) throw new Error(aiProvider.name + " rejected the request (" + response.status + ").");
         const data = await response.json();
-        if (!String(data.choices?.[0]?.message?.content || "").trim()) throw new Error("Groq returned an empty response.");
-        checks.ai = result("connected", "Authenticated test response received.");
+        if (!String(data.choices?.[0]?.message?.content || "").trim()) throw new Error(aiProvider.name + " returned an empty response.");
+        checks.ai = result("connected", aiProvider.name + " authenticated test response received.");
       } catch (error) {
         checks.ai = result("failed", error?.name === "TimeoutError" ? "Provider timed out." : String(error.message || "AI provider check failed."));
       }
