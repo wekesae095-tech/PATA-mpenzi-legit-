@@ -67,6 +67,9 @@ jobs:
               "android.permission.RECORD_AUDIO",
               "android.permission.MODIFY_AUDIO_SETTINGS",
           ]
+          camera_feature = '<uses-feature android:name="android.hardware.camera" android:required="false" />'
+          if camera_feature not in source:
+              source = source.replace("</manifest>", f"    {camera_feature}\\n</manifest>")
           missing = [
               f'    <uses-permission android:name="{permission}" />'
               for permission in permissions
@@ -82,6 +85,22 @@ jobs:
           print("Android manifest camera/audio permissions configured.")
           PY
           grep -E 'android.permission.(CAMERA|RECORD_AUDIO|MODIFY_AUDIO_SETTINGS)' android/app/src/main/AndroidManifest.xml
+          grep -F 'android.hardware.camera' android/app/src/main/AndroidManifest.xml
+
+      - name: Verify Capacitor runtime camera permission bridge
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          candidates = list(Path("node_modules/@capacitor/android").rglob("BridgeWebChromeClient.java"))
+          if not candidates:
+              raise SystemExit("Capacitor Android camera permission bridge source was not found.")
+          source = candidates[0].read_text(encoding="utf-8")
+          required = ["onPermissionRequest", "VIDEO_CAPTURE", "permissionLauncher.launch", "request.grant"]
+          missing = [item for item in required if item not in source]
+          if missing:
+              raise SystemExit("Capacitor WebView camera permission handling is incomplete: " + ", ".join(missing))
+          print("Capacitor WebView runtime camera permission bridge verified.")
+          PY
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
