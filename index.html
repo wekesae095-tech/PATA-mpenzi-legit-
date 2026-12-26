@@ -593,7 +593,11 @@ let onboardingPhotosReady=false,onboardingVerified=false;
 async function refreshOnboardingGate(){
  onboardingPhotosReady=myPhotoRows.length>=4;onboardingVerified=false;
  if(!currentMemberId||!onboardingPhotosReady)return false;
- try{const r=await apiRequest("/api/verification");\n  // The API is authoritative: it checks approval, face match, liveness, exactly four matched photos, selfie evidence and photo freshness against the database.\n  // Do not re-check timestamps against the browser gallery; that can falsely keep an approved member locked when local photo metadata is stale.\n  onboardingVerified=r.verified===true;\n }catch{onboardingVerified=false;}
+ try{const r=await apiRequest("/api/verification");
+  // The API is authoritative: it checks approval, face match, liveness, exactly four matched photos, selfie evidence and photo freshness against the database.
+  // Do not re-check timestamps against the browser gallery; that can falsely keep an approved member locked when local photo metadata is stale.
+  onboardingVerified=r.verified===true;
+ }catch{onboardingVerified=false;}
  return onboardingVerified;
 }
 function continueOnboarding(){
