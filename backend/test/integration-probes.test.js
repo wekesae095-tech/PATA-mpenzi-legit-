@@ -60,3 +60,21 @@ test("Didit probe follows pagination before declaring a configured workflow miss
   assert.equal(requested.length, 2);
   assert.equal(report.checks.didit.status, "connected");
 });
+
+
+test("AI probe checks OpenAI when Groq is not configured", async () => {
+  let requestedUrl = "";
+  let authHeader = "";
+  const report = await checkProviderConnections({
+    env: { OPENAI_API_KEY: "openai-test", OPENAI_MODEL: "gpt-4o-mini" },
+    fetchImpl: async (url, options) => {
+      requestedUrl = String(url);
+      authHeader = options.headers.Authorization;
+      return { ok: true, json: async () => ({ choices: [{ message: { content: "OK" } }] }) };
+    }
+  });
+  assert.equal(requestedUrl, "https://api.openai.com/v1/chat/completions");
+  assert.equal(authHeader, "Bearer openai-test");
+  assert.equal(report.checks.ai.status, "connected");
+  assert.match(report.checks.ai.detail, /OpenAI authenticated/);
+});
