@@ -689,6 +689,17 @@ document.querySelector("#profile-photos").addEventListener("change",async e=>{
    const bitmap=await createImageBitmap(file),scale=Math.min(1,1600/Math.max(bitmap.width,bitmap.height)),canvas=document.createElement("canvas");
    canvas.width=Math.max(1,Math.round(bitmap.width*scale));canvas.height=Math.max(1,Math.round(bitmap.height*scale));canvas.getContext("2d").drawImage(bitmap,0,0,canvas.width,canvas.height);bitmap.close();
    const jpeg=await new Promise(resolve=>canvas.toBlob(resolve,"image/jpeg",.88));if(!jpeg)throw new Error("Could not prepare this photo as JPEG.");if(jpeg.size>8*1024*1024)throw new Error("Converted photo exceeds 8 MB.");
+   if(window.pendingOnboardingSelfieBlob){
+    const selfieBytes=new Uint8Array(await window.pendingOnboardingSelfieBlob.arrayBuffer()),photoBytes=new Uint8Array(await jpeg.arrayBuffer()),packed=new Uint8Array(4+selfieBytes.length+photoBytes.length);
+    new DataView(packed.buffer).setUint32(0,selfieBytes.length,false);packed.set(selfieBytes,4);packed.set(photoBytes,4+selfieBytes.length);
+    status.textContent="Checking photo "+(files.indexOf(file)+1)+" against your live selfie…";
+    const matchResponse=await apiFetch("/api/verification/photo-check",{method:"POST",headers:{"Content-Type":"application/octet-stream"},body:packed});
+    const matchData=await matchResponse.json().catch(()=>({}));
+    if(matchResponse.status===422)throw new Error((matchData.message||"This photo does not match your live selfie.")+" Retake this photo before continuing.");
+    if(matchResponse.status===503){status.textContent="Automatic face matching is not configured. This photo can only be sent for private human review; it will not be auto-approved.";}
+    else if(!matchResponse.ok)throw new Error(matchData.error||"Could not check this photo. Please retry.");
+    else status.textContent="Photo "+(files.indexOf(file)+1)+" matched your live selfie. Saving securely…";
+   }
    const response=await apiFetch("/api/profile/photos",{method:"POST",headers:{"Content-Type":"image/jpeg"},body:jpeg});
    const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.error||"Photo upload failed.");
   }
