@@ -1272,10 +1272,10 @@ async function renderHubPage(page){
    if(!cameraStream||!video.videoWidth){cameraStatus.textContent="Wait for the camera preview, then try again.";return;}
    if(selfieCountdownRunning)return;
    selfieCountdownRunning=true;capture.disabled=true;
-   let count=10;if(countdownDisplay){countdownDisplay.textContent=String(count);countdownDisplay.style.display="block";}cameraStatus.textContent="Live camera scan starting… "+count;
+   let count=1;if(countdownDisplay){countdownDisplay.textContent=String(count);countdownDisplay.style.display="block";}cameraStatus.textContent="Live camera scan starting… "+count;
    selfieCountdownTimer=setInterval(()=>{
-    count--;
-    if(count>0){if(countdownDisplay)countdownDisplay.textContent=String(count);cameraStatus.textContent="Keep your face centred and look at the front camera… "+count;return;}
+    count++;
+    if(count<=10){if(countdownDisplay)countdownDisplay.textContent=String(count);cameraStatus.textContent="Keep your face centred and look at the front camera… "+count;return;}
     clearInterval(selfieCountdownTimer);selfieCountdownTimer=null;selfieCountdownRunning=false;if(countdownDisplay)countdownDisplay.style.display="none";
     if(!cameraStream||!video.videoWidth){cameraStatus.textContent="Camera stopped before the scan finished. Open the camera and try again.";capture.disabled=false;return;}
     const canvas=content.querySelector("#verify-canvas");canvas.width=video.videoWidth;canvas.height=video.videoHeight;canvas.getContext("2d").drawImage(video,0,0);
