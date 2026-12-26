@@ -1961,7 +1961,7 @@ body.authenticated .page-flip-enter{animation:pataPageFlipIn .24s ease both}
 </style>
 <script id="pata-swipe-page-flip">
 (()=> {
- const pages=[["discovery","Page 1 · Discover & Message"],["live","Page 2 · Live Streaming & Night Session"]];
+ const pages=[["discovery","Page 1 · Discovery — People Only"],["chats","Page 2 · Connections & Massage"],["live","Page 3 · Live Streaming & Night Session"]];
  const main=document.querySelector("main.app"),nav=document.querySelector(".journey-nav");
  if(!main||!nav||document.getElementById("page-flip-controls"))return;
  const controls=document.createElement("div");controls.id="page-flip-controls";controls.hidden=true;
@@ -1969,7 +1969,7 @@ body.authenticated .page-flip-enter{animation:pataPageFlipIn .24s ease both}
  nav.insertAdjacentElement("afterend",controls);
  let current="discovery",startX=0,startY=0,eligible=false;
  const title=controls.querySelector("#page-flip-title"),prev=controls.querySelector("#page-flip-prev"),next=controls.querySelector("#page-flip-next");
- const index=()=>current==="live"||current==="night"?1:0;
+ const index=()=>current==="live"||current==="night"?2:(current==="massage"||current==="chats"||current==="wallet"||current==="gifts"||current==="plans"||current==="profile"||current==="calls"||current==="verification"?1:0);
  function update(){const i=index();title.textContent=pages[i][1];prev.disabled=i===0;next.disabled=i===pages.length-1;controls.hidden=!document.body.classList.contains("authenticated");}
  function go(i){
   if(i<0||i>=pages.length||!document.body.classList.contains("authenticated"))return;
@@ -2054,5 +2054,33 @@ body.flow-mode .journey-nav button.active{border-color:#e5bd70;background:linear
 body.flow-mode #page-flip-controls button{border:1px solid #d8ae63;border-radius:12px;background:linear-gradient(135deg,#522844,#211426);color:#ffe8b7;font-weight:800;padding:10px 15px}
 body.flow-mode #page-flip-controls button:disabled{opacity:.38}
 @media(max-width:620px){body.flow-mode #member-hub{padding:12px;border-radius:17px}body.flow-mode #hub-content .mini-card,body.flow-mode #hub-content .member-card{padding:11px}body.flow-mode #page-flip-controls{gap:5px;padding:7px}body.flow-mode #page-flip-controls button{font-size:10px;padding:8px 7px;white-space:nowrap;min-width:0}body.flow-mode #page-flip-title{font-size:11px}}
+</style>
+
+
+<style id="pata-discovery-people-only-and-third-page">
+/* Page 1 is a focused people browser: no account setup, release notes,
+   message threads, matches dashboard or unrelated service panels. */
+body.authenticated.page-discovery #interactive-dating>#my-discovery-id,
+body.authenticated.page-discovery #interactive-dating>#app-updates,
+body.authenticated.page-discovery #interactive-dating>#member-profile-card,
+body.authenticated.page-discovery #interactive-dating>#discovery-profile-instruction,
+body.authenticated.page-discovery #interactive-dating>#discovery-matches-heading,
+body.authenticated.page-discovery #interactive-dating>#matches-status,
+body.authenticated.page-discovery #interactive-dating>#matches-list,
+body.authenticated.page-discovery #interactive-dating>#chat-panel,
+body.authenticated.page-discovery #interactive-dating>#my-profile-objectives,
+body.authenticated.page-discovery #interactive-dating>#profile-status{display:none!important}
+body.authenticated.page-discovery #interactive-dating>.mini-card:not(:has(#discovery-list)){display:none!important}
+body.authenticated.page-discovery #interactive-dating>.discovery-welcome{margin-bottom:14px}
+body.authenticated.page-discovery #interactive-dating>h2{margin:0 0 6px}
+body.authenticated.page-discovery #interactive-dating #discovery-id-space{margin-top:8px}
+body.authenticated.page-discovery #interactive-dating #discovery-list{margin-top:10px!important}
+body.authenticated.page-discovery #interactive-dating{min-height:60vh}
+/* Three page groups: people / connections & services / live experiences. */
+#page-flip-title{white-space:normal}
+@media(max-width:620px){
+ body.authenticated #page-flip-controls button{font-size:10px;padding:8px 6px;min-width:0}
+ body.authenticated #page-flip-title{font-size:10px}
+}
 </style>
 </body></html>
