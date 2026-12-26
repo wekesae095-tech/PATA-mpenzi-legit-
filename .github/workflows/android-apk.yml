@@ -55,6 +55,34 @@ jobs:
           npx cap add android
           npx cap sync android
 
+      - name: Configure Android camera and microphone permissions
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          manifest = Path("android/app/src/main/AndroidManifest.xml")
+          source = manifest.read_text(encoding="utf-8")
+          permissions = [
+              "android.permission.CAMERA",
+              "android.permission.RECORD_AUDIO",
+              "android.permission.MODIFY_AUDIO_SETTINGS",
+          ]
+          missing = [
+              f'    <uses-permission android:name="{permission}" />'
+              for permission in permissions
+              if f'android:name="{permission}"' not in source
+          ]
+          if missing:
+              match = re.search(r'<manifest\\b[^>]*>', source)
+              if not match:
+                  raise SystemExit("Android manifest has no opening manifest element")
+              source = source[:match.end()] + "\\n" + "\\n".join(missing) + source[match.end():]
+              manifest.write_text(source, encoding="utf-8")
+          print("Android manifest camera/audio permissions configured.")
+          PY
+          grep -E 'android.permission.(CAMERA|RECORD_AUDIO|MODIFY_AUDIO_SETTINGS)' android/app/src/main/AndroidManifest.xml
+
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
 
