@@ -2255,4 +2255,79 @@ body.flow-mode #discovery-list .member-card-actions{display:flex!important;flex-
 body.flow-mode #discovery-list .member-card-actions .action{flex:1 1 28%!important;min-width:0!important;padding:8px 5px!important;font-size:11px!important}
 @media(max-width:600px){body.flow-mode #discovery-list{grid-template-columns:1fr!important;gap:14px!important}body.flow-mode #discovery-list .member-gallery img:first-child{aspect-ratio:4/5!important;max-height:620px!important}body.flow-mode #discovery-list .member-card-body{padding:11px 13px 0!important}}
 </style>
+
+<style id="pata-topbar-live-polish-v1">
+/* Four primary destinations live in the top bar, beside the real member photo. */
+body.flow-mode.authenticated header.top{position:sticky!important;top:0!important;z-index:1400!important;display:flex!important;align-items:center!important;gap:12px!important;flex-wrap:nowrap!important;padding:8px 10px!important;background:#100a13f2!important;backdrop-filter:blur(16px)!important;border-bottom:1px solid #80506a!important}
+body.flow-mode.authenticated header.top .brand{flex:0 1 auto!important;min-width:0!important}
+body.flow-mode.authenticated .journey-nav{position:static!important;inset:auto!important;transform:none!important;display:flex!important;flex:1 1 auto!important;flex-direction:row!important;justify-content:center!important;align-items:center!important;gap:5px!important;width:auto!important;max-width:none!important;max-height:none!important;margin:0!important;padding:0!important;overflow-x:auto!important;overflow-y:hidden!important;border:0!important;border-radius:0!important;background:transparent!important;box-shadow:none!important}
+body.flow-mode.authenticated .journey-nav button{flex:1 1 0!important;min-width:58px!important;max-width:116px!important;min-height:48px!important;display:flex!important;flex-direction:column!important;align-items:center!important;justify-content:center!important;gap:2px!important;padding:4px 5px!important;border-radius:12px!important;white-space:nowrap!important}
+body.flow-mode.authenticated .journey-nav button span{font-size:20px!important;line-height:1.1!important}
+body.flow-mode.authenticated .journey-nav button b{font-size:10px!important;line-height:1.1!important}
+body.flow-mode.authenticated main.app{padding-left:clamp(10px,2vw,24px)!important;padding-right:clamp(10px,2vw,24px)!important;padding-bottom:24px!important}
+body.flow-mode.authenticated .account-menu{flex:0 0 46px!important;display:block!important}
+body.flow-mode.authenticated .account-menu summary{width:44px!important;height:44px!important;overflow:hidden!important;padding:0!important}
+#pata-member-avatar{width:100%;height:100%;display:block;object-fit:cover;border-radius:50%}
+#pata-member-avatar-fallback{display:grid;width:100%;height:100%;place-items:center;font-size:21px}
+body.flow-mode.authenticated #live-media.pata-live-fullscreen~*{visibility:hidden}
+body.flow-mode.authenticated:has(#live-media.pata-live-fullscreen) header.top,
+body.flow-mode.authenticated:has(#live-media.pata-live-fullscreen) .journey-nav,
+body.flow-mode.authenticated:has(#live-media.pata-live-fullscreen) #support-launch,
+body.flow-mode.authenticated:has(#live-media.pata-live-fullscreen) #support-box{display:none!important}
+#live-media.pata-live-fullscreen{position:fixed!important;inset:0!important;width:100vw!important;height:100dvh!important;height:100svh!important;z-index:99999!important}
+#live-media.pata-live-fullscreen #live-video-grid video{object-fit:cover!important}
+#live-media.pata-live-fullscreen #live-exit-fullscreen{display:block!important}
+@media(max-width:620px){
+ body.flow-mode.authenticated header.top{gap:5px!important;padding:6px 5px!important}
+ body.flow-mode.authenticated header.top .brand{max-width:88px!important}
+ body.flow-mode.authenticated header.top .brand-mark{width:30px!important;height:30px!important}
+ body.flow-mode.authenticated header.top .brand-name{font-size:10px!important}
+ body.flow-mode.authenticated header.top .brand-name small{display:none!important}
+ body.flow-mode.authenticated .journey-nav{justify-content:flex-start!important;gap:2px!important}
+ body.flow-mode.authenticated .journey-nav button{min-width:47px!important;max-width:70px!important;min-height:44px!important;padding:3px 2px!important}
+ body.flow-mode.authenticated .journey-nav button span{font-size:17px!important}
+ body.flow-mode.authenticated .journey-nav button b{font-size:8px!important}
+ body.flow-mode.authenticated .account-menu{flex-basis:38px!important}
+ body.flow-mode.authenticated .account-menu summary{width:36px!important;height:36px!important}
+}
+</style>
+<script id="pata-topbar-avatar-runtime-v1">
+(()=>{
+ const header=document.querySelector("header.top"),nav=document.querySelector(".journey-nav"),menu=document.querySelector("#account-menu");
+ if(!header||!nav||!menu)return;
+ // Move the existing four working page controls into the header; preserve their handlers.
+ if(nav.parentElement!==header)header.insertBefore(nav,menu);
+ const summary=menu.querySelector("summary");
+ if(summary&&!summary.querySelector("#pata-member-avatar")){
+  summary.textContent="";
+  const img=document.createElement("img");img.id="pata-member-avatar";img.alt="Your profile photo";img.hidden=true;
+  const fallback=document.createElement("span");fallback.id="pata-member-avatar-fallback";fallback.textContent="👤";
+  summary.append(img,fallback);
+  summary.addEventListener("click",()=>{if(!document.body.classList.contains("authenticated"))return;});
+ }
+ const syncAvatar=()=>{
+  const img=summary?.querySelector("#pata-member-avatar"),fallback=summary?.querySelector("#pata-member-avatar-fallback");
+  if(!img||!fallback)return;
+  const candidates=[...document.querySelectorAll("#member-profile-card .my-photo-grid img,#member-profile-card img,.my-photo-grid img")];
+  const source=candidates.find(node=>node.currentSrc||node.src);
+  if(source&&(source.currentSrc||source.src)){
+   const url=source.currentSrc||source.src;
+   if(img.src!==url)img.src=url;
+   img.hidden=false;fallback.hidden=true;
+  }else{img.hidden=true;fallback.hidden=false;}
+ };
+ const observer=new MutationObserver(syncAvatar);
+ observer.observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:["src","class","style"]});
+ document.addEventListener("load",event=>{if(event.target?.tagName==="IMG")syncAvatar()},true);
+ document.addEventListener("click",event=>{
+  const b=event.target.closest(".journey-nav button[data-page]");
+  if(!b)return;
+  requestAnimationFrame(syncAvatar);
+ });
+ const authObserver=new MutationObserver(syncAvatar);
+ authObserver.observe(document.body,{attributes:true,attributeFilter:["class"]});
+ syncAvatar();
+})();
+</script>
+
 </body></html>
