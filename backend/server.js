@@ -1384,6 +1384,33 @@ async function diditPost(path,parts,apiKey){
  if(!response.ok)throw Error(data.detail||data.message||("Didit "+path+" request failed ("+response.status+")"));
  return data;
 }
+app.post("/api/verification/photo-check",requireAuth,express.raw({type:["application/octet-stream"],limit:"16mb"}),async(req,res)=>{
+ const packed=req.body;
+ if(!Buffer.isBuffer(packed)||packed.length<12)return res.status(400).json({error:"Send the live selfie and one profile photo for comparison."});
+ const selfieLength=packed.readUInt32BE(0);
+ if(selfieLength<100||selfieLength>5*1024*1024||selfieLength>=packed.length-4)return res.status(400).json({error:"The reference selfie is invalid."});
+ const selfie=packed.subarray(4,4+selfieLength),photo=packed.subarray(4+selfieLength);
+ const isJpeg=b=>b.length>=3&&b[0]===255&&b[1]===216&&b[2]===255;
+ if(!isJpeg(selfie)||!isJpeg(photo)||photo.length>5*1024*1024)return res.status(415).json({error:"Both images must be valid JPEG files smaller than 5 MB."});
+ try{
+  if(process.env.AWS_REKOGNITION_ENABLED==="true"){
+   if(!rekognitionClient)return res.status(503).json({error:"Face matching is enabled but the provider is unavailable."});
+   const result=await compareFaceWithRekognition({client:rekognitionClient,sourceBytes:selfie,targetBytes:photo,threshold:Number(process.env.AWS_FACE_MATCH_THRESHOLD||90)});
+   if(!result.passed)return res.status(422).json({matched:false,message:"This photo does not match your live selfie. Please retake this photo.",similarity:result.similarity});
+   return res.json({matched:true,message:"Face match passed."});
+  }
+  if(!process.env.DIDIT_API_KEY)return res.status(503).json({error:"Automatic face matching is not configured yet. This photo cannot be automatically approved."});
+  const match=await diditPost("face-match",[
+   {name:"user_image",value:selfie,type:"image/jpeg",filename:"live-selfie.jpg"},
+   {name:"ref_image",value:photo,type:"image/jpeg",filename:"profile-photo.jpg"},
+   {name:"save_api_request",value:"false"},
+   {name:"vendor_data",value:req.member.id}
+  ],process.env.DIDIT_API_KEY);
+  const result=match.face_match||match,status=String(result.status||"").toLowerCase();
+  if(status!=="approved")return res.status(422).json({matched:false,message:"This photo did not pass the face-match check. Please retake this photo.",status});
+  return res.json({matched:true,message:"Face match passed."});
+ }catch(error){console.error("single profile photo face check failed",error.message);return res.status(502).json({error:"The face-match provider could not check this photo. Please retry; it has not been approved."});}
+});
 app.post("/api/verification/selfie",requireAuth,express.raw({type:["image/jpeg","image/png","image/webp"],limit:"8mb"}),async(req,res)=>{
  if(req.get("X-Biometric-Consent")!=="granted")return res.status(400).json({error:"Please consent to private camera evidence review"});
  const selfie=req.body,ct=String(req.get("content-type")||"").split(";")[0].toLowerCase();
