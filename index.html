@@ -173,6 +173,20 @@ body.flow-mode .member-card{overflow:hidden;padding:0 0 14px}
 body.flow-mode .member-card .member-photo{display:block;width:100%;height:205px;object-fit:cover;background:linear-gradient(135deg,#48263e,#17101b)}
 body.flow-mode .member-card .member-card-body{padding:13px 14px 0}
 .my-photo-item{min-width:0;display:grid;gap:4px}.my-photo-item .action{padding:5px 3px;font-size:10px}.my-photo-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin:10px 0}.my-photo-grid img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:10px;border:1px solid #a45a7d}.member-gallery{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;margin:0 0 10px;padding:8px}
+
+/* Large-photo Discovery layout and tappable category filters. */
+#discovery-filters{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0 18px}
+#discovery-filters .action{flex:1 1 30%;min-width:0;padding:12px 8px}
+#discovery-filters .action.active{background:#e91e8c;color:#fff;border-color:#ff8bc3}
+#discovery-list{grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+#discovery-list .member-gallery{grid-template-columns:1fr;padding:0;gap:0;margin:0}
+#discovery-list .member-gallery img{width:100%;aspect-ratio:3/4;object-fit:cover;border-radius:0}
+#discovery-list .member-gallery img:not(:first-child){display:none}
+#discovery-list .member-gallery-count{padding:8px 12px}
+#interactive-dating>.roadmap-wrap,#discovery-id-space,#discovery-profile-instruction,#discovery-member-id{display:none!important}
+@media(max-width:520px){#discovery-list{grid-template-columns:1fr}#discovery-list .member-gallery img{aspect-ratio:4/5}}
+#pata-verification-actions .action{background:linear-gradient(135deg,#e91e8c,#80305e);border:1px solid #ff9bcb;border-radius:15px;color:#fff;font-weight:800}
+
 /* Discovery is a photo-first people grid; show up to six real eligible profiles. */
 #discovery-list{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;align-items:start}
 #discovery-list .member-card{min-width:0}
@@ -471,7 +485,7 @@ body.authenticated.page-hub #member-hub #discovery-id-space{display:block!import
 </div>
 <p class="roadmap-note">Release rule: keep the existing project and member data. Publish only builds that pass the automated checks and real-device smoke tests.</p>
 </section>
-<h2 class="discovery-main-title">Discovery</h2><div class="discovery-category-headings"><h3>New people</h3><h3>People around you</h3><h3>Your likes</h3></div><p class="status" id="discovery-member-id">Your Discovery ID appears after you sign in.</p>
+<h2 class="discovery-main-title">Discovery</h2><div class="discovery-category-headings" id="discovery-filters"><button type="button" class="action active" data-discovery-filter="new">New people</button><button type="button" class="action" data-discovery-filter="nearby">People around you</button><button type="button" class="action" data-discovery-filter="likes">Your likes</button></div><p class="status" id="discovery-member-id">Your Discovery ID appears after you sign in.</p>
 <p class="muted" id="discovery-profile-instruction">Your member profile is saved to your online account. Manage your details in Profile; use Discovery to meet people.</p>
 <div class="mini-card" id="member-profile-card">
 <h3>Complete your member profile ❤️</h3><p class="muted">Complete the 10 objectives below. Save your progress to your online account.</p>
@@ -836,7 +850,7 @@ async function loadDiscovery(){
   }
   status.textContent="Showing "+profiles.length+" of up to 6 people in Discovery. Each profile displays its own ID.";
   profiles.forEach(p=>{
-   const card=document.createElement("article");card.className="member-card";card.dataset.memberProfile=p.id||p.member_id;card.setAttribute("tabindex","0");card.setAttribute("role","button");card.setAttribute("aria-label","Open profile for "+(p.display_name||"member"));
+   const card=document.createElement("article");card.className="member-card";card.dataset.memberProfile=p.id||p.member_id;card.dataset.likedYou=p.liked_you?"1":"0";card.dataset.nearby=proximity(p)>0?"1":"0";card.setAttribute("tabindex","0");card.setAttribute("role","button");card.setAttribute("aria-label","Open profile for "+(p.display_name||"member"));
    const gallery=document.createElement("div");gallery.className="member-gallery";const galleryPhotos=photoMap.get(p.id||p.member_id)||p.photos||[];galleryPhotos.slice(0,6).forEach((url,i)=>{if(typeof url!=="string"||!/^(https:\/\/|blob:)/i.test(url))return;const img=document.createElement("img");img.src=url;img.alt=(p.display_name||"Member")+" photo "+(i+1);img.loading="lazy";gallery.append(img)});const count=document.createElement("span");count.className="member-gallery-count";count.textContent=galleryPhotos.length+" profile photos";gallery.append(count);card.append(gallery);const photo=document.createElement("img");photo.className="member-photo";photo.alt="Profile photo for "+(p.display_name||"member");photo.loading="lazy";
    const photoUrl=p.photo_url||p.avatar_url||p.profile_photo_url||p.photo||"";
    if(typeof photoUrl==="string"&&/^https:\/\//i.test(photoUrl)){photo.src=photoUrl;photo.onerror=()=>{photo.removeAttribute("src");photo.alt="No profile photo uploaded";photo.style.display="none"}}
@@ -854,6 +868,19 @@ async function loadDiscovery(){
   });
  }catch(e){status.textContent=e.message}
 }
+
+document.querySelector("#discovery-filters")?.addEventListener("click",event=>{
+ const button=event.target.closest("button[data-discovery-filter]");if(!button)return;
+ const filter=button.dataset.discoveryFilter;
+ document.querySelectorAll("#discovery-filters button").forEach(b=>b.classList.toggle("active",b===button));
+ document.querySelectorAll("#discovery-list .member-card").forEach(card=>{
+  card.hidden=filter==="nearby"?!((card.dataset.nearby)==="1"):filter==="likes"?!((card.dataset.likedYou)==="1"):false;
+ });
+ const status=document.querySelector("#discovery-status");
+ if(filter==="likes"&&!document.querySelector("#discovery-list .member-card:not([hidden])"))status.textContent="No incoming likes yet. New likes will appear here.";
+ else if(filter==="nearby"&&!document.querySelector("#discovery-list .member-card:not([hidden])"))status.textContent="No nearby profiles yet. Complete your location in Profile to improve nearby results.";
+});
+
 async function loadMatches(){
  const status=document.querySelector("#matches-status"),list=document.querySelector("#matches-list");
  try{
@@ -1259,6 +1286,38 @@ async function renderHubPage(page){
   };
   retake.onclick=()=>{preview.style.display="none";content.querySelector("#verify-start").click();};
   submitSelfie.onclick=async()=>{if(!capturedSelfieBlob){cameraStatus.textContent="Capture a selfie first.";return;}if(!content.querySelector("#biometric-consent").checked){cameraStatus.textContent="Please read the biometric privacy notice and tick the consent box.";return;}if(myPhotoRows.length<4){window.pendingOnboardingSelfieBlob=capturedSelfieBlob;window.pendingOnboardingLivenessBlob=liveVideoBlob;cameraStatus.textContent="Selfie saved on this device. Opening the four-photo upload step…";try{history.replaceState({pataPage:"profile"},"","#profile");}catch{}showJourneyPage("profile");const editor=document.querySelector("#member-profile-card"),host=document.querySelector("#hub-content");if(editor&&host){editor.style.display="block";host.append(editor);editor.scrollIntoView({behavior:"smooth",block:"start"});const photoInput=editor.querySelector("#profile-photos");if(photoInput)photoInput.focus({preventScroll:true});}const photoStatus=document.querySelector("#photo-upload-status");if(photoStatus)photoStatus.textContent="Selfie captured. Upload four different photos of yourself here to continue verification.";return;}submitSelfie.disabled=true;cameraStatus.textContent="Submitting your private identity evidence…";try{const response=await apiFetch("/api/verification/selfie",{method:"POST",headers:{"Content-Type":"image/jpeg","X-Biometric-Consent":"granted"},body:capturedSelfieBlob});const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.error||"Verification submission failed.");window.pendingOnboardingSelfieBlob=null;if(data.verification?.method==="manual"&&(liveVideoBlob||window.pendingOnboardingLivenessBlob)){const clip=liveVideoBlob||window.pendingOnboardingLivenessBlob;const challenge="Turn head left, turn head right, smile and blink";const liveness=await apiFetch("/api/verification/liveness",{method:"POST",headers:{"Content-Type":"video/webm","X-Liveness-Challenge":challenge,"X-Liveness-Duration":String(8000)},body:clip});const liveData=await liveness.json().catch(()=>({}));if(!liveness.ok)throw new Error(liveData.error||"Could not save live camera recording.");window.pendingOnboardingLivenessBlob=null;}cameraStatus.textContent=data.message||"Identity evidence submitted.";content.querySelector("#verify-status").textContent="Verification: "+(data.verification?.status||"pending");preview.style.display="none";capturedSelfieBlob=null;retake.disabled=true;if(data.verificationUrl){window.location.assign(data.verificationUrl);return;}await refreshOnboardingGate();showJourneyPage("verification");}catch(e){cameraStatus.textContent="Submission failed: "+e.message;submitSelfie.disabled=false;}};
+
+
+  /* Simple member-facing verification controls: only Live test and Selfie. */
+  const verifyActions=document.createElement("div");
+  verifyActions.id="pata-verification-actions";
+  verifyActions.style.cssText="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:14px 0";
+  verifyActions.innerHTML='<button type="button" class="action" id="pata-live-test" style="min-height:58px;font-size:17px">🔴 Live test</button><button type="button" class="action" id="pata-selfie" style="min-height:58px;font-size:17px">🤳 Selfie</button>';
+  const verifyVideo=content.querySelector("#verify-camera");
+  if(verifyVideo)verifyVideo.insertAdjacentElement("beforebegin",verifyActions);
+  ["#verify-start","#verify-capture","#verify-record","#verify-retake","#verify-submit"].forEach(sel=>{const el=content.querySelector(sel);if(el)el.hidden=true;});
+  content.querySelector("#pata-selfie").onclick=()=>{
+    const button=content.querySelector("#pata-selfie");
+    if(capturedSelfieBlob){submitSelfie.click();return;}
+    button.disabled=true;button.textContent="Opening camera…";
+    content.querySelector("#verify-start").click();
+    const waitForCamera=setInterval(()=>{
+      if(cameraStream&&video.videoWidth){clearInterval(waitForCamera);button.disabled=false;button.textContent="🤳 Selfie";}
+      if(!cameraStream&&/could not open|denied|unavailable/i.test(cameraStatus.textContent)){clearInterval(waitForCamera);button.disabled=false;button.textContent="🤳 Retry Selfie";}
+    },250);
+    setTimeout(()=>{clearInterval(waitForCamera);button.disabled=false;if(!capturedSelfieBlob)button.textContent="🤳 Selfie";},12000);
+  };
+  content.querySelector("#pata-live-test").onclick=()=>{
+    const button=content.querySelector("#pata-live-test");
+    button.disabled=true;button.textContent="Opening camera…";
+    const startLive=()=>{if(!cameraStream||!video.videoWidth){setTimeout(startLive,250);return;}if(typeof MediaRecorder==="undefined"){button.disabled=false;button.textContent="🔴 Live test";cameraStatus.textContent="Live recording is not supported by this browser.";return;}recordButton.click();button.textContent="Recording live test…";setTimeout(()=>{button.disabled=false;button.textContent=liveVideoBlob?"🔴 Live test ✓":"🔴 Retry Live test";},8500);};
+    if(cameraStream&&video.videoWidth)startLive();else{content.querySelector("#verify-start").click();setTimeout(startLive,350);}
+    setTimeout(()=>{button.disabled=false;if(button.textContent==="Opening camera…")button.textContent="🔴 Retry Live test";},12000);
+  };
+  const originalCapture=capture.onclick;
+  capture.onclick=()=>{originalCapture();const watch=setInterval(()=>{if(capturedSelfieBlob){clearInterval(watch);const b=content.querySelector("#pata-selfie");b.disabled=false;b.textContent="Submit Selfie";cameraStatus.textContent="Selfie captured. Complete the four-photo step and submit securely."; }},250);setTimeout(()=>clearInterval(watch),12000);};
+  const originalRetake=retake.onclick;
+  retake.onclick=()=>{capturedSelfieBlob=null;const b=content.querySelector("#pata-selfie");b.textContent="🤳 Selfie";originalRetake();};
 
   try{
    const r=await apiRequest("/api/verification");
