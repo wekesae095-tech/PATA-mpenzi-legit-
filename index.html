@@ -820,7 +820,7 @@ async function loadDiscovery(){
    const liked=new Set(likes.data.filter(x=>x.from_member===user.id).map(x=>x.to_member));
    const likedYou=new Set(likes.data.filter(x=>x.to_member===user.id).map(x=>x.from_member));
    const hidden=new Set([...blocksOut.data.map(x=>x.blocked_id),...blocksIn.data.map(x=>x.blocker_id)]);
-   profiles=people.data.filter(p=>p.member_id!==user.id&&!liked.has(p.member_id)&&!hidden.has(p.member_id)).map(p=>({...p,id:p.member_id,liked_you:likedYou.has(p.member_id)}));
+   profiles=people.data.filter(p=>p.member_id!==user.id&&!hidden.has(p.member_id)).map(p=>({...p,id:p.member_id,liked_you:likedYou.has(p.member_id),you_liked:liked.has(p.member_id)}));
   }else{
    ({profiles=[]}=await apiRequest("/api/discovery"));
    try{const own=await apiRequest("/api/profile");nearbyLocation=own.profile||{};}catch{}
@@ -850,7 +850,7 @@ async function loadDiscovery(){
   }
   status.textContent="Showing "+profiles.length+" of up to 6 people in Discovery. Each profile displays its own ID.";
   profiles.forEach(p=>{
-   const card=document.createElement("article");card.className="member-card";card.dataset.memberProfile=p.id||p.member_id;card.dataset.likedYou=p.liked_you?"1":"0";card.dataset.nearby=proximity(p)>0?"1":"0";card.setAttribute("tabindex","0");card.setAttribute("role","button");card.setAttribute("aria-label","Open profile for "+(p.display_name||"member"));
+   const card=document.createElement("article");card.className="member-card";card.dataset.memberProfile=p.id||p.member_id;card.dataset.likedYou=p.liked_you?"1":"0";card.dataset.youLiked=p.you_liked?"1":"0";card.dataset.nearby=proximity(p)>0?"1":"0";card.setAttribute("tabindex","0");card.setAttribute("role","button");card.setAttribute("aria-label","Open profile for "+(p.display_name||"member"));
    const gallery=document.createElement("div");gallery.className="member-gallery";const galleryPhotos=photoMap.get(p.id||p.member_id)||p.photos||[];galleryPhotos.slice(0,6).forEach((url,i)=>{if(typeof url!=="string"||!/^(https:\/\/|blob:)/i.test(url))return;const img=document.createElement("img");img.src=url;img.alt=(p.display_name||"Member")+" photo "+(i+1);img.loading="lazy";gallery.append(img)});const count=document.createElement("span");count.className="member-gallery-count";count.textContent=galleryPhotos.length+" profile photos";gallery.append(count);card.append(gallery);const photo=document.createElement("img");photo.className="member-photo";photo.alt="Profile photo for "+(p.display_name||"member");photo.loading="lazy";
    const photoUrl=p.photo_url||p.avatar_url||p.profile_photo_url||p.photo||"";
    if(typeof photoUrl==="string"&&/^https:\/\//i.test(photoUrl)){photo.src=photoUrl;photo.onerror=()=>{photo.removeAttribute("src");photo.alt="No profile photo uploaded";photo.style.display="none"}}
@@ -874,10 +874,10 @@ document.querySelector("#discovery-filters")?.addEventListener("click",event=>{
  const filter=button.dataset.discoveryFilter;
  document.querySelectorAll("#discovery-filters button").forEach(b=>b.classList.toggle("active",b===button));
  document.querySelectorAll("#discovery-list .member-card").forEach(card=>{
-  card.hidden=filter==="nearby"?!((card.dataset.nearby)==="1"):filter==="likes"?!((card.dataset.likedYou)==="1"):false;
+  card.hidden=filter==="nearby"?!((card.dataset.nearby)==="1"):filter==="likes"?!((card.dataset.youLiked)==="1"):filter==="new"?card.dataset.youLiked==="1":false;
  });
  const status=document.querySelector("#discovery-status");
- if(filter==="likes"&&!document.querySelector("#discovery-list .member-card:not([hidden])"))status.textContent="No incoming likes yet. New likes will appear here.";
+ if(filter==="likes"&&!document.querySelector("#discovery-list .member-card:not([hidden])"))status.textContent="You have not liked anyone yet. Like a profile in New people and it will appear here.";
  else if(filter==="nearby"&&!document.querySelector("#discovery-list .member-card:not([hidden])"))status.textContent="No nearby profiles yet. Complete your location in Profile to improve nearby results.";
 });
 
@@ -2228,9 +2228,31 @@ body.flow-mode.authenticated .journey-nav button span{font-size:22px!important}
 body.flow-mode.authenticated .journey-nav button b{font-size:11px!important}
 body.flow-mode.authenticated #member-home-highlights{display:none!important}
 body.flow-mode #interactive-dating .discovery-category-headings{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:12px 0 16px}
-body.flow-mode #interactive-dating .discovery-category-headings h3{margin:0;padding:12px 7px;text-align:center;border:1px solid #9b5575;border-radius:14px;background:linear-gradient(145deg,#32182d,#130d17);font-size:clamp(12px,2vw,16px);color:#ffe2ef}
+body.flow-mode #interactive-dating .discovery-category-headings button{margin:0;padding:12px 7px;text-align:center;border:1px solid #9b5575;border-radius:14px;background:linear-gradient(145deg,#32182d,#130d17);font-size:clamp(12px,2vw,16px);color:#ffe2ef}
 body.flow-mode #discovery-list .member-card .member-gallery img{aspect-ratio:3/4;min-height:180px}
-@media(max-width:480px){body.flow-mode.authenticated .journey-nav button{min-height:58px!important;padding:6px 2px!important}body.flow-mode #interactive-dating .discovery-category-headings{gap:5px}body.flow-mode #interactive-dating .discovery-category-headings h3{padding:10px 4px;font-size:11px}}
+@media(max-width:480px){body.flow-mode.authenticated .journey-nav button{min-height:58px!important;padding:6px 2px!important}body.flow-mode #interactive-dating .discovery-category-headings{gap:5px}body.flow-mode #interactive-dating .discovery-category-headings button{padding:10px 4px;font-size:11px}}
 </style>
 
+
+<style id="pata-discovery-final-photo-layout">
+body.flow-mode.authenticated .journey-nav{position:fixed!important;left:5px!important;right:auto!important;top:50%!important;bottom:auto!important;transform:translateY(-50%)!important;width:66px!important;max-width:66px!important;display:flex!important;flex-direction:column!important;gap:5px!important;z-index:120!important}
+body.flow-mode.authenticated .journey-nav button{width:100%!important;min-height:56px!important;display:flex!important;flex-direction:column!important;align-items:center!important;justify-content:center!important;padding:5px 2px!important}
+body.flow-mode.authenticated main.app{padding-left:76px!important}
+body.authenticated.page-discovery #discovery-id-space,body.authenticated.page-discovery #discovery-member-id,body.authenticated.page-discovery #discovery-profile-instruction,body.authenticated.page-discovery #member-profile-card,body.authenticated.page-discovery #my-profile-objectives,body.authenticated.page-discovery #profile-status,body.authenticated.page-discovery #discovery-matches-heading,body.authenticated.page-discovery #matches-status,body.authenticated.page-discovery #matches-list,body.authenticated.page-discovery #chat-panel{display:none!important}
+body.flow-mode #interactive-dating .discovery-category-headings{display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr))!important;gap:7px!important;margin:12px 0 16px!important}
+body.flow-mode #interactive-dating .discovery-category-headings button{min-width:0!important;min-height:48px!important;padding:9px 4px!important;border:1px solid #9b5575!important;border-radius:13px!important;background:linear-gradient(145deg,#32182d,#130d17)!important;color:#ffe2ef!important;font-size:clamp(10px,2.8vw,14px)!important;font-weight:800!important;white-space:normal!important}
+body.flow-mode #interactive-dating .discovery-category-headings button.active{background:linear-gradient(135deg,#e91e8c,#80305e)!important;border-color:#ff9bcb!important;color:#fff!important}
+body.flow-mode #discovery-list{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:12px!important}
+body.flow-mode #discovery-list .member-card{min-width:0!important;overflow:hidden!important;padding:0 0 12px!important;border-radius:16px!important}
+body.flow-mode #discovery-list .member-gallery{display:block!important;margin:0!important;padding:0!important}
+body.flow-mode #discovery-list .member-gallery img{display:none!important}
+body.flow-mode #discovery-list .member-gallery img:first-child{display:block!important;width:100%!important;height:auto!important;max-height:none!important;aspect-ratio:3/4!important;object-fit:cover!important;border-radius:0!important}
+body.flow-mode #discovery-list .member-gallery-count,body.flow-mode #discovery-list .member-photo{display:none!important}
+body.flow-mode #discovery-list .member-card-body{padding:10px 12px 0!important}
+body.flow-mode #discovery-list .discovery-profile-id{margin:5px 0!important;padding:5px 7px!important;font-size:10px!important}
+body.flow-mode #discovery-list .member-card-body>p:not(.member-meta){display:none!important}
+body.flow-mode #discovery-list .member-card-actions{display:flex!important;flex-wrap:wrap!important;gap:6px!important}
+body.flow-mode #discovery-list .member-card-actions .action{flex:1 1 28%!important;min-width:0!important;padding:8px 5px!important;font-size:11px!important}
+@media(max-width:600px){body.flow-mode #discovery-list{grid-template-columns:1fr!important;gap:14px!important}body.flow-mode #discovery-list .member-gallery img:first-child{aspect-ratio:4/5!important;max-height:620px!important}body.flow-mode #discovery-list .member-card-body{padding:11px 13px 0!important}}
+</style>
 </body></html>
