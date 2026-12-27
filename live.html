@@ -73,6 +73,21 @@ async function disconnectRoom(){
  for(const track of localTracks){try{track.stop();track.detach().forEach(el=>el.remove())}catch{}}
  localTracks=[];activeRoomId=null;activeRole=null;$("end").disabled=true;
 }
+async function loadMyInvites(){
+ try{
+  const data=await api("/api/live/invites/me"),root=$("invite-list");root.replaceChildren();
+  for(const invite of data.invites||[]){
+   const item=document.createElement("div");item.className="room";
+   const name=document.createElement("b");name.textContent=invite.creator_name+" invited you to "+(invite.room_type==="night"?"Night Session":"Live Streaming");
+   const accept=document.createElement("button");accept.className="btn primary";accept.textContent="Accept";
+   const decline=document.createElement("button");decline.className="btn";decline.textContent="Decline";
+   accept.onclick=async()=>{accept.disabled=true;try{const result=await api("/api/live/rooms/"+encodeURIComponent(invite.room_id)+"/invites/"+encodeURIComponent(invite.invite_id)+"/respond",{decision:"accept"});$("media-status").textContent=result.message;await connectRoom(invite.room_id);await loadMyInvites()}catch(e){$("media-status").textContent=e.message;accept.disabled=false}};
+   decline.onclick=async()=>{decline.disabled=true;try{await api("/api/live/rooms/"+encodeURIComponent(invite.room_id)+"/invites/"+encodeURIComponent(invite.invite_id)+"/respond",{decision:"decline"});await loadMyInvites()}catch(e){$("media-status").textContent=e.message;decline.disabled=false}};
+   item.append(name,accept,decline);root.append(item);
+  }
+  $("pending-invites").hidden=!(data.invites||[]).length;
+ }catch(e){$("rooms-status").textContent=e.message}
+}
 async function loadConference(){
  if(!activeRoomId)return;
  try{
@@ -96,9 +111,6 @@ async function loadConference(){
   }
  }catch(e){$("conference-status").textContent=e.message}
 }
-async function respondInvite(inviteId,decision){
- try{const result=await api("/api/live/rooms/"+encodeURIComponent(activeRoomId)+"/invites/"+encodeURIComponent(inviteId)+"/respond",{decision});$("media-status").textContent=result.message;if(decision==="accept")await connectRoom(activeRoomId);await loadConference()}catch(e){$("media-status").textContent=e.message}
-}
 async function searchStageMembers(){
  const q=$("guest-search").value.trim();if(q.length<2){$("conference-status").textContent="Enter at least two letters to search.";return}
  const root=$("guest-search-results");root.textContent="Searching…";
@@ -114,17 +126,17 @@ async function connectRoom(roomId){
  liveRoom.on(RoomEvent.TrackSubscribed,(track)=>{addVideo(track,false);});
  liveRoom.on(RoomEvent.Disconnected,()=>{$("media-status").textContent="Disconnected from live room.";});
  await liveRoom.connect(data.url,data.token);
- if(data.role==="creator"){
+ if(data.role==="creator"||data.role==="guest"){
   localTracks=await createLocalTracks({audio:true,video:{facingMode:"user"}});
   for(const track of localTracks){await liveRoom.localParticipant.publishTrack(track);if(track.kind==="video")addVideo(track,true);}
-  $("end").disabled=false;$("media-status").textContent="You are LIVE. Camera and microphone are connected.";
+  $("end").disabled=data.role!=="creator";
+  $("media-status").textContent=data.role==="creator"?"You are LIVE. Camera and microphone are connected.":"You joined the conference stage. Camera and microphone are connected.";
  }else{
   $("media-status").textContent="Connected as a viewer. Waiting for the creator's video and audio…";
  }
- $("stage-title").textContent=data.role==="creator"?"Your live broadcast":"Watching live room";
+ $("stage-title").textContent=data.role==="creator"?"Your live broadcast":data.role==="guest"?"Conference stage":"Watching live room";
  $("conference-tools").hidden=data.role!=="creator";
  if(data.role==="creator")await loadConference();
- else {await loadConference();}
 
 }
 async function refresh(){
@@ -137,6 +149,7 @@ async function refresh(){
   $("start").disabled=!r.mediaConfigured;
   renderRooms(r.rooms||[]);
   $("rooms-status").textContent=r.mediaConfigured?"Live media is configured.":"Room listings can load, but broadcast/join is disabled until the media provider is configured.";
+  await loadMyInvites();
  }catch(e){$("account").textContent=e.message;$("creator-status").textContent=e.message;$("start").disabled=true;$("rooms").textContent="Sign in to view live rooms."}
 }
 function renderRooms(rooms){
