@@ -42,7 +42,9 @@ button.primary,.btn.primary,button[type=submit]{background:linear-gradient(120de
 <div class="card"><div class="row"><b>Account & access</b><button class="btn" id="refresh">Refresh access</button></div><p id="account" class="status">Checking your signed-in account…</p><p id="passes" class="muted">Checking active passes…</p></div>
 <div class="card"><h2>Start a broadcast</h2><p class="muted">Creators must have approved face-match and liveness verification plus an active creator pass.</p><div class="row"><label>Room type<br><select id="room-type" class="field"><option value="live">Live Streaming</option><option value="night">Night Session (23:55–03:55 EAT)</option></select></label><button class="btn primary" id="start" disabled>Go Live</button></div><p id="creator-status" class="status">Checking requirements…</p></div>
 <div class="card"><div class="row"><h2>Live rooms</h2><button class="btn" id="reload-rooms">Refresh rooms</button></div><div id="rooms" class="rooms"><p class="muted">Loading live rooms…</p></div><p id="rooms-status" class="small"></p></div>
-<div class="card"><div class="row"><h2 id="stage-title">Broadcast / viewer stage</h2><button class="btn" id="end" disabled>End my broadcast</button></div><div id="stage" class="stage"><p class="muted">Join a room or start an approved broadcast. Your camera and microphone are not activated until you choose Go Live.</p></div><p id="media-status" class="status">Not connected to a live room.</p></div>
+<div class="card"><div class="row"><h2 id="stage-title">Broadcast / viewer stage</h2><button class="btn" id="end" disabled>End my broadcast</button></div><div id="stage" class="stage"><p class="muted">Join a room or start an approved broadcast. Your camera and microphone are not activated until you choose Go Live.</p></div><p id="media-status" class="status">Not connected to a live room.</p>
+<section id="conference-tools" hidden style="margin-top:14px"><h3>🎤 Conference stage · 1 host + up to 5 guests</h3><p class="muted">Invite members for discussions, dancing challenges and group conversations. Only the creator can manage stage access.</p><div class="row"><input id="guest-search" class="field" placeholder="Search member name" autocomplete="off"><button class="btn" id="guest-search-btn" type="button">Search</button></div><div id="guest-search-results" class="rooms"></div><div id="stage-guests" class="rooms"></div><p id="conference-status" class="status">Conference controls appear when you host a live room.</p></section>
+<section id="pending-invites" hidden style="margin-top:14px"><h3>Stage invitations</h3><div id="invite-list"></div></section></div>
 <p class="small">Safety: keep broadcasts respectful. Pornography, harassment, threats and sharing private contact details are prohibited. Never broadcast another person without their consent.</p>
 </main>
 <script type="module">
@@ -71,6 +73,40 @@ async function disconnectRoom(){
  for(const track of localTracks){try{track.stop();track.detach().forEach(el=>el.remove())}catch{}}
  localTracks=[];activeRoomId=null;activeRole=null;$("end").disabled=true;
 }
+async function loadConference(){
+ if(!activeRoomId)return;
+ try{
+  const data=await api("/api/live/rooms/"+encodeURIComponent(activeRoomId)+"/stage");
+  $("conference-tools").hidden=activeRole!=="creator";
+  $("pending-invites").hidden=activeRole==="creator";
+  if(activeRole==="creator"){
+   const root=$("stage-guests");root.replaceChildren();
+   for(const guest of data.guests.filter(x=>x.status==="accepted")){
+    const item=document.createElement("div");item.className="room";
+    const name=document.createElement("b");name.textContent=guest.display_name;
+    const remove=document.createElement("button");remove.className="btn";remove.textContent="Remove";remove.addEventListener("click",async()=>{remove.disabled=true;try{await api("/api/live/rooms/"+encodeURIComponent(activeRoomId)+"/stage/"+encodeURIComponent(guest.member_id)+"/remove",{});await loadConference()}catch(e){$("conference-status").textContent=e.message}finally{remove.disabled=false}});
+    item.append(name,remove);root.append(item);
+   }
+   $("conference-status").textContent=data.guests.filter(x=>x.status==="accepted").length+" of 5 guest places occupied.";
+  }else{
+   const invites=data.guests.filter(x=>x.status==="invited");
+   const root=$("invite-list");root.replaceChildren();
+   for(const invite of invites){const item=document.createElement("div");item.className="room";const name=document.createElement("b");name.textContent="Invitation from "+invite.display_name;const accept=document.createElement("button");accept.className="btn primary";accept.textContent="Accept";const decline=document.createElement("button");decline.className="btn";decline.textContent="Decline";accept.onclick=()=>respondInvite(invite.id,"accept");decline.onclick=()=>respondInvite(invite.id,"decline");item.append(name,accept,decline);root.append(item)}
+   $("pending-invites").hidden=!invites.length;
+  }
+ }catch(e){$("conference-status").textContent=e.message}
+}
+async function respondInvite(inviteId,decision){
+ try{const result=await api("/api/live/rooms/"+encodeURIComponent(activeRoomId)+"/invites/"+encodeURIComponent(inviteId)+"/respond",{decision});$("media-status").textContent=result.message;if(decision==="accept")await connectRoom(activeRoomId);await loadConference()}catch(e){$("media-status").textContent=e.message}
+}
+async function searchStageMembers(){
+ const q=$("guest-search").value.trim();if(q.length<2){$("conference-status").textContent="Enter at least two letters to search.";return}
+ const root=$("guest-search-results");root.textContent="Searching…";
+ try{const data=await api("/api/live/members/search?q="+encodeURIComponent(q));root.replaceChildren();for(const member of data.members||[]){const item=document.createElement("div");item.className="room";const name=document.createElement("b");name.textContent=member.display_name;const invite=document.createElement("button");invite.className="btn primary";invite.textContent="Invite";invite.onclick=async()=>{invite.disabled=true;try{const result=await api("/api/live/rooms/"+encodeURIComponent(activeRoomId)+"/invites",{memberId:member.id});$("conference-status").textContent=result.message;await loadConference()}catch(e){$("conference-status").textContent=e.message;invite.disabled=false}};item.append(name,invite);root.append(item)}if(!root.children.length)root.textContent="No matching members found."}catch(e){root.textContent=e.message}
+}
+$("guest-search-btn").addEventListener("click",searchStageMembers);
+$("guest-search").addEventListener("keydown",e=>{if(e.key==="Enter")searchStageMembers()});
+
 async function connectRoom(roomId){
  await disconnectRoom();$("media-status").textContent="Authorizing secure media connection…";
  const data=await api("/api/live/rooms/"+encodeURIComponent(roomId)+"/token",{});
@@ -86,6 +122,10 @@ async function connectRoom(roomId){
   $("media-status").textContent="Connected as a viewer. Waiting for the creator's video and audio…";
  }
  $("stage-title").textContent=data.role==="creator"?"Your live broadcast":"Watching live room";
+ $("conference-tools").hidden=data.role!=="creator";
+ if(data.role==="creator")await loadConference();
+ else {await loadConference();}
+
 }
 async function refresh(){
  try{
@@ -126,7 +166,7 @@ $("start").addEventListener("click",async()=>{
 });
 $("end").addEventListener("click",async()=>{
  $("end").disabled=true;
- try{const id=activeRoomId;if(!id||activeRole!=="creator")throw new Error("No creator broadcast is active.");await api("/api/live/rooms/"+encodeURIComponent(id)+"/end",{});await disconnectRoom();$("media-status").textContent="Your broadcast has ended.";await refresh()}
+ try{const id=activeRoomId;if(!id||activeRole!=="creator")throw new Error("No creator broadcast is active.");await api("/api/live/rooms/"+encodeURIComponent(id)+"/end",{});await disconnectRoom();$("conference-tools").hidden=true;$("pending-invites").hidden=true;$("media-status").textContent="Your broadcast has ended.";await refresh()}
  catch(e){$("media-status").textContent=e.message;$("end").disabled=false}
 });
 $("refresh").addEventListener("click",refresh);$("reload-rooms").addEventListener("click",refresh);
