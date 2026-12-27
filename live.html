@@ -112,10 +112,14 @@ async function loadConference(){
    for(const guest of data.guests.filter(x=>x.status==="accepted")){
     const item=document.createElement("div");item.className="room";
     const name=document.createElement("b");name.textContent=guest.display_name;
+    const mute=document.createElement("button");mute.className="btn";mute.type="button";
+    mute.textContent=guest.audioAvailable?(guest.audioMuted?"Unmute microphone":"Mute microphone"):"Microphone not connected";
+    mute.disabled=!guest.audioAvailable;
+    mute.addEventListener("click",async()=>{mute.disabled=true;try{const result=await api("/api/live/rooms/"+encodeURIComponent(activeRoomId)+"/stage/"+encodeURIComponent(guest.member_id)+"/mute",{muted:!guest.audioMuted});$("conference-status").textContent=result.message;await loadConference()}catch(e){$("conference-status").textContent=e.message}finally{mute.disabled=!guest.audioAvailable}});
     const remove=document.createElement("button");remove.className="btn";remove.textContent="Remove";remove.addEventListener("click",async()=>{remove.disabled=true;try{await api("/api/live/rooms/"+encodeURIComponent(activeRoomId)+"/stage/"+encodeURIComponent(guest.member_id)+"/remove",{});await loadConference()}catch(e){$("conference-status").textContent=e.message}finally{remove.disabled=false}});
-    item.append(name,remove);root.append(item);
+    item.append(name,mute,remove);root.append(item);
    }
-   $("conference-status").textContent=data.guests.filter(x=>x.status==="accepted").length+" of 5 guest places occupied.";
+   $("conference-status").textContent=data.guests.filter(x=>x.status==="accepted").length+" of 5 guest places occupied. Hosts can mute or remove stage guests.";
   }else{
    const invites=data.guests.filter(x=>x.status==="invited");
    const root=$("invite-list");root.replaceChildren();
