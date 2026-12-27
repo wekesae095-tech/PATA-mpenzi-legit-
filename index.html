@@ -836,7 +836,7 @@ async function getDiscoveryPhotos(profiles){
 async function loadDiscovery(){
  const status=document.querySelector("#discovery-status"),list=document.querySelector("#discovery-list");
  status.textContent="Loading real member profiles…";list.replaceChildren();
- const idSlots=document.querySelector("#discovery-id-slots");if(idSlots)idSlots.innerHTML=Array.from({length:6},(_,i)=>`<div class="discovery-id-slot"><span>PROFILE ${i+1}</span><strong>Waiting for member</strong></div>`).join("");
+ const idSlots=document.querySelector("#discovery-id-slots"),idSpace=document.querySelector("#discovery-id-space");if(idSlots)idSlots.replaceChildren();if(idSpace)idSpace.hidden=true;
  try{
   let profiles=[],nearbyLocation={};
   if(supabaseReady){
@@ -860,14 +860,14 @@ async function loadDiscovery(){
   const norm=v=>String(v||"").trim().toLocaleLowerCase();
   const proximity=p=>(norm(p.city)&&norm(p.city)===norm(nearbyLocation.city)?3:0)+(norm(p.region)&&norm(p.region)===norm(nearbyLocation.region)?2:0)+(norm(p.country)&&norm(p.country)===norm(nearbyLocation.country)?1:0);
   profiles.sort((a,b)=>proximity(b)-proximity(a));
-  if(!profiles.length){status.textContent="No other complete member profiles are available yet. The six Discovery spaces are ready and will fill as eligible members appear.";return}
+  if(!profiles.length){if(idSpace)idSpace.hidden=true;status.textContent="No other eligible member profiles are available yet. New verified members will appear here automatically.";return}
   const photoMap=await getDiscoveryPhotos(profiles);window.__pataDiscoveryProfiles=profiles;window.__pataDiscoveryPhotoMap=photoMap;
   profiles=profiles.filter(p=>(photoMap.get(p.id||p.member_id)||p.photos||[]).some(url=>typeof url==="string"&&/^(https:\/\/|blob:)/i.test(url))||(typeof (p.photo_url||p.avatar_url||p.profile_photo_url||p.photo)==="string"&&/^https:\/\//i.test(p.photo_url||p.avatar_url||p.profile_photo_url||p.photo)));
-  if(!profiles.length){status.textContent="No member photos are available yet. Real members appear here after adding at least one profile photo.";return}
+  if(!profiles.length){if(idSpace)idSpace.hidden=true;status.textContent="No eligible member photos are available yet. Profiles appear here when members add a public photo.";return}
   profiles=profiles.slice(0,6);
   if(idSlots){
    idSlots.replaceChildren();
-   for(let i=0;i<6;i++){
+   for(let i=0;i<profiles.length;i++){
     const p=profiles[i],slot=document.createElement("div");slot.className="discovery-id-slot";
     const label=document.createElement("span");label.textContent="PROFILE "+(i+1);slot.append(label);
     if(p){
@@ -876,11 +876,12 @@ async function loadDiscovery(){
      if(photo){const img=document.createElement("img");img.src=photo;img.alt=(p.display_name||"Member")+" profile picture";img.loading="lazy";slot.append(img);}
      const name=document.createElement("b");name.className="discovery-id-name";name.textContent=p.display_name||"Pata Mpenzi member";slot.append(name);
      const value=document.createElement("strong");value.textContent="PML-"+String(p.id||p.member_id||"").replace(/-/g,"").slice(0,8).toUpperCase();slot.append(value);
-    }else{const waiting=document.createElement("strong");waiting.textContent="Waiting for member";slot.append(waiting);}
+    }
     idSlots.append(slot);
    }
   }
-  status.textContent="Showing "+profiles.length+" of up to 6 people in Discovery. Each profile displays its own ID.";
+  if(idSpace)idSpace.hidden=false;
+   status.textContent="Showing "+profiles.length+" eligible member"+(profiles.length===1?"":"s")+" in Discovery. Each card displays its member ID.";
   profiles.forEach(p=>{
    const card=document.createElement("article");card.className="member-card";card.dataset.memberProfile=p.id||p.member_id;card.dataset.likedYou=p.liked_you?"1":"0";card.dataset.youLiked=p.you_liked?"1":"0";card.dataset.nearby=proximity(p)>0?"1":"0";card.setAttribute("tabindex","0");card.setAttribute("role","button");card.setAttribute("aria-label","Open profile for "+(p.display_name||"member"));
    const gallery=document.createElement("div");gallery.className="member-gallery";const galleryPhotos=photoMap.get(p.id||p.member_id)||p.photos||[];galleryPhotos.slice(0,6).forEach((url,i)=>{if(typeof url!=="string"||!/^(https:\/\/|blob:)/i.test(url))return;const img=document.createElement("img");img.src=url;img.alt=(p.display_name||"Member")+" photo "+(i+1);img.loading="lazy";gallery.append(img)});const count=document.createElement("span");count.className="member-gallery-count";count.textContent=galleryPhotos.length+" profile photos";gallery.append(count);card.append(gallery);const photo=document.createElement("img");photo.className="member-photo";photo.alt="Profile photo for "+(p.display_name||"member");photo.loading="lazy";
@@ -1087,6 +1088,25 @@ body.flow-mode.authenticated.page-hub #support-box{display:none!important}
 }
 `;
 document.head.append(leftRailStyle);
+ /* Mobile: reclaim the full screen width and place all four main rooms in a bottom dock. */
+ leftRailStyle.textContent+=`
+ @media(max-width:760px){
+  body.flow-mode.authenticated main.app{width:100%!important;max-width:100%!important;margin:0!important;padding:10px 10px calc(104px + env(safe-area-inset-bottom))!important}
+  body.flow-mode.authenticated .top{width:100%!important;max-width:none!important;margin:0 0 10px!important}
+  body.flow-mode.authenticated .journey-nav{position:fixed!important;left:10px!important;right:10px!important;top:auto!important;bottom:calc(8px + env(safe-area-inset-bottom))!important;transform:none!important;width:auto!important;max-width:none!important;max-height:none!important;display:grid!important;grid-template-columns:repeat(4,minmax(0,1fr))!important;flex-direction:row!important;gap:5px!important;padding:7px!important;overflow:visible!important}
+  body.flow-mode.authenticated .journey-nav button{width:100%!important;min-width:0!important;min-height:58px!important;padding:5px 2px!important;gap:4px!important}
+  body.flow-mode.authenticated .journey-nav button span{font-size:20px!important}
+  body.flow-mode.authenticated .journey-nav button b{font-size:9px!important;line-height:1.1!important}
+  body.flow-mode.authenticated #interactive-dating,body.flow-mode.authenticated #live-demo,body.flow-mode.authenticated #member-hub{width:100%!important;max-width:none!important;margin:8px 0!important}
+  body.flow-mode.authenticated #member-hub{min-height:calc(100dvh - 150px)!important;padding:clamp(12px,3vw,20px)!important}
+  body.flow-mode.authenticated #hub-content{width:100%!important;min-width:0!important}
+  body.flow-mode.authenticated #hub-content>.mini-card,body.flow-mode.authenticated #hub-content .mini-card{min-width:0!important;width:100%!important}
+  body.flow-mode.authenticated #hub-content .field,body.flow-mode.authenticated #hub-content input,body.flow-mode.authenticated #hub-content select,body.flow-mode.authenticated #hub-content textarea{max-width:100%!important;min-width:0!important}
+ }
+ @media(max-width:380px){
+  body.flow-mode.authenticated .journey-nav button b{font-size:8px!important}
+  body.flow-mode.authenticated main.app{padding-left:8px!important;padding-right:8px!important}
+ }`;
 const supportLaunch=document.createElement("button");supportLaunch.id="support-launch";supportLaunch.type="button";supportLaunch.textContent="💗 AI Assistant";supportLaunch.hidden=true;document.body.append(supportLaunch);
 const supportBox=document.createElement("section");supportBox.id="support-box";supportBox.setAttribute("aria-label","Pata Mpenzi member support");
 supportBox.innerHTML='<div class="support-head"><div><h3>💗 Pata Support</h3><small class="muted">Assistant first · Owner takeover when needed</small></div><button type="button" id="support-close" aria-label="Close support">✕</button></div><div class="support-actions"><button type="button" id="support-new">New complaint</button><button type="button" id="support-cases">My cases</button></div><div id="support-thread" aria-live="polite"><p class="muted">Tell us what happened. Never share your password, OTP or M-Pesa PIN.</p></div><textarea id="support-input" maxlength="4000" placeholder="Describe your issue or reply…"></textarea><div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><small id="support-status" class="muted">Your complaint is private to your support case.</small><button type="button" class="support-send" id="support-send">Send</button></div>';
