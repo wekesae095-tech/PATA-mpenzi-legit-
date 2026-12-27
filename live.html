@@ -18,6 +18,23 @@ h1{font-size:clamp(26px,5vw,40px);margin:20px 0 5px}.muted{color:var(--muted);li
 .stage{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:10px}.stage video{width:100%;max-height:420px;background:#050407;border-radius:14px;min-height:160px;object-fit:contain}
 .small{font-size:12px;color:var(--muted)}[hidden]{display:none!important}
 </style>
+<style id="pata-unified-romance-theme">
+:root{color-scheme:dark;--pata-bg:#09070b;--pata-panel:#17101b;--pata-panel-2:#241725;--pata-line:#63334e;--pata-pink:#ff3385;--pata-rose:#ff8fbd;--pata-gold:#e8bd70;--pata-muted:#c2b1c0}
+html{background:var(--pata-bg);scroll-behavior:smooth}
+body{background:radial-gradient(ellipse at 50% -12%,#632443 0%,#211220 34%,var(--pata-bg) 76%)!important;color:#fff}
+h1,h2,h3{letter-spacing:-.35px}
+a{color:#ffb6d2}
+button,.btn{transition:transform .16s ease,border-color .16s ease,filter .16s ease}
+button:not(:disabled):active,.btn:not(:disabled):active{transform:scale(.98)}
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--pata-gold);outline-offset:3px}
+.card,.panel,.room,.call{background:linear-gradient(145deg,#291a2a 0%,#17101b 62%,#100b13 100%);border-color:#63334e;box-shadow:0 12px 30px #0005}
+input,select,textarea,.field{background:#0d0a10;color:#fff;border:1px solid #71405c;border-radius:12px}
+button.primary,.btn.primary,button[type=submit]{background:linear-gradient(120deg,#ff4a99,#c9005a);border-color:#ff8fbd;color:#fff}
+.status{border:1px solid #563047;border-radius:12px;background:#160d17;color:#ffd5e6}
+.brand span,.pink{color:var(--pata-rose)}
+@media(max-width:600px){main,.wrap{padding-left:13px!important;padding-right:13px!important}.card,.panel{border-radius:17px}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*:before,*:after{transition:none!important;animation:none!important}}
+</style>
 </head>
 <body><main>
 <header class="top"><div class="brand">Pata Mpenzi <span>Legit ❤️</span> · Live Streaming</div><div class="row"><a class="btn" href="./">Member App</a><a class="btn" href="./admin.html">Dashboard</a></div></header>
