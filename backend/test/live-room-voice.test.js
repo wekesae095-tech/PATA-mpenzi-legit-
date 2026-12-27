@@ -7,7 +7,7 @@ const html = readFileSync(new URL("../../live.html", import.meta.url), "utf8");
 const backend = readFileSync(new URL("../server.js", import.meta.url), "utf8");
 
 test("Live Streaming and Night Session voice recorder client script parses", () => {
-  const match = html.match(/<script type="module">([\s\\S]*?)<\/script>/);
+  const match = html.match(/<script type="module">([\s\S]*?)<\/script>/);
   assert.ok(match, "live room module script exists");
   const client = match[1].replace(/^import\s+\{[^}]+\}\s+from\s+["'][^"']+["'];\s*/, "");
   assert.doesNotThrow(() => new Script(client), "live room module JavaScript must be valid");
