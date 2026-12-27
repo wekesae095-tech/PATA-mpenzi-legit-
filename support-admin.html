@@ -2,7 +2,24 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#09070b"><title>Pata Mpenzi · Owner Support Inbox</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#09070b;color:#fff;font:15px system-ui,sans-serif}.wrap{max-width:1100px;margin:auto;padding:18px}.top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}.pink{color:#ff72ad}.layout{display:grid;grid-template-columns:minmax(250px,340px) 1fr;gap:14px;margin-top:18px}.panel{background:#17121b;border:1px solid #59334c;border-radius:16px;padding:14px;min-width:0}.muted{color:#c2b2c1}.ticket{width:100%;display:block;text-align:left;color:#fff;background:#211824;border:1px solid #55344c;border-radius:11px;padding:11px;margin:7px 0;cursor:pointer}.ticket.active{border-color:#ff3385}.thread{height:55vh;min-height:300px;overflow:auto;background:#0d0a10;border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:8px}.bubble{max-width:92%;white-space:pre-wrap;overflow-wrap:anywhere;padding:10px;border-radius:11px;background:#2b2230}.bubble.member{align-self:flex-start}.bubble.assistant{align-self:flex-start;background:#332438}.bubble.owner{align-self:flex-end;background:#63304b}textarea{width:100%;min-height:90px;background:#211923;color:#fff;border:1px solid #68435b;border-radius:10px;padding:10px;margin-top:10px}button{cursor:pointer;border:0;border-radius:10px;padding:10px 14px;font-weight:700;background:#ff3385;color:#fff}.secondary{background:#382334;border:1px solid #75445e}.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}.status{min-height:22px;color:#f3b4d0;font-size:13px}a{color:#ffc3dc}@media(max-width:720px){.layout{grid-template-columns:1fr}.thread{height:42vh}}
-</style></head><body><main class="wrap"><header class="top"><div><h1>💗 Pata Mpenzi <span class="pink">Owner Support</span></h1><p class="muted">Escalated member complaints · owner-only access</p></div><a href="./index.html">Back to app</a></header>
+</style><style id="pata-unified-romance-theme">
+:root{color-scheme:dark;--pata-bg:#09070b;--pata-panel:#17101b;--pata-panel-2:#241725;--pata-line:#63334e;--pata-pink:#ff3385;--pata-rose:#ff8fbd;--pata-gold:#e8bd70;--pata-muted:#c2b1c0}
+html{background:var(--pata-bg);scroll-behavior:smooth}
+body{background:radial-gradient(ellipse at 50% -12%,#632443 0%,#211220 34%,var(--pata-bg) 76%)!important;color:#fff}
+h1,h2,h3{letter-spacing:-.35px}
+a{color:#ffb6d2}
+button,.btn{transition:transform .16s ease,border-color .16s ease,filter .16s ease}
+button:not(:disabled):active,.btn:not(:disabled):active{transform:scale(.98)}
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--pata-gold);outline-offset:3px}
+.card,.panel,.room,.call{background:linear-gradient(145deg,#291a2a 0%,#17101b 62%,#100b13 100%);border-color:#63334e;box-shadow:0 12px 30px #0005}
+input,select,textarea,.field{background:#0d0a10;color:#fff;border:1px solid #71405c;border-radius:12px}
+button.primary,.btn.primary,button[type=submit]{background:linear-gradient(120deg,#ff4a99,#c9005a);border-color:#ff8fbd;color:#fff}
+.status{border:1px solid #563047;border-radius:12px;background:#160d17;color:#ffd5e6}
+.brand span,.pink{color:var(--pata-rose)}
+@media(max-width:600px){main,.wrap{padding-left:13px!important;padding-right:13px!important}.card,.panel{border-radius:17px}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*:before,*:after{transition:none!important;animation:none!important}}
+</style>
+</head><body><main class="wrap"><header class="top"><div><h1>💗 Pata Mpenzi <span class="pink">Owner Support</span></h1><p class="muted">Escalated member complaints · owner-only access</p></div><a href="./index.html">Back to app</a></header>
 <div class="status" id="status">Checking owner session…</div><div class="layout"><section class="panel"><div class="top"><h2>Open cases</h2><button class="secondary" id="refresh">Refresh</button></div><div id="queue" class="muted">Loading…</div></section>
 <section class="panel"><h2 id="case-title">Select a complaint</h2><p class="muted" id="case-meta">Urgent and high-priority cases appear first.</p><div id="thread" class="thread" aria-live="polite"></div><textarea id="reply" maxlength="4000" placeholder="Your personal reply to the member…"></textarea><div class="actions"><button id="send" disabled>Send owner reply</button><button class="secondary" id="resolve" disabled>Mark resolved</button></div></section></div></main>
 <script>
