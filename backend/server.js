@@ -1370,7 +1370,7 @@ app.get("/api/live/members/search",requireAuth,requireMemberVerified,async(req,r
  const q=String(req.query.q||"").trim();
  if(q.length<2)return res.json({members:[]});
  try{
-  const found=await pool.query("SELECT p.member_id AS id,COALESCE(NULLIF(p.display_name,''),'Member') AS display_name FROM member_profiles p JOIN members m ON m.id=p.member_id WHERE p.member_id<>$1 AND p.display_name ILIKE $2 AND m.status='active' ORDER BY p.display_name LIMIT 12",[req.member.id,"%"+q.replace(/[\\%_]/g,"\\app.post("/api/live/rooms/:id/token",requireAuth,requireMemberVerified,async(req,res)=>{")+"%"]);
+  const found=await pool.query("SELECT p.member_id AS id,COALESCE(NULLIF(p.display_name,''),'Member') AS display_name FROM member_profiles p JOIN members m ON m.id=p.member_id WHERE p.member_id<>$1 AND p.display_name ILIKE $2 AND m.status='active' ORDER BY p.display_name LIMIT 12",[req.member.id,"%"+q+"%"]);
   res.json({members:found.rows});
  }catch(e){console.error("live member search failed",e.message);res.status(500).json({error:"Could not search members."})}
 });
