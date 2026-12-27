@@ -7,11 +7,11 @@ import { dirname, resolve } from "node:path";
 const here = dirname(fileURLToPath(import.meta.url));
 const html = readFileSync(resolve(here, "../../index.html"), "utf8");
 
-test("main member navigation contains only the four requested destinations", () => {
+test("main member navigation contains exactly the three requested destinations", () => {
   const nav = html.match(/journey\.innerHTML\s*=\s*'([\s\S]*?)';/);
   assert.ok(nav, "member navigation markup must exist");
   const destinations = [...nav[1].matchAll(/data-page="([^"]+)"/g)].map((match) => match[1]);
-  assert.deepEqual(destinations, ["discovery", "profile", "live", "night"]);
+  assert.deepEqual(destinations, ["discovery", "live", "night"]);
   assert.doesNotMatch(nav[1], /Massage|massage|Wallet|wallet|Chats|chats/);
 });
 
