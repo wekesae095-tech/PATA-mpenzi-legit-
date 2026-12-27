@@ -368,6 +368,38 @@ body.authenticated.page-hub #member-hub #discovery-id-space{display:block!import
 .pata-welcome-actions .action{min-width:145px}
 @media(max-width:560px){.pata-welcome-hero{min-height:330px;margin:14px 0;border-radius:20px}.pata-welcome-copy{padding:22px 18px}.pata-welcome-copy p{font-size:14px}}
 </style>
+<style id="pata-final-member-app-shell">
+/* Restore the four primary member shortcuts; the earlier cleanup rule hid them. */
+body.flow-mode.authenticated:not(.first-profile-setup) .journey-nav{display:flex!important;position:fixed!important;left:10px!important;right:auto!important;top:50%!important;bottom:auto!important;transform:translateY(-50%)!important;width:76px!important;max-width:76px!important;max-height:calc(100dvh - 30px)!important;flex-direction:column!important;align-items:stretch!important;gap:7px!important;padding:8px!important;overflow-y:auto!important;overflow-x:hidden!important;z-index:1200!important;border:1px solid #d7a84f88!important;border-radius:20px!important;background:rgba(15,8,16,.97)!important;box-shadow:0 14px 38px #000b!important;backdrop-filter:blur(18px)}
+body.flow-mode.authenticated:not(.first-profile-setup) .journey-nav button{display:flex!important;width:100%!important;min-width:0!important;min-height:64px!important;flex-direction:column!important;align-items:center!important;justify-content:center!important;gap:5px!important;padding:7px 3px!important;border:1px solid #70405c!important;border-radius:13px!important;background:linear-gradient(145deg,#261827,#100b13)!important;color:#f8eaf1!important;white-space:normal!important}
+body.flow-mode.authenticated:not(.first-profile-setup) .journey-nav button.active{border-color:#e8bd70!important;background:linear-gradient(145deg,#6a294c,#32152e)!important;color:#fff1d1!important;box-shadow:0 0 18px #ff338533!important}
+body.flow-mode.authenticated:not(.first-profile-setup) .journey-nav button span{font-size:22px!important;line-height:1.1!important}
+body.flow-mode.authenticated:not(.first-profile-setup) .journey-nav button b{font-size:10px!important;line-height:1.15!important;text-align:center!important}
+body.flow-mode.authenticated:not(.first-profile-setup) main.app{max-width:1480px!important;margin-left:96px!important;margin-right:12px!important;padding-left:clamp(12px,2vw,26px)!important;padding-bottom:110px!important}
+body.flow-mode.authenticated #member-hub{min-width:0;border:1px solid #70405c;border-radius:22px;background:linear-gradient(145deg,rgba(38,22,39,.96),rgba(13,9,16,.98));box-shadow:0 18px 48px #0007;padding:clamp(14px,2.2vw,26px)}
+body.flow-mode.authenticated #hub-title{font:italic clamp(25px,4vw,36px) Georgia,serif;color:#ffe1a1}
+body.flow-mode.authenticated #hub-content>.mini-card,body.flow-mode.authenticated #hub-content>.room,body.flow-mode.authenticated #hub-content .mini-card{border:1px solid #70405c;border-radius:18px;background:linear-gradient(145deg,#291a2a,#130d17);box-shadow:0 10px 28px #0005;padding:clamp(13px,2vw,20px)}
+body.flow-mode.authenticated #member-profile-card{display:block!important;visibility:visible!important;opacity:1!important;margin:14px 0!important;border:1px solid #d7a84f88!important;border-radius:18px!important;background:linear-gradient(145deg,#291a2a,#130d17)!important;padding:clamp(13px,2vw,20px)!important}
+body.flow-mode.authenticated #member-profile-card .profile-step{margin:9px 0;padding:12px;border:1px solid #70405c;border-radius:13px;background:#100b14}
+body.flow-mode.authenticated #member-profile-card .profile-step summary{color:#ffe1a1;cursor:pointer;padding:5px}
+body.flow-mode.authenticated #member-profile-card label{display:grid;gap:6px;margin:10px 0;color:#f1dce8}
+body.flow-mode.authenticated #member-profile-card .field{width:100%;max-width:none;min-height:44px;background:#0b080e;border:1px solid #71405c;border-radius:11px;color:#fff;padding:11px}
+body.flow-mode.authenticated #member-profile-card #my-photo-preview{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+body.flow-mode.authenticated #member-profile-card #my-photo-preview img{width:100%;aspect-ratio:3/4;object-fit:cover;border-radius:12px}
+body.flow-mode.authenticated #account-menu summary{cursor:pointer;display:grid;place-items:center;width:48px;height:48px;border:1px solid #e8bd70;border-radius:50%;background:linear-gradient(145deg,#52213f,#160d19);box-shadow:0 0 0 4px #e8bd7018;font-size:23px}
+body.flow-mode.authenticated #account-menu .account-menu-panel{z-index:1300}
+body.flow-mode.authenticated.page-live:has(.pata-live-fullscreen) .journey-nav{display:none!important}
+@media(max-width:760px){
+ body.flow-mode.authenticated:not(.first-profile-setup) .journey-nav{left:8px!important;right:8px!important;top:auto!important;bottom:max(8px,env(safe-area-inset-bottom))!important;transform:none!important;width:auto!important;max-width:none!important;max-height:none!important;display:grid!important;grid-template-columns:repeat(4,minmax(0,1fr))!important;flex-direction:row!important;padding:7px!important;gap:5px!important;border-radius:17px!important}
+ body.flow-mode.authenticated:not(.first-profile-setup) .journey-nav button{min-height:56px!important;padding:5px 2px!important}
+ body.flow-mode.authenticated:not(.first-profile-setup) .journey-nav button span{font-size:19px!important}
+ body.flow-mode.authenticated:not(.first-profile-setup) .journey-nav button b{font-size:9px!important}
+ body.flow-mode.authenticated main.app{margin:0!important;max-width:none!important;padding:12px 12px 100px!important}
+ body.flow-mode.authenticated #member-hub{border-radius:18px;padding:13px}
+ body.flow-mode.authenticated #member-profile-card #my-photo-preview{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(prefers-reduced-motion:reduce){body.flow-mode.authenticated .journey-nav button{transition:none!important}}
+</style>
 </head>
 <body class="flow-mode"><main class="app">
 <header class="top"><div class="brand"><img src="./icons/pata-icon.svg" alt="" class="brand-mark"><span class="brand-name">Pata Mpenzi <em>Legit</em> ❤️<small>Love · Chat · Connect · Belong</small></span></div><details class="account-menu" id="account-menu"><summary aria-label="Account options" title="Account options">👤</summary><div class="account-menu-panel"><b id="auth-state">Not signed in</b><p class="muted">One account · Member + Admin access when authorized</p><a id="admin-dashboard-link" href="./admin.html" hidden style="display:block;margin:10px 0;padding:11px;border:1px solid #e7bd62;border-radius:11px;text-align:center;text-decoration:none;color:#ffe5b0">Open Admin Dashboard</a><button class="action ghost" id="logout-btn" disabled>Log out</button></div></details></header>
@@ -1368,7 +1400,7 @@ function showJourneyPage(page){
  if(page==="discovery"){const id=document.querySelector("#discovery-member-id");if(id&&currentMemberId)id.textContent="Your Discovery ID: PML-"+String(currentMemberId).replace(/-/g,"").slice(0,8).toUpperCase();discoveryPanel.scrollIntoView({behavior:"smooth",block:"start"});}
  else if(page==="chats"){document.body.classList.remove("page-discovery","page-live");document.body.classList.add("page-hub");renderHubPage("chats");memberHub.scrollIntoView({behavior:"smooth",block:"start"});}
  else if(page==="live"){document.body.classList.add("page-hub");renderHubPage("live");memberHub.scrollIntoView({behavior:"smooth",block:"start"});}
- else{renderHubPage(page);if(page==="profile"){const editor=document.querySelector("#member-profile-card");if(editor){editor.style.display="block";memberHub.querySelector("#hub-content").append(editor);}}memberHub.scrollIntoView({behavior:"smooth",block:"start"});}
+ else{renderHubPage(page);if(page==="profile"){const editor=document.querySelector("#member-profile-card");if(editor){editor.hidden=false;editor.style.setProperty("display","block","important");const host=memberHub.querySelector("#hub-content");if(host&&!host.contains(editor))host.append(editor);}}memberHub.scrollIntoView({behavior:"smooth",block:"start"});}
 }
 /* Navigation safety net: handle taps at document capture so nested panels or
    late-added UI cannot swallow the main navigation click. */
