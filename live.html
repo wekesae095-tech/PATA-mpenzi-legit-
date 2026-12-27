@@ -156,6 +156,8 @@ $("live-room-voice-record").addEventListener("click",async()=>{
      const packet=new Uint8Array(4+header.length+part.length);new DataView(packet.buffer).setUint32(0,header.length);packet.set(header,4);packet.set(part,4+header.length);
      await liveRoom.localParticipant.publishData(packet,{reliable:true});
     }
+    const localItem=document.createElement("div"),localLabel=document.createElement("b"),localAudio=document.createElement("audio");
+    localItem.className="room";localLabel.textContent="You · voice message";localAudio.controls=true;localAudio.preload="metadata";localAudio.src=URL.createObjectURL(blob);localItem.append(localLabel,localAudio);$("live-room-voice-playback").prepend(localItem);
     state.textContent="Voice message shared with everyone in the room.";
    }catch(e){state.textContent=e.message}
    finally{voiceRecorder=null;button.disabled=false;button.textContent="🎙 Record voice message"}
