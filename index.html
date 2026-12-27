@@ -433,6 +433,32 @@ body.flow-mode.authenticated .discovery-id-space:empty{display:none!important}
 }
 @media(max-width:380px){body.flow-mode.authenticated .app{padding-left:7px!important;padding-right:7px!important}body.flow-mode.authenticated .journey-nav button b{font-size:8px!important}}
 </style>
+
+<style id="pata-native-app-shell-20261227">
+/* Installed-app presentation: edge-to-edge, safe-area aware and touch-first. */
+html{min-height:100%;background:#09070d;overscroll-behavior-y:none}
+body{min-height:100dvh;min-height:100svh;overscroll-behavior-y:none;-webkit-tap-highlight-color:transparent}
+body.pata-installed-app{padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom)}
+body.pata-installed-app main.app{min-height:100dvh}
+body.pata-installed-app .top{position:sticky;top:0;z-index:100;padding:8px 0;background:linear-gradient(180deg,#09070df5,#09070dcc);backdrop-filter:blur(16px)}
+body.pata-installed-app .journey-nav{padding-bottom:max(6px,env(safe-area-inset-bottom))!important}
+body.pata-installed-app button,body.pata-installed-app a,body.pata-installed-app summary{touch-action:manipulation}
+#pata-install-app{display:none;align-items:center;justify-content:center;gap:7px;border:1px solid #e8a8c8;border-radius:999px;padding:9px 12px;background:linear-gradient(120deg,#ff3385,#b91e68);color:#fff;font-weight:800;font-size:12px;box-shadow:0 5px 18px #0006}
+#pata-install-app.visible{display:inline-flex}
+#pata-install-help{position:fixed;inset:0;z-index:5000;display:none;place-items:center;padding:20px;background:#050308dc;backdrop-filter:blur(8px)}
+#pata-install-help.open{display:grid}
+#pata-install-help .install-card{width:min(420px,100%);padding:22px;border:1px solid #8e4267;border-radius:22px;background:#17101b;color:#fff;box-shadow:0 20px 70px #000b}
+#pata-install-help h2{margin:0 0 10px}
+#pata-install-help p{color:#d8c6d4;line-height:1.55}
+#pata-install-help button{border:0;border-radius:12px;padding:11px 15px;background:#ff3385;color:white;font-weight:800}
+@media(max-width:760px){
+ body.flow-mode.authenticated main.app{padding-top:5px!important}
+ body.flow-mode.authenticated .top{gap:8px}
+ body.flow-mode.authenticated .brand-mark{width:34px;height:34px}
+ #pata-install-app{padding:8px 10px;font-size:11px}
+}
+@media(display-mode:standalone){body{overscroll-behavior:none}}
+</style>
 </head>
 <body class="flow-mode"><main class="app">
 <header class="top"><div class="brand"><img src="./icons/pata-icon.svg" alt="" class="brand-mark"><span class="brand-name">Pata Mpenzi <em>Legit</em> ❤️<small>Love · Chat · Connect · Belong</small></span></div><details class="account-menu" id="account-menu"><summary aria-label="Account options" title="Account options">👤</summary><div class="account-menu-panel"><b id="auth-state">Not signed in</b><p class="muted">One account · Member + Admin access when authorized</p><a id="admin-dashboard-link" href="./admin.html" hidden style="display:block;margin:10px 0;padding:11px;border:1px solid #e7bd62;border-radius:11px;text-align:center;text-decoration:none;color:#ffe5b0">Open Admin Dashboard</a><button class="action ghost" id="logout-btn" disabled>Log out</button></div></details></header>
@@ -2509,6 +2535,42 @@ body.flow-mode.authenticated:has(#live-media.pata-live-fullscreen) #support-box{
 })();
 </script>
 
+
+<script id="pata-native-app-install-20261227">
+(()=> {
+ const standalone=()=>window.matchMedia("(display-mode: standalone)").matches||window.navigator.standalone===true;
+ const btn=document.createElement("button");
+ btn.type="button";btn.id="pata-install-app";btn.setAttribute("aria-label","Install Pata Mpenzi app");btn.innerHTML="<span aria-hidden='true'>⬇</span><span>Install App</span>";
+ const header=document.querySelector("header.top");
+ if(header){const menu=header.querySelector("#account-menu");if(menu)header.insertBefore(btn,menu);else header.append(btn);}
+ const help=document.createElement("div");help.id="pata-install-help";help.setAttribute("role","dialog");help.setAttribute("aria-modal","true");help.setAttribute("aria-labelledby","pata-install-title");
+ help.innerHTML="<div class='install-card'><h2 id='pata-install-title'>Add Pata Mpenzi to your phone</h2><p id='pata-install-copy'>Install the app for an app-style icon and a full-screen experience.</p><p id='pata-install-steps' hidden>In your browser, open the menu (⋮), choose <b>Install app</b> or <b>Add to Home screen</b>, then confirm.</p><button type='button' id='pata-install-close'>Close</button></div>";
+ document.body.append(help);
+ let installEvent=null;
+ const close=()=>help.classList.remove("open");
+ help.querySelector("#pata-install-close").addEventListener("click",close);
+ help.addEventListener("click",e=>{if(e.target===help)close();});
+ const showButton=()=>{if(!standalone())btn.classList.add("visible");};
+ if(standalone()){document.body.classList.add("pata-installed-app");}
+ else showButton();
+ window.addEventListener("appinstalled",()=>{installEvent=null;btn.classList.remove("visible");document.body.classList.add("pata-installed-app");});
+ window.addEventListener("beforeinstallprompt",e=>{e.preventDefault();installEvent=e;showButton();});
+ btn.addEventListener("click",async()=>{
+  if(installEvent){
+   const promptEvent=installEvent;installEvent=null;
+   await promptEvent.prompt();
+   const choice=await promptEvent.userChoice;
+   if(choice&&choice.outcome==="accepted")btn.classList.remove("visible");
+   return;
+  }
+  const ua=navigator.userAgent||"";
+  const ios=/iphone|ipad|ipod/i.test(ua);
+  help.querySelector("#pata-install-copy").textContent=ios?"On iPhone or iPad, use Safari's Share button, then choose Add to Home Screen.":"If the install prompt is unavailable, use your browser menu to add this app to your home screen.";
+  help.querySelector("#pata-install-steps").hidden=false;
+  help.classList.add("open");
+ });
+})();
+</script>
 </body></html>
 
 <style id="pata-welcome-hero-visibility-fix-2026-12-27">
