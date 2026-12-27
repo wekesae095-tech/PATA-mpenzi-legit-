@@ -1386,7 +1386,19 @@ app.get("/api/live/rooms/:id/stage",requireAuth,requireMemberVerified,async(req,
   if(!room.rowCount)return res.status(404).json({error:"This live room has ended."});
   const isHost=room.rows[0].creator_id===req.member.id;
   const rows=await pool.query("SELECT i.id,i.member_id,i.status,COALESCE(NULLIF(p.display_name,''),'Member') AS display_name FROM live_stage_invites i JOIN member_profiles p ON p.member_id=i.member_id WHERE i.live_session_id=$1 AND (i.status='accepted' OR i.status='invited' AND (i.member_id=$2 OR $3)) ORDER BY i.invited_at",[req.params.id,req.member.id,isHost]);
-  res.json({isHost,limit:5,guests:rows.rows});
+  let audioByIdentity=new Map();
+  if(process.env.LIVEKIT_URL&&process.env.LIVEKIT_API_KEY&&process.env.LIVEKIT_API_SECRET){
+   try{
+    const roomService=new RoomServiceClient(process.env.LIVEKIT_URL,process.env.LIVEKIT_API_KEY,process.env.LIVEKIT_API_SECRET);
+    const participants=await roomService.listParticipants("pata-"+req.params.id);
+    for(const participant of participants){
+     const audioTracks=(participant.tracks||[]).filter(track=>track.type===0);
+     audioByIdentity.set(participant.identity,{audioAvailable:audioTracks.length>0,audioMuted:audioTracks.length>0&&audioTracks.every(track=>track.muted)});
+    }
+   }catch(error){console.error("live stage audio state unavailable",error.message)}
+  }
+  const guests=rows.rows.map(guest=>({...guest,...(guest.status==="accepted"?(audioByIdentity.get(guest.member_id)||{audioAvailable:false,audioMuted:false}):{audioAvailable:false,audioMuted:false})}));
+  res.json({isHost,limit:5,guests});
  }catch(e){console.error("live stage fetch failed",e.message);res.status(500).json({error:"Could not load the conference stage."})}
 });
 app.post("/api/live/rooms/:id/invites",requireAuth,requireMemberVerified,async(req,res)=>{
@@ -1431,6 +1443,33 @@ app.post("/api/live/rooms/:id/invites/:inviteId/respond",requireAuth,requireMemb
   await client.query("COMMIT");res.json({status:updated.rows[0].status,message:decision==="accept"?"You joined the stage.":"Invitation declined."});
  }catch(e){await client.query("ROLLBACK").catch(()=>{});console.error("live stage response failed",e.message);res.status(500).json({error:"Could not respond to the invitation."})}finally{client.release()}
 });
+app.post("/api/live/rooms/:id/stage/:memberId/mute",requireAuth,requireMemberVerified,async(req,res)=>{
+ const muted=req.body?.muted;
+ if(typeof muted!=="boolean")return res.status(400).json({error:"Choose whether the microphone should be muted."});
+ if(!/^[0-9a-f-]{36}$/i.test(String(req.params.memberId||"")))return res.status(400).json({error:"Invalid stage member."});
+ if(!process.env.LIVEKIT_URL||!process.env.LIVEKIT_API_KEY||!process.env.LIVEKIT_API_SECRET)return res.status(503).json({error:"LiveKit moderation is not configured."});
+ try{
+  const room=await pool.query("SELECT creator_id,status FROM live_sessions WHERE id=$1",[req.params.id]);
+  if(!room.rowCount||room.rows[0].status!=="live"||room.rows[0].creator_id!==req.member.id)return res.status(403).json({error:"Only the live room creator can mute stage guests."});
+  const stage=await pool.query("SELECT 1 FROM live_stage_invites WHERE live_session_id=$1 AND member_id=$2 AND status='accepted'",[req.params.id,req.params.memberId]);
+  if(!stage.rowCount)return res.status(404).json({error:"That member is not an accepted stage guest."});
+  const roomName="pata-"+req.params.id,roomService=new RoomServiceClient(process.env.LIVEKIT_URL,process.env.LIVEKIT_API_KEY,process.env.LIVEKIT_API_SECRET);
+  const participant=await roomService.getParticipant(roomName,req.params.memberId);
+  const audioTracks=(participant.tracks||[]).filter(track=>track.type===0);
+  if(!audioTracks.length)return res.status(409).json({error:"This guest has not connected a microphone track yet."});
+  for(const track of audioTracks){
+   if(Boolean(track.muted)!==muted)await roomService.mutePublishedTrack(roomName,req.params.memberId,track.sid,muted);
+  }
+  await audit(req.member.id,muted?"live.stage.member_muted":"live.stage.member_unmuted",req.params.id,{memberId:req.params.memberId,trackCount:audioTracks.length});
+  res.json({muted,tracks:audioTracks.length,message:muted?"Guest microphone muted by the host.":"Guest microphone unmuted by the host."});
+ }catch(error){
+  const detail=String(error.message||"");
+  if(/remote unmute|unmute.*disabled|not allowed.*unmute/i.test(detail))return res.status(409).json({error:"LiveKit currently blocks remote unmuting. Enable remote unmute in the LiveKit project settings before using Unmute."});
+  console.error("live stage mute failed",detail);
+  res.status(500).json({error:"Could not change this guest's microphone state."});
+ }
+});
+
 app.post("/api/live/rooms/:id/stage/:memberId/remove",requireAuth,requireMemberVerified,async(req,res)=>{
  if(!/^[0-9a-f-]{36}$/i.test(String(req.params.memberId||"")))return res.status(400).json({error:"Invalid stage member."});
  try{
