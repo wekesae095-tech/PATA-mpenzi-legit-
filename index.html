@@ -400,6 +400,39 @@ body.flow-mode.authenticated.page-live:has(.pata-live-fullscreen) .journey-nav{d
 }
 @media(prefers-reduced-motion:reduce){body.flow-mode.authenticated .journey-nav button{transition:none!important}}
 </style>
+<style id="pata-app-wide-room-layout-20261227">
+/* App-wide room sizing: desktop rail, immersive phone rooms, consistent spacing. */
+:root{--pata-bg:#09070d;--pata-panel:#17101b;--pata-line:#563047;--pata-rose:#ff4d9b;--pata-gold:#e8bd70}
+html,body{min-height:100%;background-color:var(--pata-bg)}
+body.flow-mode.authenticated .app{width:min(100%,1600px)!important;max-width:1600px!important;margin:0 auto!important;padding:clamp(12px,2vw,26px) clamp(16px,2vw,30px) 32px 108px!important;box-sizing:border-box}
+body.flow-mode.authenticated .top{width:100%!important;max-width:none!important}
+body.flow-mode.authenticated #interactive-dating,body.flow-mode.authenticated #live-demo,body.flow-mode.authenticated #member-hub{width:100%!important;max-width:none!important;margin:12px 0!important;box-sizing:border-box}
+body.flow-mode.authenticated #member-hub{min-height:calc(100dvh - 110px);padding:clamp(14px,2vw,28px)!important;border-radius:22px}
+body.flow-mode.authenticated #hub-content{width:100%;min-width:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:14px}
+body.flow-mode.authenticated #hub-content>.mini-card{min-width:0;width:100%;box-sizing:border-box}
+body.flow-mode.authenticated .journey-nav{left:10px!important;right:auto!important;top:50%!important;bottom:auto!important;transform:translateY(-50%)!important;width:78px!important;max-width:78px!important;display:flex!important;flex-direction:column!important;gap:7px!important;padding:8px!important;border:1px solid var(--pata-line)!important;border-radius:18px!important;background:#100b14f5!important;z-index:200!important}
+body.flow-mode.authenticated .journey-nav button{min-height:60px!important;width:100%!important;display:flex!important;flex-direction:column!important;justify-content:center!important;align-items:center!important;gap:4px!important;padding:5px!important}
+body.flow-mode.authenticated .journey-nav button b{font-size:10px!important;line-height:1.15!important}
+body.flow-mode.authenticated #live-demo{min-height:calc(100dvh - 110px)!important}
+body.flow-mode.authenticated #live-media{width:100%;max-width:none}
+body.flow-mode.authenticated #live-video-grid{width:100%;min-height:55dvh}
+body.flow-mode.authenticated .discovery-id-space:empty{display:none!important}
+@media(max-width:760px){
+ body.flow-mode.authenticated .app{width:100%!important;max-width:100%!important;margin:0!important;padding:10px 10px calc(92px + env(safe-area-inset-bottom))!important}
+ body.flow-mode.authenticated .top{margin:0 0 10px!important;padding:8px 2px!important}
+ body.flow-mode.authenticated .journey-nav{left:8px!important;right:8px!important;top:auto!important;bottom:calc(7px + env(safe-area-inset-bottom))!important;transform:none!important;width:auto!important;max-width:none!important;max-height:none!important;display:grid!important;grid-template-columns:repeat(4,minmax(0,1fr))!important;flex-direction:row!important;gap:5px!important;padding:6px!important;border-radius:16px!important;background:#100b14f7!important;box-shadow:0 8px 28px #000b!important}
+ body.flow-mode.authenticated .journey-nav button{min-width:0!important;min-height:54px!important;padding:4px 2px!important;gap:3px!important}
+ body.flow-mode.authenticated .journey-nav button span{font-size:19px!important}
+ body.flow-mode.authenticated .journey-nav button b{font-size:9px!important}
+ body.flow-mode.authenticated #interactive-dating,body.flow-mode.authenticated #live-demo,body.flow-mode.authenticated #member-hub{margin:7px 0!important;border-radius:18px!important}
+ body.flow-mode.authenticated #member-hub{min-height:calc(100dvh - 105px)!important;padding:12px!important}
+ body.flow-mode.authenticated #hub-content{grid-template-columns:minmax(0,1fr)!important;gap:10px!important}
+ body.flow-mode.authenticated #hub-content input,body.flow-mode.authenticated #hub-content select,body.flow-mode.authenticated #hub-content textarea{width:100%!important;max-width:100%!important;min-width:0!important;box-sizing:border-box}
+ body.flow-mode.authenticated #live-demo{min-height:calc(100dvh - 112px)!important}
+ body.flow-mode.authenticated #live-video-grid{min-height:52dvh!important}
+}
+@media(max-width:380px){body.flow-mode.authenticated .app{padding-left:7px!important;padding-right:7px!important}body.flow-mode.authenticated .journey-nav button b{font-size:8px!important}}
+</style>
 </head>
 <body class="flow-mode"><main class="app">
 <header class="top"><div class="brand"><img src="./icons/pata-icon.svg" alt="" class="brand-mark"><span class="brand-name">Pata Mpenzi <em>Legit</em> ❤️<small>Love · Chat · Connect · Belong</small></span></div><details class="account-menu" id="account-menu"><summary aria-label="Account options" title="Account options">👤</summary><div class="account-menu-panel"><b id="auth-state">Not signed in</b><p class="muted">One account · Member + Admin access when authorized</p><a id="admin-dashboard-link" href="./admin.html" hidden style="display:block;margin:10px 0;padding:11px;border:1px solid #e7bd62;border-radius:11px;text-align:center;text-decoration:none;color:#ffe5b0">Open Admin Dashboard</a><button class="action ghost" id="logout-btn" disabled>Log out</button></div></details></header>
