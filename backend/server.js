@@ -1467,7 +1467,7 @@ app.post("/api/live/rooms/:id/token",requireAuth,requireMemberVerified,async(req
    if(!pass.rowCount)return res.status(403).json({error:"Your creator pass has expired."});
   }
   const token=new AccessToken(LIVEKIT_API_KEY,LIVEKIT_API_SECRET,{identity:req.member.id,ttl:"15m"});
-  token.addGrant({roomJoin:true,room:"pata-"+r.id,canPublish:creator||stageGuest,canSubscribe:true});
+  token.addGrant({roomJoin:true,room:"pata-"+r.id,canPublish:creator||stageGuest,canPublishData:true,canSubscribe:true});
   res.json({url:LIVEKIT_URL,token:await token.toJwt(),role:creator?"creator":stageGuest?"guest":"viewer",roomId:r.id});
  }catch(e){console.error("live room token failed",e.message);res.status(500).json({error:"Could not authorize this live room."})}
 });
