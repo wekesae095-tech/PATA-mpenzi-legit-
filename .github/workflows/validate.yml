@@ -83,7 +83,8 @@ jobs:
           grep -q 'app.get("/api/calls/:id/token"' backend/server.js
           grep -q 'RoomServiceClient' backend/server.js
           grep -q 'deleteRoom' backend/server.js
-          grep -q 'window.location.href="./calls.html"' index.html
+          grep -q 'function openCallsPanel' index.html
+          grep -q 'openCallsPanel(m.id' index.html
           node --input-type=module <<'NODE'
           import fs from 'node:fs';
           const html = fs.readFileSync('calls.html', 'utf8');
