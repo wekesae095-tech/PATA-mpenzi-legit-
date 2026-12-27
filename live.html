@@ -52,6 +52,9 @@ import { Room, RoomEvent, createLocalTracks } from "https://esm.sh/livekit-clien
 const API="https://pata-mpenzi-api.onrender.com";
 const $=id=>document.getElementById(id);
 let liveRoom=null,activeRoomId=null,activeRole=null,localTracks=[];
+const requestedRoom=new URLSearchParams(location.search).get("room");
+if(requestedRoom==="night")$("room-type").value="night";
+
 async function api(path,body){
  const headers={};
  const sessionToken=localStorage.getItem("pata_api_session")||sessionStorage.getItem("pata_api_session");
