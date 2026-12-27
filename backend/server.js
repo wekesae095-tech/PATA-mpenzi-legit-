@@ -1374,6 +1374,12 @@ app.get("/api/live/members/search",requireAuth,requireMemberVerified,async(req,r
   res.json({members:found.rows});
  }catch(e){console.error("live member search failed",e.message);res.status(500).json({error:"Could not search members."})}
 });
+app.get("/api/live/invites/me",requireAuth,requireMemberVerified,async(req,res)=>{
+ try{
+  const rows=await pool.query("SELECT i.id AS invite_id,i.live_session_id AS room_id,s.room_type,COALESCE(NULLIF(p.display_name,''),'Creator') AS creator_name,i.invited_at FROM live_stage_invites i JOIN live_sessions s ON s.id=i.live_session_id JOIN member_profiles p ON p.member_id=i.creator_id WHERE i.member_id=$1 AND i.status='invited' AND s.status='live' ORDER BY i.invited_at DESC LIMIT 20",[req.member.id]);
+  res.json({invites:rows.rows});
+ }catch(e){console.error("my live invites failed",e.message);res.status(500).json({error:"Could not load stage invitations."})}
+});
 app.get("/api/live/rooms/:id/stage",requireAuth,requireMemberVerified,async(req,res)=>{
  try{
   const room=await pool.query("SELECT id,creator_id,status FROM live_sessions WHERE id=$1 AND status='live'",[req.params.id]);
@@ -1417,7 +1423,8 @@ app.post("/api/live/rooms/:id/invites/:inviteId/respond",requireAuth,requireMemb
    }
    const pass=await client.query("SELECT 1 FROM member_live_passes WHERE member_id=$1 AND room_type=$2 AND pass_role='viewer' AND ends_at>NOW() LIMIT 1",[req.member.id,roomType]);
    if(!pass.rowCount){await client.query("ROLLBACK");return res.status(403).json({error:"An active viewer pass for this room is required to join the stage."})}
-   const count=await client.query("SELECT COUNT(*)::int AS n FROM live_stage_invites WHERE live_session_id=$1 AND status='accepted' FOR UPDATE",[req.params.id]);
+   await client.query("SELECT id FROM live_sessions WHERE id=$1 FOR UPDATE",[req.params.id]);
+  const count=await client.query("SELECT COUNT(*)::int AS n FROM live_stage_invites WHERE live_session_id=$1 AND status='accepted'",[req.params.id]);
    if(count.rows[0].n>=5){await client.query("ROLLBACK");return res.status(409).json({error:"The five guest seats are already full."})}
   }
   const updated=await client.query("UPDATE live_stage_invites SET status=$2,responded_at=NOW() WHERE id=$1 RETURNING status",[req.params.inviteId,decision==="accept"?"accepted":"declined"]);
