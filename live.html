@@ -43,6 +43,12 @@ button.primary,.btn.primary,button[type=submit]{background:linear-gradient(120de
 <div class="card"><h2>Start a broadcast</h2><p class="muted">Creators must have approved face-match and liveness verification plus an active creator pass.</p><div class="row"><label>Room type<br><select id="room-type" class="field"><option value="live">Live Streaming</option><option value="night">Night Session (23:55–03:55 EAT)</option></select></label><button class="btn primary" id="start" disabled>Go Live</button></div><p id="creator-status" class="status">Checking requirements…</p></div>
 <div class="card"><div class="row"><h2>Live rooms</h2><button class="btn" id="reload-rooms">Refresh rooms</button></div><div id="rooms" class="rooms"><p class="muted">Loading live rooms…</p></div><p id="rooms-status" class="small"></p></div>
 <div class="card"><div class="row"><h2 id="stage-title">Broadcast / viewer stage</h2><button class="btn" id="end" disabled>End my broadcast</button></div><div id="stage" class="stage"><p class="muted">Join a room or start an approved broadcast. Your camera and microphone are not activated until you choose Go Live.</p></div><p id="media-status" class="status">Not connected to a live room.</p>
+<section id="live-voice-tools" class="card" hidden style="margin-top:14px">
+ <h3>🎙 Voice recorder · Live / Night Session</h3>
+ <p class="muted">Record a short voice message and share it with everyone in this room. Recording starts only when you tap the button. Maximum 8 seconds.</p>
+ <div class="row"><button class="btn primary" id="live-room-voice-record" type="button" disabled>🎙 Record voice message</button><span id="live-room-voice-state" class="small" aria-live="polite">Join a room to use voice messages.</span></div>
+ <div id="live-room-voice-playback" class="rooms" aria-live="polite"></div>
+</section>
 <section id="conference-tools" hidden style="margin-top:14px"><h3>🎤 Conference stage · 1 host + up to 5 guests</h3><p class="muted">Invite members for discussions, dancing challenges and group conversations. Only the creator can manage stage access.</p><div class="row"><input id="guest-search" class="field" placeholder="Search member name" autocomplete="off"><button class="btn" id="guest-search-btn" type="button">Search</button></div><div id="guest-search-results" class="rooms"></div><div id="stage-guests" class="rooms"></div><p id="conference-status" class="status">Conference controls appear when you host a live room.</p></section>
 <section id="pending-invites" hidden style="margin-top:14px"><h3>Stage invitations</h3><div id="invite-list"></div></section></div>
 <p class="small">Safety: keep broadcasts respectful. Pornography, harassment, threats and sharing private contact details are prohibited. Never broadcast another person without their consent.</p>
@@ -51,7 +57,7 @@ button.primary,.btn.primary,button[type=submit]{background:linear-gradient(120de
 import { Room, RoomEvent, createLocalTracks } from "https://esm.sh/livekit-client@2.13.3";
 const API="https://pata-mpenzi-api.onrender.com";
 const $=id=>document.getElementById(id);
-let liveRoom=null,activeRoomId=null,activeRole=null,localTracks=[];
+let liveRoom=null,activeRoomId=null,activeRole=null,localTracks=[],voiceRecorder=null,voiceStream=null,voiceTimer=null;
 const requestedRoom=new URLSearchParams(location.search).get("room");
 if(requestedRoom==="night")$("room-type").value="night";
 
@@ -72,6 +78,10 @@ function addVideo(track,muted=false){
  $("stage").append(el);return el;
 }
 async function disconnectRoom(){
+ if(voiceRecorder?.state==="recording"){try{voiceRecorder.stop()}catch{}}
+ if(voiceTimer)clearTimeout(voiceTimer);voiceTimer=null;
+ if(voiceStream){voiceStream.getTracks().forEach(t=>t.stop());voiceStream=null}
+ voiceRecorder=null;$("live-voice-tools").hidden=true;$("live-room-voice-record").disabled=true;
  if(liveRoom){try{await liveRoom.disconnect()}catch{}liveRoom=null}
  for(const track of localTracks){try{track.stop();track.detach().forEach(el=>el.remove())}catch{}}
  localTracks=[];activeRoomId=null;activeRole=null;$("end").disabled=true;
@@ -119,6 +129,40 @@ async function searchStageMembers(){
  const root=$("guest-search-results");root.textContent="Searching…";
  try{const data=await api("/api/live/members/search?q="+encodeURIComponent(q));root.replaceChildren();for(const member of data.members||[]){const item=document.createElement("div");item.className="room";const name=document.createElement("b");name.textContent=member.display_name;const invite=document.createElement("button");invite.className="btn primary";invite.textContent="Invite";invite.onclick=async()=>{invite.disabled=true;try{const result=await api("/api/live/rooms/"+encodeURIComponent(activeRoomId)+"/invites",{memberId:member.id});$("conference-status").textContent=result.message;await loadConference()}catch(e){$("conference-status").textContent=e.message;invite.disabled=false}};item.append(name,invite);root.append(item)}if(!root.children.length)root.textContent="No matching members found."}catch(e){root.textContent=e.message}
 }
+
+$("live-room-voice-record").addEventListener("click",async()=>{
+ const button=$("live-room-voice-record"),state=$("live-room-voice-state");
+ if(voiceRecorder?.state==="recording"){voiceRecorder.stop();button.disabled=true;button.textContent="Sending…";return}
+ if(!liveRoom){state.textContent="Join a live room first.";return}
+ if(!navigator.mediaDevices?.getUserMedia||typeof MediaRecorder==="undefined"){state.textContent="Voice recording is not supported on this device/browser.";return}
+ try{
+  voiceStream=await navigator.mediaDevices.getUserMedia({audio:true});
+  const supported=["audio/webm;codecs=opus","audio/webm","audio/mp4","audio/ogg"].find(t=>MediaRecorder.isTypeSupported(t));
+  if(!supported)throw new Error("No supported audio recording format is available.");
+  const chunks=[],recorder=new MediaRecorder(voiceStream,{mimeType:supported});voiceRecorder=recorder;
+  recorder.ondataavailable=e=>{if(e.data?.size)chunks.push(e.data)};
+  recorder.onerror=()=>{state.textContent="Voice recording failed.";button.disabled=false;button.textContent="🎙 Record voice message";if(voiceStream)voiceStream.getTracks().forEach(t=>t.stop());voiceStream=null;voiceRecorder=null};
+  recorder.onstop=async()=>{
+   if(voiceTimer)clearTimeout(voiceTimer);voiceTimer=null;
+   if(voiceStream)voiceStream.getTracks().forEach(t=>t.stop());voiceStream=null;
+   const blob=new Blob(chunks,{type:recorder.mimeType||"audio/webm"});
+   try{
+    if(!blob.size||blob.size>180000)throw new Error("Voice clip is empty or too large. Please record a shorter message.");
+    if(!liveRoom)throw new Error("You left the room before the voice message could be sent.");
+    const bytes=new Uint8Array(await blob.arrayBuffer()),id=crypto.randomUUID(),chunkSize=9000,total=Math.ceil(bytes.length/chunkSize);
+    for(let index=0;index<total;index++){
+     const part=bytes.slice(index*chunkSize,Math.min(bytes.length,(index+1)*chunkSize));
+     const header=new TextEncoder().encode(JSON.stringify({type:"voice_chunk",id,index,total,mime:blob.type}));
+     const packet=new Uint8Array(4+header.length+part.length);new DataView(packet.buffer).setUint32(0,header.length);packet.set(header,4);packet.set(part,4+header.length);
+     await liveRoom.localParticipant.publishData(packet,{reliable:true});
+    }
+    state.textContent="Voice message shared with everyone in the room.";
+   }catch(e){state.textContent=e.message}
+   finally{voiceRecorder=null;button.disabled=false;button.textContent="🎙 Record voice message"}
+  };
+  recorder.start(200);button.textContent="⏹ Stop recording";state.textContent="Recording…";voiceTimer=setTimeout(()=>{if(recorder.state==="recording")recorder.stop()},8000);
+ }catch(e){if(voiceStream)voiceStream.getTracks().forEach(t=>t.stop());voiceStream=null;voiceRecorder=null;button.disabled=false;button.textContent="🎙 Record voice message";state.textContent=e.name==="NotAllowedError"?"Allow microphone access to record a voice message.":e.message}
+});
 $("guest-search-btn").addEventListener("click",searchStageMembers);
 $("guest-search").addEventListener("keydown",e=>{if(e.key==="Enter")searchStageMembers()});
 
@@ -127,6 +171,24 @@ async function connectRoom(roomId){
  const data=await api("/api/live/rooms/"+encodeURIComponent(roomId)+"/token",{});
  liveRoom=new Room({adaptiveStream:true,dynacast:true});activeRoomId=roomId;activeRole=data.role;
  liveRoom.on(RoomEvent.TrackSubscribed,(track)=>{addVideo(track,false);});
+ const voiceChunks=new Map();
+ liveRoom.on(RoomEvent.DataReceived,(payload,participant)=>{
+  try{
+   const bytes=payload instanceof Uint8Array?payload:new Uint8Array(payload);
+   if(bytes.length<8)return;
+   const headerLength=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength).getUint32(0);
+   if(headerLength<1||headerLength>2048||headerLength+4>=bytes.length)return;
+   const meta=JSON.parse(new TextDecoder().decode(bytes.slice(4,4+headerLength)));
+   if(meta.type!=="voice_chunk"||!Number.isInteger(meta.index)||!Number.isInteger(meta.total)||meta.total<1||meta.total>64)return;
+   const entry=voiceChunks.get(meta.id)||{parts:[],total:meta.total,mime:meta.mime||"audio/webm",sender:participant?.identity||"Member",received:0};
+   if(!entry.parts[meta.index]){entry.parts[meta.index]=bytes.slice(4+headerLength);entry.received++}
+   voiceChunks.set(meta.id,entry);
+   if(entry.received===entry.total){
+    const blob=new Blob(entry.parts,{type:entry.mime}),audio=document.createElement("audio"),item=document.createElement("div"),label=document.createElement("b");
+    item.className="room";label.textContent=entry.sender+" · voice message";audio.controls=true;audio.preload="metadata";audio.src=URL.createObjectURL(blob);item.append(label,audio);$("live-room-voice-playback").prepend(item);voiceChunks.delete(meta.id);
+   }
+  }catch{}
+ });
  liveRoom.on(RoomEvent.Disconnected,()=>{$("media-status").textContent="Disconnected from live room.";});
  await liveRoom.connect(data.url,data.token);
  if(data.role==="creator"||data.role==="guest"){
@@ -138,6 +200,7 @@ async function connectRoom(roomId){
   $("media-status").textContent="Connected as a viewer. Waiting for the creator's video and audio…";
  }
  $("stage-title").textContent=data.role==="creator"?"Your live broadcast":data.role==="guest"?"Conference stage":"Watching live room";
+ $("live-voice-tools").hidden=false;$("live-room-voice-record").disabled=false;$("live-room-voice-state").textContent="Ready. Tap Record to share an 8-second voice message.";
  $("conference-tools").hidden=data.role!=="creator";
  if(data.role==="creator")await loadConference();
 
