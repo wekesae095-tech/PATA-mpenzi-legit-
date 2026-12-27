@@ -869,8 +869,17 @@ app.post("/api/admin/2fa/setup",requireAuth,authLimiter,async(req,res)=>{
   const role=await pool.query("SELECT role FROM admin_roles WHERE member_id=$1",[req.member.id]);
   const isOwner=(process.env.OWNER_EMAIL||"").toLowerCase()===String(req.member.email||"").toLowerCase();
   if(!isOwner&&!role.rowCount)return res.status(403).json({error:"Administrator access required."});
-  const secret=base32Encode(crypto.randomBytes(20));
-  await pool.query("UPDATE members SET admin_totp_secret_enc=$1,admin_totp_enabled=FALSE WHERE id=$2",[encryptTotpSecret(secret),req.member.id]);
+  // Keep one pending secret stable across retries. Regenerating it on every
+  // button press invalidates the key already entered into the authenticator app.
+  const current=await pool.query("SELECT admin_totp_secret_enc,admin_totp_enabled FROM members WHERE id=$1",[req.member.id]);
+  let secret="";
+  if(current.rows[0]?.admin_totp_secret_enc&&!current.rows[0]?.admin_totp_enabled){
+   try{secret=decryptTotpSecret(current.rows[0].admin_totp_secret_enc)}catch{}
+  }
+  if(!secret){
+   secret=base32Encode(crypto.randomBytes(20));
+   await pool.query("UPDATE members SET admin_totp_secret_enc=$1,admin_totp_enabled=FALSE WHERE id=$2",[encryptTotpSecret(secret),req.member.id]);
+  }
   const issuer="Pata Mpenzi Legit",label=encodeURIComponent(issuer+":"+req.member.email);
   const uri="otpauth://totp/"+label+"?secret="+secret+"&issuer="+encodeURIComponent(issuer)+"&algorithm=SHA1&digits=6&period=30";
   await audit(req.member.id,"admin.2fa.setup.started",req.member.id,{});
