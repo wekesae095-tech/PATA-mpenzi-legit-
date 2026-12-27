@@ -325,6 +325,19 @@ await pool.query(`
     status TEXT NOT NULL DEFAULT 'scheduled' CHECK(status IN ('scheduled','live','ended','cancelled')), starts_at TIMESTAMPTZ, ends_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
   );
+  CREATE TABLE IF NOT EXISTS live_stage_invites (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    live_session_id UUID NOT NULL REFERENCES live_sessions(id) ON DELETE CASCADE,
+    creator_id UUID NOT NULL REFERENCES members(id),
+    member_id UUID NOT NULL REFERENCES members(id),
+    status TEXT NOT NULL DEFAULT 'invited' CHECK(status IN ('invited','accepted','declined','removed')),
+    invited_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    responded_at TIMESTAMPTZ,
+    UNIQUE(live_session_id,member_id),
+    CHECK(creator_id<>member_id)
+  );
+  CREATE INDEX IF NOT EXISTS live_stage_invites_member_idx ON live_stage_invites(member_id,status,invited_at DESC);
+
   CREATE TABLE IF NOT EXISTS gift_catalog (
     gift_key TEXT PRIMARY KEY, name TEXT NOT NULL, price_kes INTEGER NOT NULL CHECK(price_kes > 0), creator_share_kes INTEGER NOT NULL CHECK(creator_share_kes >= 0),
     night_only BOOLEAN NOT NULL DEFAULT FALSE, enabled BOOLEAN NOT NULL DEFAULT TRUE
@@ -1352,6 +1365,81 @@ app.post("/api/live/rooms",requireAuth,requireMemberVerified,async(req,res)=>{
  }catch(e){await client.query("ROLLBACK").catch(()=>{});console.error("live room create failed",e.message);res.status(500).json({error:"Could not start the live room."})}
  finally{client.release()}
 });
+
+app.get("/api/live/members/search",requireAuth,requireMemberVerified,async(req,res)=>{
+ const q=String(req.query.q||"").trim();
+ if(q.length<2)return res.json({members:[]});
+ try{
+  const found=await pool.query("SELECT p.member_id AS id,COALESCE(NULLIF(p.display_name,''),'Member') AS display_name FROM member_profiles p JOIN members m ON m.id=p.member_id WHERE p.member_id<>$1 AND p.display_name ILIKE $2 AND m.status='active' ORDER BY p.display_name LIMIT 12",[req.member.id,"%"+q.replace(/[\\%_]/g,"\\app.post("/api/live/rooms/:id/token",requireAuth,requireMemberVerified,async(req,res)=>{")+"%"]);
+  res.json({members:found.rows});
+ }catch(e){console.error("live member search failed",e.message);res.status(500).json({error:"Could not search members."})}
+});
+app.get("/api/live/rooms/:id/stage",requireAuth,requireMemberVerified,async(req,res)=>{
+ try{
+  const room=await pool.query("SELECT id,creator_id,status FROM live_sessions WHERE id=$1 AND status='live'",[req.params.id]);
+  if(!room.rowCount)return res.status(404).json({error:"This live room has ended."});
+  const isHost=room.rows[0].creator_id===req.member.id;
+  const rows=await pool.query("SELECT i.id,i.member_id,i.status,COALESCE(NULLIF(p.display_name,''),'Member') AS display_name FROM live_stage_invites i JOIN member_profiles p ON p.member_id=i.member_id WHERE i.live_session_id=$1 AND (i.status='accepted' OR i.status='invited' AND (i.member_id=$2 OR $3)) ORDER BY i.invited_at",[req.params.id,req.member.id,isHost]);
+  res.json({isHost,limit:5,guests:rows.rows});
+ }catch(e){console.error("live stage fetch failed",e.message);res.status(500).json({error:"Could not load the conference stage."})}
+});
+app.post("/api/live/rooms/:id/invites",requireAuth,requireMemberVerified,async(req,res)=>{
+ const memberId=String(req.body?.memberId||"");
+ if(!/^[0-9a-f-]{36}$/i.test(memberId)||memberId===req.member.id)return res.status(400).json({error:"Choose a valid member to invite."});
+ const client=await pool.connect();
+ try{
+  await client.query("BEGIN");
+  const room=await client.query("SELECT id,creator_id,status FROM live_sessions WHERE id=$1 FOR UPDATE",[req.params.id]);
+  if(!room.rowCount||room.rows[0].status!=="live"||room.rows[0].creator_id!==req.member.id){await client.query("ROLLBACK");return res.status(403).json({error:"Only the room creator can invite guests."})}
+  const count=await client.query("SELECT COUNT(*)::int AS n FROM live_stage_invites WHERE live_session_id=$1 AND status='accepted'",[req.params.id]);
+  const prior=await client.query("SELECT id,status FROM live_stage_invites WHERE live_session_id=$1 AND member_id=$2 FOR UPDATE",[req.params.id,memberId]);
+  if(prior.rowCount&&prior.rows[0].status==="accepted"){await client.query("ROLLBACK");return res.status(409).json({error:"This member is already on stage."})}
+  if(count.rows[0].n>=5){await client.query("ROLLBACK");return res.status(409).json({error:"The stage is full. A creator plus five guests is the maximum."})}
+  const target=await client.query("SELECT 1 FROM members WHERE id=$1 AND status='active'",[memberId]);
+  if(!target.rowCount){await client.query("ROLLBACK");return res.status(404).json({error:"Member not found or inactive."})}
+  const invite=await client.query("INSERT INTO live_stage_invites(live_session_id,creator_id,member_id,status,invited_at,responded_at) VALUES($1,$2,$3,'invited',NOW(),NULL) ON CONFLICT(live_session_id,member_id) DO UPDATE SET status='invited',invited_at=NOW(),responded_at=NULL RETURNING id,status",[req.params.id,req.member.id,memberId]);
+  await client.query("COMMIT");res.status(201).json({invite:invite.rows[0],message:"Stage invitation sent."});
+ }catch(e){await client.query("ROLLBACK").catch(()=>{});console.error("live stage invite failed",e.message);res.status(500).json({error:"Could not send the stage invitation."})}finally{client.release()}
+});
+app.post("/api/live/rooms/:id/invites/:inviteId/respond",requireAuth,requireMemberVerified,async(req,res)=>{
+ const decision=String(req.body?.decision||"");
+ if(!["accept","decline"].includes(decision))return res.status(400).json({error:"Choose accept or decline."});
+ const client=await pool.connect();
+ try{
+  await client.query("BEGIN");
+  const invite=await client.query("SELECT i.id,i.member_id,i.status,s.room_type,s.status AS room_status FROM live_stage_invites i JOIN live_sessions s ON s.id=i.live_session_id WHERE i.id=$1 AND i.live_session_id=$2 FOR UPDATE OF i,s",[req.params.inviteId,req.params.id]);
+  if(!invite.rowCount||invite.rows[0].member_id!==req.member.id||invite.rows[0].status!=="invited"||invite.rows[0].room_status!=="live"){await client.query("ROLLBACK");return res.status(404).json({error:"This invitation is no longer available."})}
+  if(decision==="accept"){
+   const roomType=invite.rows[0].room_type;
+   if(roomType==="night"){
+    const parts=new Intl.DateTimeFormat("en-GB",{timeZone:"Africa/Nairobi",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(new Date()),clock=Object.fromEntries(parts.map(p=>[p.type,p.value])),mins=Number(clock.hour)*60+Number(clock.minute);
+    if(!(mins>=1435||mins<235)){await client.query("ROLLBACK");return res.status(403).json({error:"Night Session is available only from 23:55 to 03:55 EAT."})}
+   }
+   const pass=await client.query("SELECT 1 FROM member_live_passes WHERE member_id=$1 AND room_type=$2 AND pass_role='viewer' AND ends_at>NOW() LIMIT 1",[req.member.id,roomType]);
+   if(!pass.rowCount){await client.query("ROLLBACK");return res.status(403).json({error:"An active viewer pass for this room is required to join the stage."})}
+   const count=await client.query("SELECT COUNT(*)::int AS n FROM live_stage_invites WHERE live_session_id=$1 AND status='accepted' FOR UPDATE",[req.params.id]);
+   if(count.rows[0].n>=5){await client.query("ROLLBACK");return res.status(409).json({error:"The five guest seats are already full."})}
+  }
+  const updated=await client.query("UPDATE live_stage_invites SET status=$2,responded_at=NOW() WHERE id=$1 RETURNING status",[req.params.inviteId,decision==="accept"?"accepted":"declined"]);
+  await client.query("COMMIT");res.json({status:updated.rows[0].status,message:decision==="accept"?"You joined the stage.":"Invitation declined."});
+ }catch(e){await client.query("ROLLBACK").catch(()=>{});console.error("live stage response failed",e.message);res.status(500).json({error:"Could not respond to the invitation."})}finally{client.release()}
+});
+app.post("/api/live/rooms/:id/stage/:memberId/remove",requireAuth,requireMemberVerified,async(req,res)=>{
+ if(!/^[0-9a-f-]{36}$/i.test(String(req.params.memberId||"")))return res.status(400).json({error:"Invalid stage member."});
+ try{
+  const room=await pool.query("SELECT creator_id,status FROM live_sessions WHERE id=$1",[req.params.id]);
+  if(!room.rowCount||room.rows[0].status!=="live"||room.rows[0].creator_id!==req.member.id)return res.status(403).json({error:"Only the creator can remove stage participants."});
+  const removed=await pool.query("UPDATE live_stage_invites SET status='removed',responded_at=NOW() WHERE live_session_id=$1 AND member_id=$2 AND status='accepted' RETURNING member_id",[req.params.id,req.params.memberId]);
+  if(!removed.rowCount)return res.status(404).json({error:"That member is not on the stage."});
+  if(process.env.LIVEKIT_URL&&process.env.LIVEKIT_API_KEY&&process.env.LIVEKIT_API_SECRET){
+   const roomService=new RoomServiceClient(process.env.LIVEKIT_URL,process.env.LIVEKIT_API_KEY,process.env.LIVEKIT_API_SECRET);
+   await roomService.removeParticipant("pata-"+req.params.id,req.params.memberId).catch(e=>{if(!/not found|participant/i.test(e.message))throw e;});
+  }
+  await audit(req.member.id,"live.stage.member_removed",req.params.id,{memberId:req.params.memberId});
+  res.json({removed:true,message:"Participant removed from the stage."});
+ }catch(e){console.error("live stage remove failed",e.message);res.status(500).json({error:"Could not remove that participant from the stage."})}
+});
+
 app.post("/api/live/rooms/:id/token",requireAuth,requireMemberVerified,async(req,res)=>{
  const roomId=String(req.params.id||"");
  if(!/^[0-9a-f-]{36}$/i.test(roomId))return res.status(400).json({error:"Invalid live room."});
@@ -1361,22 +1449,30 @@ app.post("/api/live/rooms/:id/token",requireAuth,requireMemberVerified,async(req
   const room=await pool.query("SELECT id,creator_id,room_type,status FROM live_sessions WHERE id=$1 AND status='live'",[roomId]);
   if(!room.rowCount)return res.status(404).json({error:"This live room has ended or does not exist."});
   const r=room.rows[0],creator=r.creator_id===req.member.id;
+  let stageGuest=false;
   if(!creator){
    const pass=await pool.query("SELECT 1 FROM member_live_passes WHERE member_id=$1 AND room_type=$2 AND pass_role='viewer' AND ends_at>NOW() LIMIT 1",[req.member.id,r.room_type]);
    if(!pass.rowCount)return res.status(403).json({error:"An active viewer pass is required to join this room."});
+   const stage=await pool.query("SELECT 1 FROM live_stage_invites WHERE live_session_id=$1 AND member_id=$2 AND status='accepted'",[r.id,req.member.id]);
+   stageGuest=!!stage.rowCount;
   }else{
    const pass=await pool.query("SELECT 1 FROM member_live_passes WHERE member_id=$1 AND room_type=$2 AND pass_role='creator' AND ends_at>NOW() LIMIT 1",[req.member.id,r.room_type]);
    if(!pass.rowCount)return res.status(403).json({error:"Your creator pass has expired."});
   }
   const token=new AccessToken(LIVEKIT_API_KEY,LIVEKIT_API_SECRET,{identity:req.member.id,ttl:"15m"});
-  token.addGrant({roomJoin:true,room:"pata-"+r.id,canPublish:creator,canSubscribe:true});
-  res.json({url:LIVEKIT_URL,token:await token.toJwt(),role:creator?"creator":"viewer",roomId:r.id});
+  token.addGrant({roomJoin:true,room:"pata-"+r.id,canPublish:creator||stageGuest,canSubscribe:true});
+  res.json({url:LIVEKIT_URL,token:await token.toJwt(),role:creator?"creator":stageGuest?"guest":"viewer",roomId:r.id});
  }catch(e){console.error("live room token failed",e.message);res.status(500).json({error:"Could not authorize this live room."})}
 });
 app.post("/api/live/rooms/:id/end",requireAuth,requireMemberVerified,async(req,res)=>{
  try{
   const ended=await pool.query("UPDATE live_sessions SET status='ended',ends_at=NOW() WHERE id=$1 AND creator_id=$2 AND status='live' RETURNING id",[req.params.id,req.member.id]);
   if(!ended.rowCount)return res.status(404).json({error:"Your active live room was not found."});
+  await pool.query("UPDATE live_stage_invites SET status='removed',responded_at=NOW() WHERE live_session_id=$1 AND status IN ('invited','accepted')",[ended.rows[0].id]);
+  if(process.env.LIVEKIT_URL&&process.env.LIVEKIT_API_KEY&&process.env.LIVEKIT_API_SECRET){
+   const roomService=new RoomServiceClient(process.env.LIVEKIT_URL,process.env.LIVEKIT_API_KEY,process.env.LIVEKIT_API_SECRET);
+   await roomService.deleteRoom("pata-"+ended.rows[0].id).catch(()=>{});
+  }
   await audit(req.member.id,"live.room.ended",ended.rows[0].id,{});
   res.json({ended:true,roomId:ended.rows[0].id});
  }catch(e){console.error("live room end failed",e.message);res.status(500).json({error:"Could not end the live room."})}
