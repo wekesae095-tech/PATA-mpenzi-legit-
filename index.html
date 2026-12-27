@@ -482,9 +482,19 @@ body.flow-mode.authenticated #member-hub[data-app-room="live"] #hub-content>.min
 #member-hub[data-app-room="live"] #hub-status,#member-hub[data-app-room="night"] #hub-status{display:none}
 @media(max-width:520px){#discovery-list{grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:10px!important}#discovery-filters button{font-size:11px;padding:9px 4px!important;min-height:55px}}
 </style>
+
+<style id="pata-sideways-feature-strip">
+.pata-sideways-features{display:flex;gap:10px;align-items:stretch;overflow-x:auto;overscroll-behavior-x:contain;scroll-snap-type:x mandatory;-webkit-overflow-scrolling:touch;padding:10px 4px 14px;margin:0 0 12px;scrollbar-width:thin;scrollbar-color:#a94b78 #160d18}
+.pata-sideways-features button{flex:0 0 132px;min-height:74px;display:flex;align-items:center;gap:10px;justify-content:flex-start;scroll-snap-align:start;padding:12px;border:1px solid #a97843;border-radius:16px;background:linear-gradient(140deg,#281326,#0a080d);color:#fff;box-shadow:0 8px 22px #0007;font-weight:800;cursor:pointer}
+.pata-sideways-features button span{font-size:25px}.pata-sideways-features button b{font-size:12px;white-space:normal;text-align:left}
+.pata-sideways-features button:active{transform:scale(.97);border-color:#ff7eb5}
+body:not(.authenticated) .pata-sideways-features{display:none!important}
+@media(min-width:900px){body.flow-mode.authenticated .pata-sideways-features{position:relative;margin-left:220px;max-width:calc(100% - 230px)}}
+#admin-dashboard-link{font-weight:900;letter-spacing:.4px;background:linear-gradient(120deg,#3b2030,#151019)!important}
+</style>
 </head>
 <body class="flow-mode"><main class="app">
-<header class="top"><div class="brand"><img src="./icons/pata-icon.svg" alt="" class="brand-mark"><span class="brand-name">Pata Mpenzi <em>Legit</em> ❤️<small>Love · Chat · Connect · Belong</small></span></div><details class="account-menu" id="account-menu"><summary aria-label="Account options" title="Account options">👤</summary><div class="account-menu-panel"><b id="auth-state">Not signed in</b><p class="muted">One account · Member + Admin access when authorized</p><a id="admin-dashboard-link" href="./admin.html" hidden style="display:block;margin:10px 0;padding:11px;border:1px solid #e7bd62;border-radius:11px;text-align:center;text-decoration:none;color:#ffe5b0">Open Admin Dashboard</a><button class="action ghost" id="logout-btn" disabled>Log out</button></div></details></header>
+<header class="top"><div class="brand"><img src="./icons/pata-icon.svg" alt="" class="brand-mark"><span class="brand-name">Pata Mpenzi <em>Legit</em> ❤️<small>Love · Chat · Connect · Belong</small></span></div><details class="account-menu" id="account-menu"><summary aria-label="Account options" title="Account options">👤</summary><div class="account-menu-panel"><b id="auth-state">Not signed in</b><p class="muted">One account · Member + Admin access when authorized</p><a id="admin-dashboard-link" href="./admin.html" hidden style="display:block;margin:10px 0;padding:11px;border:1px solid #e7bd62;border-radius:11px;text-align:center;text-decoration:none;color:#ffe5b0">ADMIN · OWNER DASHBOARD</a><button class="action ghost" id="logout-btn" disabled>Log out</button></div></details></header>
 <section class="pata-welcome-hero" aria-label="Pata Mpenzi welcome">
 <svg class="pata-welcome-art" viewBox="0 0 1200 520" preserveAspectRatio="xMidYMid slice" role="img" aria-label="Romantic sunset over layered mountains with a couple together">
 <defs><linearGradient id="pataSky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#24152f"/><stop offset=".42" stop-color="#b65b78"/><stop offset=".72" stop-color="#ffb16d"/><stop offset="1" stop-color="#25152d"/></linearGradient><radialGradient id="pataSun"><stop stop-color="#fff0c8"/><stop offset=".65" stop-color="#ffc18b"/><stop offset="1" stop-color="#ff9b9b" stop-opacity=".05"/></radialGradient><linearGradient id="pataMount" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#633653"/><stop offset="1" stop-color="#160f20"/></linearGradient></defs>
@@ -1134,6 +1144,19 @@ journey.className="journey-nav";
 journey.setAttribute("aria-label","Main app pages");
 journey.innerHTML='<button type="button" data-page="discovery" class="active"><span>💞</span><b>Discovery</b></button><button type="button" data-page="live"><span>📹</span><b>Live Streaming</b></button><button type="button" data-page="night"><span>🌙</span><b>Night Session</b></button>';
 authPanel.insertAdjacentElement("afterend",journey);
+const featureStrip=document.createElement("nav");
+featureStrip.className="pata-sideways-features";
+featureStrip.setAttribute("aria-label","Quick access features");
+featureStrip.innerHTML='<button type="button" data-pata-feature="gifts"><span>🎁</span><b>Gifts</b></button><button type="button" data-pata-feature="chats"><span>💬</span><b>1-to-1 Chats</b></button><button type="button" data-pata-feature="live"><span>📹</span><b>Live Streaming</b></button><button type="button" data-pata-feature="night"><span>🌙</span><b>Night Chat Room</b></button><button type="button" data-pata-feature="wallet"><span>👛</span><b>Wallet</b></button>';
+journey.insertAdjacentElement("afterend",featureStrip);
+featureStrip.addEventListener("click",event=>{
+ const button=event.target.closest("button[data-pata-feature]");if(!button)return;
+ const page=button.dataset.pataFeature;
+ if(!document.body.classList.contains("authenticated"))return;
+ if(page==="live"||page==="night"){showJourneyPage(page);return;}
+ showJourneyPage(page);
+});
+
 const memberHub=document.createElement("section");
 memberHub.id="member-hub";memberHub.className="room";memberHub.style.display="none";
 memberHub.innerHTML='<h2 id="hub-title">Member services</h2><p id="hub-status" class="status"></p><div id="hub-content"></div>';
