@@ -2457,3 +2457,14 @@ body.flow-mode.authenticated:has(#live-media.pata-live-fullscreen) #support-box{
 </script>
 
 </body></html>
+
+<style id="pata-welcome-hero-visibility-fix-2026-12-27">
+/* The public access gate must keep the new full welcome artwork visible. */
+body:not(.authenticated) main.app > :not(.top):not(.pata-welcome-hero):not(#auth-panel){display:none!important}
+body:not(.authenticated) .pata-welcome-hero{display:grid!important;visibility:visible!important;opacity:1!important;width:100%!important;max-width:none!important}
+body:not(.authenticated) .pata-welcome-hero .pata-welcome-art{display:block!important;visibility:visible!important}
+body:not(.authenticated) #auth-panel{margin-top:18px!important}
+@media(max-width:560px){
+ body:not(.authenticated) .pata-welcome-hero{min-height:clamp(360px,76svh,620px)!important}
+}
+</style>
