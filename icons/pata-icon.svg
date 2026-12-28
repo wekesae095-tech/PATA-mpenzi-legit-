@@ -1,19 +1,24 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
 <defs>
- <radialGradient id="night"><stop offset="0" stop-color="#21101e"/><stop offset=".72" stop-color="#0b080e"/><stop offset="1" stop-color="#030206"/></radialGradient>
- <linearGradient id="rim" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#3a2534"/><stop offset="1" stop-color="#100b12"/></linearGradient>
- <filter id="soft"><feGaussianBlur stdDeviation="13"/></filter>
+ <radialGradient id="bg" cx="50%" cy="36%" r="72%"><stop stop-color="#42152f"/><stop offset=".58" stop-color="#160b18"/><stop offset="1" stop-color="#050408"/></radialGradient>
+ <linearGradient id="heart" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#ff9ac6"/><stop offset=".42" stop-color="#ff2685"/><stop offset="1" stop-color="#a80055"/></linearGradient>
+ <linearGradient id="gold" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#fff0b3"/><stop offset=".45" stop-color="#e8b94e"/><stop offset="1" stop-color="#9e5c17"/></linearGradient>
+ <filter id="glow"><feGaussianBlur stdDeviation="13"/></filter>
+ <filter id="shadow"><feGaussianBlur stdDeviation="5"/></filter>
 </defs>
-<rect width="512" height="512" rx="112" fill="url(#night)"/>
-<circle cx="256" cy="240" r="190" fill="#4b1935" opacity=".19" filter="url(#soft)"/>
-<rect x="23" y="23" width="466" height="466" rx="96" fill="none" stroke="url(#rim)" stroke-width="5"/>
-<!-- Man on the left, woman on the right: close profile silhouettes kissing. -->
-<path d="M92 424c9-56 31-91 75-111 26-12 43-32 48-60 3-16 1-29-6-41-5-8-14-15-25-20-7-4-11-9-10-15 1-6 7-10 16-11-9-8-14-18-14-30 0-8 3-15 8-21-5-9-7-19-6-30 2-35 31-62 70-62 25 0 44 10 57 27 10 13 15 29 15 47 0 16-5 31-14 43-5 7-9 13-10 20-1 7 2 12 9 16 6 3 12 4 19 4 7 0 12 3 13 8 1 5-3 10-10 13-9 4-15 10-17 18-2 7 0 14 6 20 7 7 17 11 31 12-8 13-18 23-31 30-14 7-23 19-28 35-4 12-5 27-3 45 2 22 10 41 26 56 14 14 30 25 50 34H92Z" fill="#010103" stroke="#171018" stroke-width="3" stroke-linejoin="round"/>
-<path d="M420 424c-9-56-31-91-75-111-26-12-43-32-48-60-3-16-1-29 6-41 5-8 14-15 25-20 7-4 11-9 10-15-1-6-7-10-16-11 9-8 14-18 14-30 0-8-3-15-8-21 5-9 7-19 6-30-2-35-31-62-70-62-25 0-44 10-57 27-10 13-15 29-15 47 0 16 5 31 14 43 5 7 9 13 10 20 1 7-2 12-9 16-6 3-12 4-19 4-7 0-12 3-13 8-1 5 3 10 10 13 9 4 15 10 17 18 2 7 0 14-6 20-7 7-17 11-31 12 8 13 18 23 31 30 14 7 23 19 28 35 4 12 5 27 3 45-2 22-10 41-26 56-14 14-30 25-50 34h267Z" fill="#010103" stroke="#171018" stroke-width="3" stroke-linejoin="round" transform="translate(512 0) scale(-1 1)"/>
-<!-- Clear meeting of noses and lips at the centre; subtle silhouette-only contours. -->
-<path d="M229 175c8 4 15 10 19 18 4 7 5 14 4 21-1 7 2 12 9 15l-7 5c-5 3-8 7-8 12 0 5 5 8 13 9 6 1 10 4 12 9-7 3-13 4-20 2-8-2-13-6-17-13-4-7-5-14-4-22 1-8-2-15-8-21-5-6-8-13-8-20" fill="#010103"/>
-<path d="M283 175c-8 4-15 10-19 18-4 7-5 14-4 21 1 7-2 12-9 15l7 5c5 3 8 7 8 12 0 5-5 8-13 9-6 1-10 4-12 9 7 3 13 4 20 2 8-2 13-6 17-13 4-7 5-14 4-22-1-8 2-15 8-21 5-6 8-13 8-20" fill="#010103"/>
-<path d="M239 263c7 5 13 7 17 7s10-2 17-7" fill="none" stroke="#21131e" stroke-width="4" stroke-linecap="round"/>
-<!-- Lower shoulders merge into one elegant dark silhouette. -->
-<path d="M106 425c23-45 61-69 111-72 14 12 27 18 39 18s25-6 39-18c50 3 88 27 111 72" fill="none" stroke="#1a1019" stroke-width="4" stroke-linecap="round"/>
+<rect width="512" height="512" rx="112" fill="url(#bg)"/>
+<circle cx="256" cy="246" r="190" fill="#ff2787" opacity=".2" filter="url(#glow)"/>
+<path d="M256 432C220 397 82 301 82 190c0-54 38-91 88-91 39 0 68 23 86 57 18-34 47-57 86-57 50 0 88 37 88 91 0 111-138 207-174 242Z" fill="none" stroke="url(#gold)" stroke-width="10" opacity=".96"/>
+<path d="M256 389C222 358 112 279 112 194c0-37 25-65 60-65 37 0 65 29 84 67 19-38 47-67 84-67 35 0 60 28 60 65 0 85-110 164-144 195Z" fill="url(#heart)" opacity=".22"/>
+<!-- left profile -->
+<path d="M101 407c9-52 35-89 82-110 22-10 37-29 39-52 1-10-2-20-8-28-8-10-19-17-20-31-1-10 5-18 14-24-5-9-7-20-5-31 5-29 29-49 60-49 22 0 40 9 51 26 8 12 11 26 8 41-2 13-8 23-17 32-7 7-10 14-8 22 2 7 9 12 18 16 8 4 12 10 10 17-2 7-10 11-18 15-10 5-15 13-13 23 3 18 20 31 42 39 37 14 60 45 69 94H101Z" fill="#07060b" stroke="url(#gold)" stroke-width="3"/>
+<!-- right profile silhouette -->
+<path d="M411 407c-9-52-35-89-82-110-22-10-37-29-39-52-1-10 2-20 8-28 8-10 19-17 20-31 1-10-5-18-14-24 5-9 7-20 5-31-5-29-29-49-60-49-22 0-40 9-51 26-8 12-11 26-8 41 2 13 8 23 17 32 7 7 10 14 8 22-2 7-9 12-18 16-8 4-12 10-10 17 2 7 10 11 18 15 10 5 15 13 13 23-3 18-20 31-42 39-37 14-60 45-69 94h304Z" fill="#07060b" stroke="url(#gold)" stroke-width="3" opacity=".97"/>
+<!-- central warm face profiles and meeting point -->
+<path d="M226 174c12 5 20 14 23 25 3 10 1 17-5 24l-12 12c-5 5-3 11 6 15 7 3 13 8 14 15-10 5-20 5-29 0-11-7-17-18-17-32 0-12-4-21-12-29" fill="none" stroke="#ff7caf" stroke-width="5" stroke-linecap="round"/>
+<path d="M286 174c-12 5-20 14-23 25-3 10-1 17 5 24l12 12c5 5 3 11-6 15-7 3-13 8-14 15 10 5 20 5 29 0 11-7 17-18 17-32 0-12 4-21 12-29" fill="none" stroke="#ff7caf" stroke-width="5" stroke-linecap="round"/>
+<path d="M238 271q18 12 36 0" fill="none" stroke="url(#gold)" stroke-width="5" stroke-linecap="round"/>
+<path d="M128 432q128 44 256 0" fill="none" stroke="#ff3c91" stroke-width="7" stroke-linecap="round" opacity=".9"/>
+<circle cx="103" cy="121" r="5" fill="#ffe8a5"/><circle cx="411" cy="121" r="5" fill="#ffe8a5"/><circle cx="256" cy="55" r="5" fill="#ffe8a5"/>
+<path d="M103 103v36M85 121h36M411 103v36M393 121h36M256 37v36M238 55h36" stroke="url(#gold)" stroke-width="3" stroke-linecap="round"/>
 </svg>
