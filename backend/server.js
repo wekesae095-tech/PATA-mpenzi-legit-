@@ -278,10 +278,13 @@ await pool.query(`
     verification_request_id BIGINT NOT NULL REFERENCES verification_requests(id) ON DELETE CASCADE,
     content_type TEXT NOT NULL CHECK(content_type IN ('image/jpeg','image/png','image/webp')),
     image_data BYTEA NOT NULL,
-    sort_order SMALLINT NOT NULL CHECK(sort_order BETWEEN 0 AND 3),
+    sort_order SMALLINT NOT NULL CHECK(sort_order BETWEEN 0 AND 4),
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     UNIQUE(verification_request_id,sort_order)
   );
+  -- Upgrade existing databases: new verification submissions store five matched photos (indexes 0–4).
+  ALTER TABLE verification_evidence_photos DROP CONSTRAINT IF EXISTS verification_evidence_photos_sort_order_check;
+  ALTER TABLE verification_evidence_photos ADD CONSTRAINT verification_evidence_photos_sort_order_check CHECK(sort_order BETWEEN 0 AND 4);
   CREATE INDEX IF NOT EXISTS verification_evidence_photos_request_idx ON verification_evidence_photos(verification_request_id,sort_order);
   CREATE TABLE IF NOT EXISTS verification_liveness_evidence (
     id BIGSERIAL PRIMARY KEY,
