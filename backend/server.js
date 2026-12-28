@@ -2104,7 +2104,7 @@ app.get("/api/admin/audit",requireAuth,requireAdmin,requireAdminRoles(),async(re
 });
 app.get("/api/admin/verification/:id/photo/:index",requireAuth,requireAdmin,requireAdminRoles("safety"),async(req,res)=>{
  const index=Number(req.params.index);
- if(!Number.isInteger(index)||index<0||index>3)return res.status(400).json({error:"Photo index must be 0–3."});
+ if(!Number.isInteger(index)||index<0||index>4)return res.status(400).json({error:"Photo index must be 0–4."});
  try{
   const r=await pool.query("SELECT content_type,image_data FROM verification_evidence_photos WHERE verification_request_id=$1 AND sort_order=$2",[req.params.id,index]);
   if(!r.rowCount)return res.status(404).json({error:"Private profile photo evidence not found."});
