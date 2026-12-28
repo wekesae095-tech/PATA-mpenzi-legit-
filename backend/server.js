@@ -477,11 +477,14 @@ async function requireMemberVerified(req,res,next){
    SELECT
     (SELECT COUNT(*)::int FROM member_profile_photos WHERE member_id=$1) AS photo_count,
     (SELECT MAX(created_at) FROM member_profile_photos WHERE member_id=$1) AS latest_photo_at,
-    (SELECT status FROM verification_requests WHERE member_id=$1 ORDER BY created_at DESC LIMIT 1) AS verification_status,
-    (SELECT review_method FROM verification_requests WHERE member_id=$1 ORDER BY created_at DESC LIMIT 1) AS review_method,
-    (SELECT face_match_passed FROM verification_requests WHERE member_id=$1 ORDER BY created_at DESC LIMIT 1) AS face_match_passed,
-    (SELECT liveness_passed FROM verification_requests WHERE member_id=$1 ORDER BY created_at DESC LIMIT 1) AS liveness_passed,
-    (SELECT created_at FROM verification_requests WHERE member_id=$1 ORDER BY created_at DESC LIMIT 1) AS verification_at
+    latest.status AS verification_status,
+    latest.review_method,
+    latest.face_match_passed,
+    latest.liveness_passed,
+    COALESCE(latest.reviewed_at,latest.created_at) AS verification_at
+   FROM (SELECT status,review_method,face_match_passed,liveness_passed,created_at,reviewed_at
+         FROM verification_requests WHERE member_id=$1
+         ORDER BY created_at DESC,id DESC LIMIT 1) latest
   `,[req.member.id]);
   const v=result.rows[0]||{};
   const approved=isMemberVerificationApproved({status:v.verification_status,faceMatchPassed:v.face_match_passed,livenessPassed:v.liveness_passed,photoCount:v.photo_count,verificationAt:v.verification_at,latestPhotoAt:v.latest_photo_at});
@@ -1708,7 +1711,7 @@ app.post("/api/webhooks/didit",async(req,res)=>{
  }catch(e){console.error("Didit webhook processing failed",e.message);return res.status(500).json({error:"Could not process verification decision."});}
 });
 app.get("/api/verification",requireAuth,async(req,res)=>{
- try{const r=await pool.query("SELECT v.id,v.status,v.review_method,v.face_match_passed,v.liveness_passed,v.created_at,v.reviewed_at,(SELECT COUNT(*)::int FROM member_profile_photos p WHERE p.member_id=v.member_id) AS photo_count,(SELECT MAX(created_at) FROM member_profile_photos p WHERE p.member_id=v.member_id) AS latest_photo_at,(CASE WHEN v.review_method='manual' THEN (SELECT COUNT(*)::int FROM verification_evidence_photos p WHERE p.verification_request_id=v.id) ELSE (SELECT COUNT(*)::int FROM didit_verification_jobs j WHERE j.verification_request_id=v.id AND j.status='approved') END) AS matched_photo_count,EXISTS(SELECT 1 FROM verification_selfies s WHERE v.selfie_storage_key='db-selfie:'||s.id::text AND s.member_id=v.member_id) AS has_selfie FROM verification_requests v WHERE v.member_id=$1 ORDER BY v.created_at DESC LIMIT 1",[req.member.id]);const v=r.rows[0]||null;const verified=!!(v?.status==="approved"&&isMemberVerificationApproved({status:v.status,faceMatchPassed:v.face_match_passed,livenessPassed:v.liveness_passed,photoCount:v.photo_count,verificationAt:v.created_at,latestPhotoAt:v.latest_photo_at})&&Number(v.matched_photo_count)===4&&v.has_selfie===true);res.json({verification:v,verified})}
+ try{const r=await pool.query("SELECT v.id,v.status,v.review_method,v.face_match_passed,v.liveness_passed,v.created_at,v.reviewed_at,(SELECT COUNT(*)::int FROM member_profile_photos p WHERE p.member_id=v.member_id) AS photo_count,(SELECT MAX(created_at) FROM member_profile_photos p WHERE p.member_id=v.member_id) AS latest_photo_at,(CASE WHEN v.review_method='manual' THEN (SELECT COUNT(*)::int FROM verification_evidence_photos p WHERE p.verification_request_id=v.id) ELSE (SELECT COUNT(*)::int FROM didit_verification_jobs j WHERE j.verification_request_id=v.id AND j.status='approved') END) AS matched_photo_count,EXISTS(SELECT 1 FROM verification_selfies s WHERE v.selfie_storage_key='db-selfie:'||s.id::text AND s.member_id=v.member_id) AS has_selfie FROM verification_requests v WHERE v.member_id=$1 ORDER BY v.created_at DESC,v.id DESC LIMIT 1",[req.member.id]);const v=r.rows[0]||null;const verified=!!(v?.status==="approved"&&isMemberVerificationApproved({status:v.status,faceMatchPassed:v.face_match_passed,livenessPassed:v.liveness_passed,photoCount:v.photo_count,verificationAt:v.reviewed_at||v.created_at,latestPhotoAt:v.latest_photo_at})&&Number(v.matched_photo_count)===4&&v.has_selfie===true);res.set("Cache-Control","private, no-store");res.set("Pragma","no-cache");res.json({verification:v,verified})}
  catch(e){res.status(500).json({error:"Could not load verification status."})}
 });
 app.post("/api/verification",requireAuth,async(req,res)=>{
