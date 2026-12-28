@@ -6,37 +6,37 @@ const complete = {
   status: "approved",
   faceMatchPassed: true,
   livenessPassed: true,
-  photoCount: 4,
+  photoCount: 5,
   verificationAt: "2026-12-22T10:00:00Z",
   latestPhotoAt: "2026-12-22T09:00:00Z"
 };
 
-test("member unlock requires exactly four photos, four matching checks via approval, liveness and current evidence", () => {
+test("member unlock requires five photos, four matching checks via approval, liveness and current evidence", () => {
   assert.equal(isMemberVerificationApproved(complete), true);
   assert.equal(isMemberVerificationApproved({ ...complete, faceMatchPassed: false }), false);
   assert.equal(isMemberVerificationApproved({ ...complete, livenessPassed: false }), false);
-  assert.equal(isMemberVerificationApproved({ ...complete, photoCount: 3 }), false);
-  assert.equal(isMemberVerificationApproved({ ...complete, photoCount: 5 }), false);
+  assert.equal(isMemberVerificationApproved({ ...complete, photoCount: 4 }), false);
+  assert.equal(isMemberVerificationApproved({ ...complete, photoCount: 6 }), false);
   assert.equal(isMemberVerificationApproved({ ...complete, status: "pending" }), false);
   assert.equal(isMemberVerificationApproved({ ...complete, latestPhotoAt: "2026-12-22T11:00:00Z" }), false);
   assert.equal(isMemberVerificationApproved({ ...complete, verificationAt: null }), false);
 });
 
-test("approval requires selfie and all four provider face matches; manual review cannot bypass", () => {
-  const valid = { faceMatchPassed: true, livenessPassed: true, approvedPhotoMatches: 4, photoCount: 4, hasSelfie: true };
+test("approval requires selfie and all five provider face matches; manual review cannot bypass", () => {
+  const valid = { faceMatchPassed: true, livenessPassed: true, approvedPhotoMatches: 5, photoCount: 5, hasSelfie: true };
   assert.equal(canApproveVerification(valid), true);
   assert.equal(canApproveVerification({ ...valid, faceMatchPassed: false }), false);
   assert.equal(canApproveVerification({ ...valid, livenessPassed: false }), false);
-  assert.equal(canApproveVerification({ ...valid, approvedPhotoMatches: 3 }), false);
-  assert.equal(canApproveVerification({ ...valid, photoCount: 3 }), false);
+  assert.equal(canApproveVerification({ ...valid, approvedPhotoMatches: 4 }), false);
+  assert.equal(canApproveVerification({ ...valid, photoCount: 4 }), false);
   assert.equal(canApproveVerification({ ...valid, hasSelfie: false }), false);
 });
 
-test("Didit decision must contain exactly four explicitly approved face matches", () => {
-  const approved = Array.from({ length: 4 }, () => ({ status: "Approved" }));
+test("Didit decision must contain exactly five explicitly approved face matches", () => {
+  const approved = Array.from({ length: 5 }, () => ({ status: "Approved" }));
   assert.equal(areProviderFaceMatchesApproved(approved), true);
   assert.equal(areProviderFaceMatchesApproved([]), false);
-  assert.equal(areProviderFaceMatchesApproved(approved.slice(0, 3)), false);
+  assert.equal(areProviderFaceMatchesApproved(approved.slice(0, 4)), false);
   assert.equal(areProviderFaceMatchesApproved([...approved, { status: "Approved" }]), false);
   assert.equal(areProviderFaceMatchesApproved([{ status: "Approved" }, { status: "Approved" }, { status: "Rejected" }, { status: "Approved" }]), false);
   assert.equal(areProviderFaceMatchesApproved(null), false);
