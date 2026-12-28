@@ -41,3 +41,9 @@ test("Didit decision must contain exactly four explicitly approved face matches"
   assert.equal(areProviderFaceMatchesApproved([{ status: "Approved" }, { status: "Approved" }, { status: "Rejected" }, { status: "Approved" }]), false);
   assert.equal(areProviderFaceMatchesApproved(null), false);
 });
+
+test("approval uses the final decision time and rejects invalid timestamps", () => {
+  assert.equal(isMemberVerificationApproved({ ...complete, verificationAt: "not-a-date" }), false);
+  assert.equal(isMemberVerificationApproved({ ...complete, verificationAt: "2026-12-22T08:59:59Z" }), false);
+  assert.equal(isMemberVerificationApproved({ ...complete, verificationAt: "2026-12-22T11:00:00Z", latestPhotoAt: "2026-12-22T10:00:00Z" }), true);
+});
