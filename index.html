@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#09070b"><meta name="description" content="Pata Mpenzi Legit — Love, Chat, Connect, Belong"><meta name="app-build" content="pata-main-release-2026-12-28-three-page-nav-v31"><meta name="app-release" content="pata-main-release-2026-12-28-three-page-nav-v31">
+<meta name="theme-color" content="#09070b"><meta name="description" content="Pata Mpenzi Legit — Love, Chat, Connect, Belong"><meta name="app-build" content="pata-main-release-2026-12-28-three-page-nav-v32"><meta name="app-release" content="pata-main-release-2026-12-28-three-page-nav-v31">
 <title>Pata Mpenzi Legit ❤️</title>
 <link rel="manifest" href="./manifest.webmanifest"><link rel="icon" href="./icons/pata-icon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="./icons/pata-icon.svg">
 <style>
@@ -2247,7 +2247,7 @@ body.authenticated .page-flip-enter{animation:pataPageFlipIn .24s ease both}
 </style>
 <script id="pata-swipe-page-flip">
 (()=> {
- const pages=[["discovery","Page 1 · Discovery — People Only"],["chats","Page 2 · Connections & Massage"],["live","Page 3 · Live Streaming & Night Session"]];
+ const pages=[["discovery","Page 1 · Discovery"],["live","Page 2 · Live Streaming"],["night","Page 3 · Night Session"]];
  const main=document.querySelector("main.app"),nav=document.querySelector(".journey-nav");
  if(!main||!nav||document.getElementById("page-flip-controls"))return;
  const controls=document.createElement("div");controls.id="page-flip-controls";controls.hidden=true;
@@ -2255,7 +2255,7 @@ body.authenticated .page-flip-enter{animation:pataPageFlipIn .24s ease both}
  nav.insertAdjacentElement("afterend",controls);
  let current="discovery",startX=0,startY=0,eligible=false;
  const title=controls.querySelector("#page-flip-title"),prev=controls.querySelector("#page-flip-prev"),next=controls.querySelector("#page-flip-next");
- const index=()=>current==="live"||current==="night"?2:(current==="massage"||current==="chats"||current==="wallet"||current==="gifts"||current==="plans"||current==="profile"||current==="calls"||current==="verification"?1:0);
+ const index=()=>current==="live"?1:current==="night"?2:0;
  function update(){const i=index();title.textContent=pages[i][1];prev.disabled=i===0;next.disabled=i===pages.length-1;controls.hidden=!document.body.classList.contains("authenticated");}
  function go(i){
   if(i<0||i>=pages.length||!document.body.classList.contains("authenticated"))return;
