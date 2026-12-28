@@ -488,7 +488,7 @@ async function requireMemberVerified(req,res,next){
   `,[req.member.id]);
   const v=result.rows[0]||{};
   const approved=isMemberVerificationApproved({status:v.verification_status,faceMatchPassed:v.face_match_passed,livenessPassed:v.liveness_passed,photoCount:v.photo_count,verificationAt:v.verification_at,latestPhotoAt:v.latest_photo_at});
-  if(!approved)return res.status(403).json({error:"Complete four-photo camera verification before using member sections.",code:"MEMBER_VERIFICATION_REQUIRED",requiredPhotos:4,uploadedPhotos:Number(v.photo_count||0),verificationStatus:v.verification_status||"not_submitted"});
+  if(!approved)return res.status(403).json({error:"Complete five-photo camera verification before using member sections.",code:"MEMBER_VERIFICATION_REQUIRED",requiredPhotos:5,uploadedPhotos:Number(v.photo_count||0),verificationStatus:v.verification_status||"not_submitted"});
   return next();
  }catch(e){console.error("member verification gate failed",e.message);return res.status(503).json({error:"Verification status is temporarily unavailable. Please try again."})}
 }
@@ -1574,9 +1574,9 @@ app.post("/api/verification/selfie",requireAuth,express.raw({type:["image/jpeg",
  const db=await pool.connect();
  try{
   await db.query("BEGIN");
-  const photos=await db.query("SELECT id,content_type,image_data FROM member_profile_photos WHERE member_id=$1 ORDER BY sort_order,created_at LIMIT 4 FOR UPDATE",[req.member.id]);
-  if(photos.rowCount!==4){await db.query("ROLLBACK");return res.status(403).json({error:"Exactly four profile photos are required",uploadedPhotos:photos.rowCount});}
-  if(photos.rows.some(x=>x.content_type!=="image/jpeg"||x.image_data[0]!==255||x.image_data[1]!==216||x.image_data[2]!==255||x.image_data.length>5*1024*1024)){await db.query("ROLLBACK");return res.status(415).json({error:"All four profile photos must be valid JPEG images under 5 MB."});}
+  const photos=await db.query("SELECT id,content_type,image_data FROM member_profile_photos WHERE member_id=$1 ORDER BY sort_order,created_at LIMIT 5 FOR UPDATE",[req.member.id]);
+  if(photos.rowCount!==5){await db.query("ROLLBACK");return res.status(403).json({error:"Exactly five profile photos are required",uploadedPhotos:photos.rowCount});}
+  if(photos.rows.some(x=>x.content_type!=="image/jpeg"||x.image_data[0]!==255||x.image_data[1]!==216||x.image_data[2]!==255||x.image_data.length>5*1024*1024)){await db.query("ROLLBACK");return res.status(415).json({error:"All five profile photos must be valid JPEG images under 5 MB."});}
   const duplicate=await db.query("SELECT 1 FROM verification_requests WHERE member_id=$1 AND status IN ('pending','reviewing') LIMIT 1",[req.member.id]);
   if(duplicate.rowCount){await db.query("ROLLBACK");return res.status(409).json({error:"Your verification is already in progress."});}
   // Provider-independent fallback: queue private camera evidence for authorised human safety review.
@@ -1588,7 +1588,7 @@ app.post("/api/verification/selfie",requireAuth,express.raw({type:["image/jpeg",
     const photo=photos.rows[index];
     await db.query("INSERT INTO verification_evidence_photos(verification_request_id,content_type,image_data,sort_order) VALUES($1,$2,$3,$4)",[vr.rows[0].id,photo.content_type,photo.image_data,index]);
    }
-   await audit(req.member.id,"verification.manual_review.submitted",String(vr.rows[0].id),{profilePhotoCount:4,method:"manual"});
+   await audit(req.member.id,"verification.manual_review.submitted",String(vr.rows[0].id),{profilePhotoCount:5,method:"manual"});
    await db.query("COMMIT");
    return res.status(202).json({verification:{id:vr.rows[0].id,status:"pending",method:"manual"},verified:false,verifiedBadge:false,message:"Your camera selfie and four profile photos were securely submitted for human safety review. An authorised reviewer must compare the photos and observe a live liveness challenge before approval."});
   }
@@ -1615,7 +1615,7 @@ app.post("/api/verification/selfie",requireAuth,express.raw({type:["image/jpeg",
   }
   if(photoMatches.some(x=>x.status!=="approved")){
    await db.query("ROLLBACK");
-   return res.status(422).json({error:"One or more profile photos did not pass the automatic face-match check. Upload four clear photos showing only you, then retry.",photoChecks:photoMatches.map(x=>({status:x.status,score:x.score,warnings:x.warnings}))});
+   return res.status(422).json({error:"One or more profile photos did not pass the automatic face-match check. Upload five clear photos showing only you, then retry.",photoChecks:photoMatches.map(x=>({status:x.status,score:x.score,warnings:x.warnings}))});
   }
   const providerResponse=await fetch("https://verification.didit.me/v3/session/",{method:"POST",headers:{"x-api-key":apiKey,"Content-Type":"application/json"},body:JSON.stringify({workflow_id:workflowId,vendor_data:req.member.id,callback:APP_ORIGIN+"/?verification=complete",callback_method:"both",language:"en",metadata:{product:"Pata Mpenzi Legit",member_id:req.member.id}})});
   const providerData=await providerResponse.json().catch(()=>({}));
@@ -1629,7 +1629,7 @@ app.post("/api/verification/selfie",requireAuth,express.raw({type:["image/jpeg",
   for(const match of photoMatches){
    await db.query("INSERT INTO didit_verification_jobs(verification_request_id,photo_id,reference_key,provider_request_id,status,result,completed_at) VALUES($1,$2,gen_random_uuid(),$3,'approved',$4,NOW())",[vr.rows[0].id,match.photoId,match.requestId,JSON.stringify({status:match.status,score:match.score,warnings:match.warnings})]);
   }
-  await audit(req.member.id,"verification.didit.session_created",String(vr.rows[0].id),{provider:"Didit",sessionId:providerData.session_id,profilePhotoCount:4});
+  await audit(req.member.id,"verification.didit.session_created",String(vr.rows[0].id),{provider:"Didit",sessionId:providerData.session_id,profilePhotoCount:5});
   await db.query("COMMIT");
   return res.status(202).json({verification:{id:vr.rows[0].id,status:"pending",method:"didit"},verificationUrl:providerData.url,verified:false,verifiedBadge:false,message:"Complete the secure Didit live liveness and face-match check. Your badge stays locked until the verified provider decision arrives."});
  }catch(e){
@@ -1711,7 +1711,7 @@ app.post("/api/webhooks/didit",async(req,res)=>{
  }catch(e){console.error("Didit webhook processing failed",e.message);return res.status(500).json({error:"Could not process verification decision."});}
 });
 app.get("/api/verification",requireAuth,async(req,res)=>{
- try{const r=await pool.query("SELECT v.id,v.status,v.review_method,v.face_match_passed,v.liveness_passed,v.created_at,v.reviewed_at,(SELECT COUNT(*)::int FROM member_profile_photos p WHERE p.member_id=v.member_id) AS photo_count,(SELECT MAX(created_at) FROM member_profile_photos p WHERE p.member_id=v.member_id) AS latest_photo_at,(CASE WHEN v.review_method='manual' THEN (SELECT COUNT(*)::int FROM verification_evidence_photos p WHERE p.verification_request_id=v.id) ELSE (SELECT COUNT(*)::int FROM didit_verification_jobs j WHERE j.verification_request_id=v.id AND j.status='approved') END) AS matched_photo_count,EXISTS(SELECT 1 FROM verification_selfies s WHERE v.selfie_storage_key='db-selfie:'||s.id::text AND s.member_id=v.member_id) AS has_selfie FROM verification_requests v WHERE v.member_id=$1 ORDER BY v.created_at DESC,v.id DESC LIMIT 1",[req.member.id]);const v=r.rows[0]||null;const verified=!!(v?.status==="approved"&&isMemberVerificationApproved({status:v.status,faceMatchPassed:v.face_match_passed,livenessPassed:v.liveness_passed,photoCount:v.photo_count,verificationAt:v.reviewed_at||v.created_at,latestPhotoAt:v.latest_photo_at})&&Number(v.matched_photo_count)===4&&v.has_selfie===true);res.set("Cache-Control","private, no-store");res.set("Pragma","no-cache");res.json({verification:v,verified})}
+ try{const r=await pool.query("SELECT v.id,v.status,v.review_method,v.face_match_passed,v.liveness_passed,v.created_at,v.reviewed_at,(SELECT COUNT(*)::int FROM member_profile_photos p WHERE p.member_id=v.member_id) AS photo_count,(SELECT MAX(created_at) FROM member_profile_photos p WHERE p.member_id=v.member_id) AS latest_photo_at,(CASE WHEN v.review_method='manual' THEN (SELECT COUNT(*)::int FROM verification_evidence_photos p WHERE p.verification_request_id=v.id) ELSE (SELECT COUNT(*)::int FROM didit_verification_jobs j WHERE j.verification_request_id=v.id AND j.status='approved') END) AS matched_photo_count,EXISTS(SELECT 1 FROM verification_selfies s WHERE v.selfie_storage_key='db-selfie:'||s.id::text AND s.member_id=v.member_id) AS has_selfie FROM verification_requests v WHERE v.member_id=$1 ORDER BY v.created_at DESC,v.id DESC LIMIT 1",[req.member.id]);const v=r.rows[0]||null;const verified=!!(v?.status==="approved"&&isMemberVerificationApproved({status:v.status,faceMatchPassed:v.face_match_passed,livenessPassed:v.liveness_passed,photoCount:v.photo_count,verificationAt:v.reviewed_at||v.created_at,latestPhotoAt:v.latest_photo_at})&&[4,5].includes(Number(v.matched_photo_count))&&v.has_selfie===true);res.set("Cache-Control","private, no-store");res.set("Pragma","no-cache");res.json({verification:v,verified})}
  catch(e){res.status(500).json({error:"Could not load verification status."})}
 });
 app.post("/api/verification",requireAuth,async(req,res)=>{
@@ -2136,8 +2136,8 @@ app.post("/api/admin/verification/:id/review",requireAuth,requireAdmin,requireAd
     if(!v.has_liveness_video)return res.status(409).json({error:"Manual approval requires the member's private live camera challenge recording."});
     if(!v.reviewer_watched_liveness)return res.status(409).json({error:"Open and watch the private liveness video before approving this member."});
     if(req.body.confirmFaceMatch!==true||req.body.confirmLiveLiveness!==true)return res.status(400).json({error:"The safety reviewer must explicitly confirm the four-photo face match and observed live challenge."});
-    if(!canApproveVerification({faceMatchPassed:true,livenessPassed:true,approvedPhotoMatches:v.cleared,photoCount:v.photos,hasSelfie:v.has_selfie}))return res.status(400).json({error:"Approval requires a private selfie, exactly four profile photos and a recorded liveness challenge."});
-   }else if(!canApproveVerification({faceMatchPassed:v.face_match_passed,livenessPassed:v.liveness_passed,approvedPhotoMatches:v.cleared,photoCount:v.photos,hasSelfie:v.has_selfie}))return res.status(400).json({error:"Approval requires a private selfie, exactly four profile photos, four approved provider face matches and a passed liveness check."});
+    if(!canApproveVerification({faceMatchPassed:true,livenessPassed:true,approvedPhotoMatches:v.cleared,photoCount:v.photos,hasSelfie:v.has_selfie}))return res.status(400).json({error:"Approval requires a private selfie, exactly five profile photos and a recorded liveness challenge."});
+   }else if(!canApproveVerification({faceMatchPassed:v.face_match_passed,livenessPassed:v.liveness_passed,approvedPhotoMatches:v.cleared,photoCount:v.photos,hasSelfie:v.has_selfie}))return res.status(400).json({error:"Approval requires a private selfie, exactly five profile photos, four approved provider face matches and a passed liveness check."});
   }
   const r=await pool.query("UPDATE verification_requests SET status=$1,face_match_passed=CASE WHEN review_method='manual' AND $1='approved' THEN TRUE ELSE face_match_passed END,liveness_passed=CASE WHEN review_method='manual' AND $1='approved' THEN TRUE ELSE liveness_passed END,reviewer_id=$2,reviewer_note=$3,reviewed_at=NOW() WHERE id=$4 RETURNING id,member_id,status,review_method",[req.body.status,req.member.id,String(req.body.note||"").slice(0,500),req.params.id]);
   if(!r.rowCount)return res.status(404).json({error:"Verification request not found."});
