@@ -224,6 +224,20 @@ body:not(.authenticated) main.app>.grid,
 body:not(.authenticated) main.app>.room:not(#auth-panel){display:none!important}
 body:not(.authenticated) #auth-panel{display:block!important;visibility:visible!important}
 body:not(.authenticated) .journey-nav{display:none!important}
+
+/* CLEAN REBUILD BASE — preserve existing auth/backend code and hide unfinished legacy screens. */
+body.rebuild-stage .app{max-width:980px;min-height:100svh}
+body.rebuild-stage .app>:not(.top):not(#auth-panel):not(#rebuild-home){display:none!important}
+body.rebuild-stage #auth-panel{display:block!important;max-width:620px;margin:clamp(28px,8vh,90px) auto 20px}
+body.rebuild-stage.authenticated #auth-panel{display:none!important}
+body.rebuild-stage #rebuild-home{display:none!important}
+body.rebuild-stage.authenticated #rebuild-home{display:block!important;max-width:760px;margin:clamp(32px,10vh,110px) auto 24px}
+#rebuild-home{padding:clamp(24px,5vw,44px);border:1px solid #e7bd62;border-radius:24px;background:linear-gradient(145deg,#281522,#100b13);box-shadow:0 20px 60px #0008;text-align:center}
+#rebuild-home .rebuild-heart{font-size:46px;color:#ff4b98}
+#rebuild-home h1{font:italic clamp(28px,5vw,42px) Georgia,serif;margin:12px 0;color:#fff}
+#rebuild-home p{color:#d9c4d4;line-height:1.65;margin:8px auto;max-width:560px}
+#rebuild-home .rebuild-state{display:inline-block;margin-top:14px;padding:8px 14px;border:1px solid #e7bd6277;border-radius:30px;color:#ffe5b0;font-size:12px}
+
 </style><style id="touch-target-polish">
 /* Consistent mobile touch response for every real control and tappable card. */
 button,a,[role="button"],.member-card,.tile,.journey-nav button,summary{touch-action:manipulation;-webkit-tap-highlight-color:rgba(255,143,189,.22)}
@@ -493,7 +507,7 @@ body:not(.authenticated) .pata-sideways-features{display:none!important}
 #admin-dashboard-link{font-weight:900;letter-spacing:.4px;background:linear-gradient(120deg,#3b2030,#151019)!important}
 </style>
 </head>
-<body class="flow-mode"><main class="app">
+<body class="flow-mode rebuild-stage"><main class="app">
 <header class="top"><div class="brand"><img src="./icons/pata-icon.svg" alt="" class="brand-mark"><span class="brand-name">Pata Mpenzi <em>Legit</em> ❤️<small>Love · Chat · Connect · Belong</small></span></div><details class="account-menu" id="account-menu"><summary aria-label="Account options" title="Account options">👤</summary><div class="account-menu-panel"><b id="auth-state">Not signed in</b><p class="muted">One account · Member + Admin access when authorized</p><a id="admin-dashboard-link" href="./admin.html" hidden style="display:block;margin:10px 0;padding:11px;border:1px solid #e7bd62;border-radius:11px;text-align:center;text-decoration:none;color:#ffe5b0">ADMIN · OWNER DASHBOARD</a><a id="admin-support-link" href="./support-admin.html" hidden style="display:block;margin:8px 0;padding:11px;border:1px solid #a94b78;border-radius:11px;text-align:center;text-decoration:none;color:#ffd5e6">OWNER SUPPORT INBOX</a><button class="action ghost" id="logout-btn" disabled>Log out</button></div></details></header>
 <section class="pata-welcome-hero" aria-label="Pata Mpenzi welcome">
 <svg class="pata-welcome-art" viewBox="0 0 1200 520" preserveAspectRatio="xMidYMid slice" role="img" aria-label="Romantic sunset over layered mountains with a couple together">
@@ -661,6 +675,7 @@ body:not(.authenticated) .pata-sideways-features{display:none!important}
 <div class="journey-next"><button type="button" id="back-to-discovery">← Back to Discovery</button></div>
 </section>
 <section class="room" style="margin-top:14px"><h2>Owner administration</h2><p>Private platform control centre for the app owner and authorized staff.</p><a href="./support-admin.html" style="display:inline-block;background:#63304b;color:white;text-decoration:none;padding:12px 18px;border-radius:12px;font-weight:700;margin-right:8px">Owner Support Inbox</a><a href="./admin.html" style="display:inline-block;background:#ff3385;color:white;text-decoration:none;padding:12px 18px;border-radius:12px;font-weight:700">Open Owner Dashboard</a><div class="status" style="margin-top:8px">Owner dashboard and support inbox use separate pages with server-side access checks.</div></section><div class="footer">Pata Mpenzi Legit ❤️ · No advertisements · One app · Secure member access</div>
+<section id="rebuild-home" aria-live="polite"><div class="rebuild-heart">♥</div><h1>Pata Mpenzi Legit</h1><p>The unfinished screens are cleared from the member experience. The new app will be added here in tested stages.</p><span class="rebuild-state">Clean foundation · Registration and login retained</span></section>
 </main>
 <script src="./supabase-config.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
