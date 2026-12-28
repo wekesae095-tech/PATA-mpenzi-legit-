@@ -1577,8 +1577,13 @@ app.post("/api/verification/selfie",requireAuth,express.raw({type:["image/jpeg",
   const photos=await db.query("SELECT id,content_type,image_data FROM member_profile_photos WHERE member_id=$1 ORDER BY sort_order,created_at LIMIT 5 FOR UPDATE",[req.member.id]);
   if(photos.rowCount!==5){await db.query("ROLLBACK");return res.status(403).json({error:"Exactly five profile photos are required",uploadedPhotos:photos.rowCount});}
   if(photos.rows.some(x=>x.content_type!=="image/jpeg"||x.image_data[0]!==255||x.image_data[1]!==216||x.image_data[2]!==255||x.image_data.length>5*1024*1024)){await db.query("ROLLBACK");return res.status(415).json({error:"All five profile photos must be valid JPEG images under 5 MB."});}
-  const duplicate=await db.query("SELECT 1 FROM verification_requests WHERE member_id=$1 AND status IN ('pending','reviewing') LIMIT 1",[req.member.id]);
-  if(duplicate.rowCount){await db.query("ROLLBACK");return res.status(409).json({error:"Your verification is already in progress."});}
+  const duplicate=await db.query("SELECT id FROM verification_requests WHERE member_id=$1 AND status IN ('pending','reviewing') ORDER BY created_at DESC LIMIT 1 FOR UPDATE",[req.member.id]);
+  if(duplicate.rowCount){
+   const priorEvidence=await db.query("SELECT COUNT(*)::int AS count FROM verification_evidence_photos WHERE verification_request_id=$1",[duplicate.rows[0].id]);
+   if(Number(priorEvidence.rows[0]?.count||0)>=5){await db.query("ROLLBACK");return res.status(409).json({error:"Your five-photo verification is already in progress."});}
+   await db.query("UPDATE verification_requests SET status='rejected',reviewed_at=NOW(),reviewer_note='Superseded by updated five-photo verification submission.' WHERE id=$1",[duplicate.rows[0].id]);
+   await audit(req.member.id,"verification.request.superseded",String(duplicate.rows[0].id),{reason:"five_photo_requirement"});
+  }
   // Provider-independent fallback: queue private camera evidence for authorised human safety review.
   // A reviewer must compare all five photos and observe a live liveness challenge before approval.
   if(!process.env.DIDIT_API_KEY||!process.env.DIDIT_WORKFLOW_ID||!process.env.DIDIT_WEBHOOK_SECRET){
