@@ -669,7 +669,7 @@ app.get("/api/profile/photos",requireAuth,async(req,res)=>{
 });
 app.post("/api/profile/photos",requireAuth,express.raw({type:["image/jpeg"],limit:"8mb"}),async(req,res)=>{
  const contentType=String(req.get("content-type")||"").split(";")[0].toLowerCase();
- if(contentType!=="image/jpeg"||!Buffer.isBuffer(req.body)||!req.body.length)return res.status(415).json({error:"Profile photos must be converted to JPEG before upload so all four can be checked by the biometric provider."});
+ if(contentType!=="image/jpeg"||!Buffer.isBuffer(req.body)||!req.body.length)return res.status(415).json({error:"Profile photos must be converted to JPEG before upload so all five can be checked by the biometric provider."});
  const validSignature=req.body[0]===0xff&&req.body[1]===0xd8&&req.body[2]===0xff;
  if(!validSignature)return res.status(415).json({error:"The uploaded file does not match its image type."});
  if(req.body.length>8*1024*1024)return res.status(413).json({error:"Each photo must be 8 MB or smaller."});
@@ -678,7 +678,7 @@ app.post("/api/profile/photos",requireAuth,express.raw({type:["image/jpeg"],limi
   await client.query("BEGIN");
   await client.query("SELECT pg_advisory_xact_lock(hashtext($1))",[req.member.id]);
   const duplicate=await client.query("SELECT id FROM member_profile_photos WHERE member_id=$1 AND image_data=$2 LIMIT 1",[req.member.id,req.body]);
-  if(duplicate.rowCount){await client.query("ROLLBACK");return res.status(409).json({error:"This exact photo is already uploaded. Choose four different photos of yourself."});}
+  if(duplicate.rowCount){await client.query("ROLLBACK");return res.status(409).json({error:"This exact photo is already uploaded. Choose five different photos of yourself."});}
   const count=await client.query("SELECT COUNT(*)::int AS total FROM member_profile_photos WHERE member_id=$1",[req.member.id]);
   if(count.rows[0].total>=6){await client.query("ROLLBACK");return res.status(409).json({error:"A profile can contain at most 6 photos."})}
   const row=await client.query("INSERT INTO member_profile_photos(member_id,content_type,image_data,sort_order) VALUES($1,$2,$3,$4) RETURNING id,sort_order,created_at",[req.member.id,contentType,req.body,count.rows[0].total]);
@@ -1580,7 +1580,7 @@ app.post("/api/verification/selfie",requireAuth,express.raw({type:["image/jpeg",
   const duplicate=await db.query("SELECT 1 FROM verification_requests WHERE member_id=$1 AND status IN ('pending','reviewing') LIMIT 1",[req.member.id]);
   if(duplicate.rowCount){await db.query("ROLLBACK");return res.status(409).json({error:"Your verification is already in progress."});}
   // Provider-independent fallback: queue private camera evidence for authorised human safety review.
-  // A reviewer must compare all four photos and observe a live liveness challenge before approval.
+  // A reviewer must compare all five photos and observe a live liveness challenge before approval.
   if(!process.env.DIDIT_API_KEY||!process.env.DIDIT_WORKFLOW_ID||!process.env.DIDIT_WEBHOOK_SECRET){
    const saved=await db.query("INSERT INTO verification_selfies(member_id,content_type,image_data) VALUES($1,'image/jpeg',$2) RETURNING id",[req.member.id,selfie]);
    const vr=await db.query("INSERT INTO verification_requests(member_id,selfie_storage_key,review_method,status) VALUES($1,$2,'manual','pending') RETURNING id,status",[req.member.id,"db-selfie:"+saved.rows[0].id]);
@@ -1590,7 +1590,7 @@ app.post("/api/verification/selfie",requireAuth,express.raw({type:["image/jpeg",
    }
    await audit(req.member.id,"verification.manual_review.submitted",String(vr.rows[0].id),{profilePhotoCount:5,method:"manual"});
    await db.query("COMMIT");
-   return res.status(202).json({verification:{id:vr.rows[0].id,status:"pending",method:"manual"},verified:false,verifiedBadge:false,message:"Your camera selfie and four profile photos were securely submitted for human safety review. An authorised reviewer must compare the photos and observe a live liveness challenge before approval."});
+   return res.status(202).json({verification:{id:vr.rows[0].id,status:"pending",method:"manual"},verified:false,verifiedBadge:false,message:"Your camera selfie and five profile photos were securely submitted for human safety review. An authorised reviewer must compare the photos and observe a live liveness challenge before approval."});
   }
   const photoMatches=[];
   if(process.env.AWS_REKOGNITION_ENABLED==="true"&&!rekognitionClient){
@@ -1646,7 +1646,7 @@ app.post("/api/verification/liveness",requireAuth,express.raw({type:["video/webm
  if(!challenge||!Number.isInteger(duration)||duration<3000||duration>30000)return res.status(400).json({error:"A valid live challenge and recording duration are required."});
  try{
   const request=await pool.query("SELECT id,review_method FROM verification_requests WHERE member_id=$1 AND status IN ('pending','reviewing') ORDER BY created_at DESC LIMIT 1",[req.member.id]);
-  if(!request.rowCount)return res.status(409).json({error:"Submit your selfie and four profile photos before sending liveness evidence."});
+  if(!request.rowCount)return res.status(409).json({error:"Submit your selfie and five profile photos before sending liveness evidence."});
   if(request.rows[0].review_method!=="manual")return res.status(409).json({error:"Liveness is handled by your configured verification provider."});
   await pool.query(`INSERT INTO verification_liveness_evidence(verification_request_id,member_id,content_type,video_data,challenge,duration_ms)
    VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(verification_request_id) DO UPDATE SET content_type=EXCLUDED.content_type,video_data=EXCLUDED.video_data,challenge=EXCLUDED.challenge,duration_ms=EXCLUDED.duration_ms,created_at=NOW()`,
@@ -2135,9 +2135,9 @@ app.post("/api/admin/verification/:id/review",requireAuth,requireAdmin,requireAd
     if(!String(req.body.note||"").trim())return res.status(400).json({error:"A reviewer note is required for manual identity approval."});
     if(!v.has_liveness_video)return res.status(409).json({error:"Manual approval requires the member's private live camera challenge recording."});
     if(!v.reviewer_watched_liveness)return res.status(409).json({error:"Open and watch the private liveness video before approving this member."});
-    if(req.body.confirmFaceMatch!==true||req.body.confirmLiveLiveness!==true)return res.status(400).json({error:"The safety reviewer must explicitly confirm the four-photo face match and observed live challenge."});
+    if(req.body.confirmFaceMatch!==true||req.body.confirmLiveLiveness!==true)return res.status(400).json({error:"The safety reviewer must explicitly confirm the five-photo face match and observed live challenge."});
     if(!canApproveVerification({faceMatchPassed:true,livenessPassed:true,approvedPhotoMatches:v.cleared,photoCount:v.photos,hasSelfie:v.has_selfie}))return res.status(400).json({error:"Approval requires a private selfie, exactly five profile photos and a recorded liveness challenge."});
-   }else if(!canApproveVerification({faceMatchPassed:v.face_match_passed,livenessPassed:v.liveness_passed,approvedPhotoMatches:v.cleared,photoCount:v.photos,hasSelfie:v.has_selfie}))return res.status(400).json({error:"Approval requires a private selfie, exactly five profile photos, four approved provider face matches and a passed liveness check."});
+   }else if(!canApproveVerification({faceMatchPassed:v.face_match_passed,livenessPassed:v.liveness_passed,approvedPhotoMatches:v.cleared,photoCount:v.photos,hasSelfie:v.has_selfie}))return res.status(400).json({error:"Approval requires a private selfie, exactly five profile photos, five approved provider face matches and a passed liveness check."});
   }
   const r=await pool.query("UPDATE verification_requests SET status=$1,face_match_passed=CASE WHEN review_method='manual' AND $1='approved' THEN TRUE ELSE face_match_passed END,liveness_passed=CASE WHEN review_method='manual' AND $1='approved' THEN TRUE ELSE liveness_passed END,reviewer_id=$2,reviewer_note=$3,reviewed_at=NOW() WHERE id=$4 RETURNING id,member_id,status,review_method",[req.body.status,req.member.id,String(req.body.note||"").slice(0,500),req.params.id]);
   if(!r.rowCount)return res.status(404).json({error:"Verification request not found."});
