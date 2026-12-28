@@ -97,6 +97,10 @@ jobs:
           NODE
           grep -Fq 'express.raw({type:["image/jpeg"],limit:"8mb"})' backend/server.js
           grep -q 'Exactly five profile photos are required' backend/server.js
+          grep -q 'CHECK(sort_order BETWEEN 0 AND 4)' backend/server.js
+          grep -q 'Photo index must be 0–4.' backend/server.js
+          grep -q 'for(let index=0;index<5;index++)' admin.html
+          grep -q 'fivePhotos.data.photos?.length !== 5' .github/workflows/validate.yml
           grep -q 'This exact photo is already uploaded' backend/server.js
           grep -q 'profilePhotoCount:5' backend/server.js
           grep -q 'api/gifts/send' backend/server.js
