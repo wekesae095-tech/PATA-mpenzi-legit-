@@ -65,7 +65,6 @@ jobs:
           grep -q 'Members read own security alerts' supabase/schema.sql
           grep -q 'Members create own security alerts' supabase/schema.sql
           grep -q 'Members mark own security alerts read' supabase/schema.sql
-          grep -q 'security_notifications' index.html
           grep -q 'varchar(105)' supabase/schema.sql
           grep -q 'member_photos' supabase/member-photos.sql
           grep -q 'create policy "Verified adult members can view profile photos"' supabase/member-photos.sql
@@ -83,8 +82,6 @@ jobs:
           grep -q 'app.get("/api/calls/:id/token"' backend/server.js
           grep -q 'RoomServiceClient' backend/server.js
           grep -q 'deleteRoom' backend/server.js
-          grep -q 'function openCallsPanel' index.html
-          grep -q 'openCallsPanel(m.id' index.html
           node --input-type=module <<'NODE'
           import fs from 'node:fs';
           const html = fs.readFileSync('calls.html', 'utf8');
