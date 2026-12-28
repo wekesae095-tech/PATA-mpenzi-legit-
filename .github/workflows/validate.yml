@@ -142,6 +142,16 @@ jobs:
           test -s supabase/member-profile-objectives.sql
           grep -q 'verification_liveness_evidence' backend/server.js
           grep -q 'reviewer_watched_liveness' backend/server.js
+          grep -q 'openCall(p.id,"voice")' index.html
+          grep -q 'openCall(p.id,"video")' index.html
+          grep -q 'id="stage-modal"' index.html
+          grep -q '/api/live/rooms/.*\/token' index.html
+          grep -q '/invites/.*\/respond' index.html
+          grep -q '/stage/.*\/mute' index.html
+          grep -q '/stage/.*\/remove' index.html
+          grep -q 'stage-mic' index.html
+          grep -q 'stage-camera' index.html
+          grep -q 'stage-end-room' index.html
 
       - name: Production registration, login and profile smoke test
         env:
