@@ -1,10 +1,12 @@
 export function isMemberVerificationApproved({ status, faceMatchPassed, livenessPassed, photoCount, verificationAt, latestPhotoAt }) {
+  const decisionTime = verificationAt ? new Date(verificationAt).getTime() : NaN;
+  const latestEvidenceTime = latestPhotoAt ? new Date(latestPhotoAt).getTime() : 0;
   return status === "approved"
     && faceMatchPassed === true
     && livenessPassed === true
     && Number(photoCount) === 4
-    && Boolean(verificationAt)
-    && (!latestPhotoAt || new Date(verificationAt).getTime() >= new Date(latestPhotoAt).getTime());
+    && Number.isFinite(decisionTime)
+    && decisionTime >= latestEvidenceTime;
 }
 
 export function canApproveVerification({ faceMatchPassed, livenessPassed, approvedPhotoMatches, photoCount, hasSelfie }) {
