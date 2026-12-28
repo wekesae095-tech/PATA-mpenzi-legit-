@@ -123,7 +123,7 @@ button.primary,.btn.primary,button[type=submit]{background:linear-gradient(120de
 <section class="panel section" id="staff"><h2>Staff & permissions</h2><p class="muted">Only the owner can assign or revoke staff roles. Staff cannot grant themselves access or alter owner permissions.</p><div class="card"><h3>Add or update staff</h3><div class="row"><input class="field" id="staff-email" type="email" placeholder="Existing member email"><select class="field" id="staff-role"><option value="safety">Safety — reports and verification</option><option value="support">Support — member support</option><option value="finance">Finance — payments and subscriptions</option></select><button class="btn primary" id="staff-save">Save staff role</button></div><p class="muted" id="staff-result" aria-live="polite"></p></div><div id="staff-records" class="tablewrap"></div></section>
 <section class="panel section" id="audit"><h2>Audit trail</h2><p class="muted">Server-side append-only record of sign-ins, staff access, account sanctions, verification decisions, payment adjustments, permission changes and evidence access. Retain records even when a member deletes content.</p><div class="pill">Protected server audit records available · retention hardening and backup verification remain</div></section>
 <section class="panel section" id="integrations"><h2>Live provider diagnostics</h2><p class="muted">Owner-only read-only checks authenticate against Didit, LiveKit, Groq and Safaricom Daraja. No identity session or payment is created.</p><button class="btn primary" id="run-integration-checks" type="button">Run live provider checks</button><p class="muted" id="integration-check-status" aria-live="polite">Not checked in this session.</p><div id="integration-check-results" class="tablewrap"></div></section>
-<section class="panel section" id="security"><h2>Security settings</h2><ul class="muted"><li>Owner and staff two-factor authentication.</li><li>Login alerts and suspicious-session alerts.</li><li>View and revoke active sessions.</li><li>Role-based permissions and least privilege.</li><li>Immutable audit history and protected backups.</li><li>Re-authentication for high-risk actions.</li></ul><div class="pill">Authenticator 2FA, role permissions and session revocation are enforced by the backend</div></section>
+<section class="panel section" id="security"><h2>Security settings</h2><p class="muted">Review recent account security events and revoke all active sessions for the signed-in owner account. Revoking sessions signs this dashboard out too; sign in again afterward.</p><div class="row"><button class="btn primary" id="load-security-alerts" type="button">Load security alerts</button><button class="btn" id="mark-security-alerts-read" type="button">Mark alerts as read</button><button class="btn" id="revoke-owner-sessions" type="button">Revoke all my sessions</button></div><p class="muted" id="security-action-status" aria-live="polite">Security alerts have not been loaded in this session.</p><div class="tablewrap" id="security-alert-list"></div><ul class="muted"><li>Administrator two-factor authentication is required by the backend.</li><li>Role-based permissions are enforced server-side.</li><li>Account login, password changes and session revocation create security events.</li></ul><div class="pill">Session revocation and security alerts use authenticated backend endpoints.</div></section>
 </div></div>
 <footer class="foot">Pata Mpenzi Legit ❤️ · Protected administration workspace</footer>
 </main><script>
@@ -395,6 +395,34 @@ async function loadAdminSection(section){
 }
 document.querySelectorAll("[data-tab]").forEach(button=>{
  button.addEventListener("click",()=>{const tab=button.dataset.tab;if(adminSections[tab])loadAdminSection(tab)});
+});
+const securityStatus=document.querySelector("#security-action-status");
+document.querySelector("#load-security-alerts").addEventListener("click",async()=>{
+ const button=document.querySelector("#load-security-alerts"),wrap=document.querySelector("#security-alert-list");
+ button.disabled=true;securityStatus.textContent="Loading protected security alerts…";wrap.replaceChildren();
+ try{
+  const response=await fetch(ADMIN_API+"/api/security/alerts",{credentials:"include",cache:"no-store"});
+  const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.error||"Could not load security alerts.");
+  const alerts=Array.isArray(data.alerts)?data.alerts:[];
+  if(!alerts.length){securityStatus.textContent="No security alerts were found for this account.";return;}
+  const table=document.createElement("table"),head=document.createElement("tr");
+  ["Event","Details","Date","Read"].forEach(label=>{const th=document.createElement("th");th.textContent=label;head.append(th)});table.append(head);
+  alerts.forEach(alert=>{const tr=document.createElement("tr"),details=alert.details&&typeof alert.details==="object"?JSON.stringify(alert.details):String(alert.details||"—");
+   [String(alert.event_type||"Security event"),details,alert.created_at?new Date(alert.created_at).toLocaleString():"—",alert.read_at?"Read":"Unread"].forEach(value=>{const td=document.createElement("td");td.textContent=value;tr.append(td)});table.append(tr);
+  });
+  wrap.append(table);securityStatus.textContent=alerts.length+" recent security events loaded.";
+ }catch(error){securityStatus.textContent=error.message}finally{button.disabled=false}
+});
+document.querySelector("#mark-security-alerts-read").addEventListener("click",async()=>{
+ const button=document.querySelector("#mark-security-alerts-read");button.disabled=true;securityStatus.textContent="Marking alerts as read…";
+ try{const response=await fetch(ADMIN_API+"/api/security/alerts/read",{method:"POST",credentials:"include",headers:{"Content-Type":"application/json"},body:"{}"});const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.error||"Could not mark alerts as read.");securityStatus.textContent="All current security alerts marked as read.";await document.querySelector("#load-security-alerts").click();}
+ catch(error){securityStatus.textContent=error.message}finally{button.disabled=false}
+});
+document.querySelector("#revoke-owner-sessions").addEventListener("click",async()=>{
+ if(!confirm("Revoke every active session for this account, including this dashboard? You will need to sign in again."))return;
+ const button=document.querySelector("#revoke-owner-sessions");button.disabled=true;securityStatus.textContent="Revoking active sessions…";
+ try{const response=await fetch(ADMIN_API+"/api/auth/revoke-sessions",{method:"POST",credentials:"include",headers:{"Content-Type":"application/json"},body:"{}"});const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.error||"Could not revoke sessions.");adminSessionToken="";sessionStorage.removeItem("pata_admin_session");securityStatus.textContent=data.message||"Sessions revoked. Returning to sign-in.";setTimeout(()=>window.location.replace("./"),800);}
+ catch(error){securityStatus.textContent=error.message;button.disabled=false}
 });
 document.querySelector("#staff-save").addEventListener("click",async()=>{
  const email=document.querySelector("#staff-email").value.trim(),role=document.querySelector("#staff-role").value,out=document.querySelector("#staff-result"),button=document.querySelector("#staff-save");
