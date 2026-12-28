@@ -13,6 +13,8 @@ test("base tables exist before their upgrade migrations run", async () => {
   assert.ok(position("CREATE TABLE IF NOT EXISTS verification_requests") < position("ALTER TABLE verification_requests ADD COLUMN IF NOT EXISTS review_method"));
   assert.ok(position("CREATE TABLE IF NOT EXISTS verification_evidence_photos") < position("ALTER TABLE verification_evidence_photos DROP CONSTRAINT IF EXISTS verification_evidence_photos_sort_order_check"));
   assert.ok(position("ALTER TABLE verification_evidence_photos ADD CONSTRAINT verification_evidence_photos_sort_order_check CHECK(sort_order BETWEEN 0 AND 4)") < position("databaseSchemaReady = true"));
+  assert.ok(position("CREATE TABLE IF NOT EXISTS verification_evidence_photos") < position("ALTER TABLE verification_evidence_photos DROP CONSTRAINT IF EXISTS verification_evidence_photos_sort_order_check"));
+  assert.ok(position("ALTER TABLE verification_evidence_photos ADD CONSTRAINT verification_evidence_photos_sort_order_check CHECK(sort_order BETWEEN 0 AND 4)") < position("databaseSchemaReady = true"));
   assert.ok(position("CREATE TABLE IF NOT EXISTS call_sessions") < position("DO $migration$"));
   assert.ok(position("DO $migration$") < position("databaseSchemaReady = true"));
 });
