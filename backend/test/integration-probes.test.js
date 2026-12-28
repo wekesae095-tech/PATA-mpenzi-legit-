@@ -26,7 +26,7 @@ test("all provider probes report connected only after authenticated provider res
   });
   const report = await checkProviderConnections({ env, fetchImpl, liveKitClientFactory });
   for (const name of ["didit", "livekit", "ai"]) assert.equal(report.checks[name].status, "connected");
-  assert.equal(report.checks.mpesa.status, "authenticated");
+  assert.equal(report.checks.mpesa.status, "authenticated_ready_for_production_review");
   assert.match(report.note, /No verification session or M-Pesa payment was created/);
 });
 
