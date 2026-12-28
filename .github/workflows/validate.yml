@@ -134,6 +134,13 @@ jobs:
           grep -q '/api/gifts/send' index.html
           grep -q '/api/support/tickets' index.html
           grep -q 'maxlength="105"' index.html
+          grep -q 'id="previous-page"' index.html
+          grep -q 'id="next-page"' index.html
+          grep -q '/api/safety/reminder' index.html
+          grep -q '/api/safety/acknowledge' index.html
+          grep -q '/api/subscriptions/intent' index.html
+          grep -q '/api/account/export' index.html
+          grep -q '/api/account/close' index.html
           grep -q 'partner_age_min' backend/server.js
           test -s supabase/member-profile-objectives.sql
           grep -q 'verification_liveness_evidence' backend/server.js
