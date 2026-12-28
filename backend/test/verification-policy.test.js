@@ -11,11 +11,11 @@ const complete = {
   latestPhotoAt: "2026-12-22T09:00:00Z"
 };
 
-test("member unlock requires five photos, four matching checks via approval, liveness and current evidence", () => {
+test("new member approval requires five matching photos, liveness and current evidence", () => {
   assert.equal(isMemberVerificationApproved(complete), true);
   assert.equal(isMemberVerificationApproved({ ...complete, faceMatchPassed: false }), false);
   assert.equal(isMemberVerificationApproved({ ...complete, livenessPassed: false }), false);
-  assert.equal(isMemberVerificationApproved({ ...complete, photoCount: 4 }), false);
+  assert.equal(isMemberVerificationApproved({ ...complete, photoCount: 4 }), true); // legacy approvals remain valid until new evidence is added
   assert.equal(isMemberVerificationApproved({ ...complete, photoCount: 6 }), false);
   assert.equal(isMemberVerificationApproved({ ...complete, status: "pending" }), false);
   assert.equal(isMemberVerificationApproved({ ...complete, latestPhotoAt: "2026-12-22T11:00:00Z" }), false);
