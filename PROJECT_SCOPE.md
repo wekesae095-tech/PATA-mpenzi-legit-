@@ -4,7 +4,7 @@ This repository is the single application line for Pata Mpenzi Legit. Do not cre
 
 ## Product shell
 - Preserve the premium dark/pink visual identity and established navigation.
-- Main areas: Dating, Live Streaming, Adults' Talk / Night Session, Wallet, Profile, Safety.
+- Exactly three member-facing main pages: Discovery, Live Streaming and Night Session. Wallet, Profile, private chat, calls and safety are contextual features, not extra main pages.
 - Owner/staff administration is a protected web area backed by the same API.
 - No advertising.
 
@@ -51,7 +51,7 @@ The repository remains the single application line. Recent code commits added:
 - Authenticator-based TOTP enrollment and verification for owner/staff. Admin API access is blocked until 2FA is enabled; enabling it revokes previous sessions; subsequent admin sign-ins require a six-digit code.
 - Safety reminder UI backed by the 7-hour initial / 24-hour acknowledged schedule.
 - Wallet-funded gift transfer endpoint with idempotency, atomic debit, creator balance and creator earnings ledger. Gifts require a live session record and Night-only gifts are restricted to Night rooms.
-- Member photo gallery upload/removal (8–12 photos), private Supabase storage, expiring signed image URLs and Discovery filtering to profiles with at least 8 photos.
+- Member photo gallery upload/removal (up to 6 photos), private Supabase storage and expiring signed image URLs. New verification requires a primary profile picture plus four additional matching photos (five total); previously approved four-photo records remain valid until new evidence is added.
 - Expanded CI assertions for these routes and migrations.
 
 Verification:
