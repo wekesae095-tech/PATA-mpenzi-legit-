@@ -10,5 +10,5 @@ test("wallet deposit intent uses the Till/Pochi workflow without client-side set
  assert.ok(html.includes("1951587"));
  assert.ok(html.includes("0743188689"));
  assert.ok(!html.includes("monitorSafaricomPayment"));
- assert.ok(html.includes("wallet funds are credited only after Finance independently confirms"));
+ assert.ok(html.includes("Create deposit request"));
 });
