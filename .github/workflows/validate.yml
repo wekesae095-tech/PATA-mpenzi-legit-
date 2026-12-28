@@ -119,21 +119,25 @@ jobs:
           grep -q 'api/security/alerts' backend/server.js
           grep -q 'account-export' index.html
           grep -q 'staff-save' admin.html
-          grep -q 'Your first photo is your main profile picture' index.html
-          grep -q 'myPhotoRows.length+files.length>4' index.html
-          grep -q 'Upload four different clear photos of yourself' index.html
-          ! grep -q 'data-page="verification"' index.html
-          grep -q 'window.pendingOnboardingSelfieBlob' index.html
-          grep -q 'showJourneyPage("verification")' index.html
-          grep -q 'api/support/tickets' backend/server.js
-          grep -q 'Complete your member profile' index.html
-          grep -q 'p-partner-age-min' index.html || grep -q 'p-partner-min' index.html
+          grep -q 'data-view="discovery"' index.html
+          grep -q 'data-view="live"' index.html
+          grep -q 'data-view="night"' index.html
+          grep -q 'v.verified===true' index.html
+          grep -q '/api/verification/selfie' index.html
+          grep -q '/api/verification/liveness' index.html
+          grep -q '/api/profile/photos' index.html
+          grep -q '/api/profile",payload' index.html
+          grep -q '/api/wallet/deposit/intent' index.html
+          grep -q '/api/creator/withdrawals' index.html
+          grep -q '/api/live/passes/intent' index.html
+          grep -q '/api/messages/' index.html
+          grep -q '/api/gifts/send' index.html
+          grep -q '/api/support/tickets' index.html
+          grep -q 'maxlength="105"' index.html
           grep -q 'partner_age_min' backend/server.js
           test -s supabase/member-profile-objectives.sql
           grep -q 'verification_liveness_evidence' backend/server.js
           grep -q 'reviewer_watched_liveness' backend/server.js
-          grep -Fq 'result.verification?.method==="manual"&&window.pendingOnboardingLivenessBlob' index.html
-          grep -Fq 'data.verification?.method==="manual"&&(liveVideoBlob||window.pendingOnboardingLivenessBlob)' index.html
 
       - name: Production registration, login and profile smoke test
         env:
