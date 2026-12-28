@@ -116,7 +116,15 @@ export async function checkProviderConnections({ env = process.env, fetchImpl = 
         if (!response.ok) throw new Error("Daraja rejected OAuth credentials (" + response.status + ").");
         const data = await response.json();
         if (!present(data.access_token)) throw new Error("Daraja returned no access token.");
-        checks.mpesa = result("authenticated", "Daraja OAuth authenticated (" + mpesaMode + "). STK configuration " + ([env.MPESA_PASSKEY, env.MPESA_SHORTCODE, env.MPESA_CALLBACK_URL].every(present) ? "is present" : "is incomplete") + "; no payment was initiated.");
+        const stkFieldsPresent = [env.MPESA_PASSKEY, env.MPESA_SHORTCODE, env.MPESA_STORE_NUMBER, env.MPESA_CALLBACK_URL].every(present);
+        const productionMode = mpesaMode === "production";
+        checks.mpesa = result(
+          stkFieldsPresent && productionMode ? "authenticated_ready_for_production_review" : "authenticated_incomplete",
+          "Daraja OAuth authenticated (" + mpesaMode + "). " +
+          (stkFieldsPresent ? "STK/Till configuration fields are present. " : "STK/Till configuration is incomplete (passkey, shortcode, store number and callback URL are required). ") +
+          (productionMode ? "Production mode selected; Safaricom production approval and a real callback test are still required." : "Sandbox mode only; live payment confirmation is not enabled.") +
+          " No payment was initiated."
+        );
       } catch (error) {
         checks.mpesa = result("failed", error?.name === "TimeoutError" ? "Provider timed out." : String(error.message || "Daraja check failed."));
       }
