@@ -1752,7 +1752,7 @@ function liveCallRoom(id){return callRoomName(id);}
 function liveCallService(){
  const {LIVEKIT_URL,LIVEKIT_API_KEY,LIVEKIT_API_SECRET}=process.env;
  if(!LIVEKIT_URL||!LIVEKIT_API_KEY||!LIVEKIT_API_SECRET)return null;
- const serviceUrl=String(LIVEKIT_URL).replace(/^wss:/i,"https:").replace(/^ws:/i,"http:");
+ const serviceUrl=liveKitHttpUrl(LIVEKIT_URL);
  return new RoomServiceClient(serviceUrl,LIVEKIT_API_KEY,LIVEKIT_API_SECRET);
 }
 async function closeLiveCall(id){
