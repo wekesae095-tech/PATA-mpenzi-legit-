@@ -1068,7 +1068,7 @@ app.post("/api/payments/manual/receipt",requireAuth,manualReceiptLimiter,async(r
    if(c2b.rowCount){
     const paidBy=normalizeMpesaPhone(c2b.rows[0].payer_msisdn);
     const valid=Number(c2b.rows[0].amount_kes)===Number(row.amount_kes)
-      &&String(c2b.rows[0].business_shortcode)===String(process.env.MPESA_SHORTCODE||"1951587")
+      &&String(c2b.rows[0].business_shortcode)===String(process.env.MPESA_STORE_NUMBER||"")
       &&paidBy===normalizedPhone
       &&["received","unmatched"].includes(c2b.rows[0].status);
     if(valid){
