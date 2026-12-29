@@ -73,7 +73,8 @@ async function api(path,body){
  if(data.sessionToken){localStorage.setItem("pata_api_session",data.sessionToken);sessionStorage.removeItem("pata_api_session");}
  return data;
 }
-function clearStage(){ $("stage").replaceChildren(); }\nfunction clearVoicePlayback(){
+function clearStage(){ $("stage").replaceChildren(); }
+function clearVoicePlayback(){
  for(const url of voiceObjectUrls)URL.revokeObjectURL(url);
  voiceObjectUrls.clear();
  $("live-room-voice-playback")?.replaceChildren();
@@ -94,7 +95,8 @@ async function disconnectRoom(){
  if(voiceRecorder?.state==="recording"){try{voiceRecorder.stop()}catch{}}
  if(voiceTimer)clearTimeout(voiceTimer);voiceTimer=null;
  if(voiceStream){voiceStream.getTracks().forEach(t=>t.stop());voiceStream=null}
- voiceRecorder=null;$("live-voice-tools").hidden=true;$("live-room-voice-record").disabled=true;\n clearVoicePlayback();
+ voiceRecorder=null;$("live-voice-tools").hidden=true;$("live-room-voice-record").disabled=true;
+ clearVoicePlayback();
  if(liveRoom){try{await liveRoom.disconnect()}catch{}liveRoom=null}
  for(const track of localTracks){try{track.stop();track.detach().forEach(el=>el.remove())}catch{}}
  localTracks=[];activeRoomId=null;activeRole=null;$("end").disabled=true;
