@@ -25,7 +25,7 @@ test("Discovery search accepts bounded text and searches profile details", () =>
   assert.match(route, /p\.country ILIKE \$3/);
   assert.match(route, /p\.looking_for ILIKE \$3/);
   assert.match(route, /p\.relationship_intent ILIKE \$3/);
-  assert.match(route, /\[req\.member\.id,q,"%"+q+"%"\]/);
+  assert.ok(route.includes("[req.member.id,q,\"%\"+q+\"%\"]"), "query text must remain a parameterized SQL value");
 });
 
 test("Discovery and Live search only return verified, public, unblocked adults", () => {
