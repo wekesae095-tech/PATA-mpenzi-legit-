@@ -53,10 +53,15 @@ export async function checkProviderConnections({ env = process.env, fetchImpl = 
   } else {
     jobs.push((async () => {
       try {
-        const host = String(env.LIVEKIT_URL).trim().replace(/^wss:/i, "https:").replace(/^ws:/i, "http:");
+        const liveKitUrl = new URL(String(env.LIVEKIT_URL).trim());
+        if (!["wss:", "https:"].includes(liveKitUrl.protocol) || !liveKitUrl.hostname || liveKitUrl.username || liveKitUrl.password) {
+          throw new Error("LiveKit URL must be a secure wss:// or https:// endpoint without embedded credentials.");
+        }
+        const host = liveKitUrl.origin;
         const client = liveKitClientFactory(host, env.LIVEKIT_API_KEY.trim(), env.LIVEKIT_API_SECRET.trim());
-        await client.listRooms();
-        checks.livekit = result("connected", "Room service authenticated.");
+        const rooms = await client.listRooms();
+        if (!Array.isArray(rooms)) throw new Error("LiveKit returned an unexpected room-service response.");
+        checks.livekit = result("connected", "Room service authenticated; room listing returned successfully.");
       } catch (error) {
         checks.livekit = result("failed", String(error.message || "Room service check failed.").slice(0, 180));
       }
@@ -103,7 +108,9 @@ export async function checkProviderConnections({ env = process.env, fetchImpl = 
 
   const mpesaConfigured = [env.MPESA_CONSUMER_KEY, env.MPESA_CONSUMER_SECRET].every(present);
   const mpesaMode = String(env.MPESA_ENVIRONMENT || "sandbox").trim().toLowerCase();
-  if (!mpesaConfigured) {
+  if (!["sandbox", "production"].includes(mpesaMode)) {
+    checks.mpesa = result("needs_setup", "MPESA_ENVIRONMENT must be exactly sandbox or production; no Daraja request was made.");
+  } else if (!mpesaConfigured) {
     checks.mpesa = result("not_configured", "Daraja consumer key or secret is missing.");
   } else {
     jobs.push((async () => {
@@ -116,12 +123,17 @@ export async function checkProviderConnections({ env = process.env, fetchImpl = 
         if (!response.ok) throw new Error("Daraja rejected OAuth credentials (" + response.status + ").");
         const data = await response.json();
         if (!present(data.access_token)) throw new Error("Daraja returned no access token.");
-        const stkFieldsPresent = [env.MPESA_PASSKEY, env.MPESA_SHORTCODE, env.MPESA_STORE_NUMBER, env.MPESA_CALLBACK_URL].every(present);
+        if (data.expires_in !== undefined && !(Number(data.expires_in) > 0)) throw new Error("Daraja returned an invalid access-token lifetime.");
+        const callbackIsSecure = (() => {
+          try { const callback = new URL(String(env.MPESA_CALLBACK_URL || "")); return callback.protocol === "https:"; }
+          catch { return false; }
+        })();
+        const stkFieldsPresent = [env.MPESA_PASSKEY, env.MPESA_SHORTCODE, env.MPESA_STORE_NUMBER].every(present) && callbackIsSecure;
         const productionMode = mpesaMode === "production";
         checks.mpesa = result(
           stkFieldsPresent && productionMode ? "authenticated_ready_for_production_review" : "authenticated_incomplete",
           "Daraja OAuth authenticated (" + mpesaMode + "). " +
-          (stkFieldsPresent ? "STK/Till configuration fields are present. " : "STK/Till configuration is incomplete (passkey, shortcode, store number and callback URL are required). ") +
+          (stkFieldsPresent ? "STK/Till configuration fields are present. " : "STK/Till configuration is incomplete (passkey, shortcode, store number and a valid HTTPS callback URL are required). ") +
           (productionMode ? "Production mode selected; Safaricom production approval and a real callback test are still required." : "Sandbox mode only; live payment confirmation is not enabled.") +
           " No payment was initiated."
         );
