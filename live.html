@@ -280,6 +280,6 @@ $("end").addEventListener("click",async()=>{
  catch(e){$("media-status").textContent=e.message;$("end").disabled=false}
 });
 $("refresh").addEventListener("click",refresh);$("reload-rooms").addEventListener("click",refresh);
-window.addEventListener("beforeunload",()=>{if(liveRoom)liveRoom.disconnect()});
+window.addEventListener("beforeunload",()=>{if(voiceTimer)clearTimeout(voiceTimer);if(voiceRecorder?.state==="recording"){try{voiceRecorder.stop()}catch{}}if(voiceStream){voiceStream.getTracks().forEach(track=>track.stop());voiceStream=null}clearVoicePlayback();if(liveRoom)liveRoom.disconnect()});
 refresh();
 </script></body></html>
