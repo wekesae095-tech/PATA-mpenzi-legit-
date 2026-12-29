@@ -819,7 +819,7 @@ app.get("/api/leaderboards",requireAuth,requireMemberVerified,async(req,res)=>{
  const days=String(req.query.period||"7d")==="30d"?30:7;
  try{
   const [people,gifts]=await Promise.all([
-   pool.query(\`SELECT p.member_id AS id,p.display_name,p.city,p.country,
+   pool.query(`SELECT p.member_id AS id,p.display_name,p.city,p.country,
       COALESCE(v.views,0)::int AS profile_views,COALESCE(g.gifts,0)::int AS gifts_received,COALESCE(g.value_kes,0)::bigint AS gift_value_kes,
       ARRAY(SELECT ph.id FROM member_profile_photos ph WHERE ph.member_id=p.member_id ORDER BY ph.sort_order,ph.created_at LIMIT 1) AS photo_ids
      FROM member_profiles p JOIN members m ON m.id=p.member_id
@@ -831,15 +831,15 @@ app.get("/api/leaderboards",requireAuth,requireMemberVerified,async(req,res)=>{
       AND (SELECT COUNT(*) FROM member_profile_photos ph WHERE ph.member_id=p.member_id)=5
       AND EXISTS(SELECT 1 FROM verification_selfies vs WHERE vs.member_id=p.member_id AND vr.selfie_storage_key='db-selfie:'||vs.id::text)
       AND NOT EXISTS(SELECT 1 FROM member_blocks bl WHERE (bl.blocker_id=$3 AND bl.blocked_id=p.member_id) OR (bl.blocker_id=p.member_id AND bl.blocked_id=$3))
-     ORDER BY profile_views DESC,gifts_received DESC,gift_value_kes DESC,p.updated_at DESC LIMIT 10\`,[scope,days,req.member.id]),
-   pool.query(\`SELECT gc.gift_key,gc.name,gc.price_kes,gc.night_only,COUNT(ge.id)::int AS quantity,COALESCE(SUM(ge.price_kes),0)::bigint AS total_value_kes
+     ORDER BY profile_views DESC,gifts_received DESC,gift_value_kes DESC,p.updated_at DESC LIMIT 10`,[scope,days,req.member.id]),
+   pool.query(`SELECT gc.gift_key,gc.name,gc.price_kes,gc.night_only,COUNT(ge.id)::int AS quantity,COALESCE(SUM(ge.price_kes),0)::bigint AS total_value_kes
      FROM gift_catalog gc LEFT JOIN gift_events ge ON ge.gift_key=gc.gift_key AND ge.created_at>=NOW()-($2::int*INTERVAL '1 day')
      LEFT JOIN live_sessions ls ON ls.id=ge.live_session_id AND ($1='all' OR ls.room_type=$1)
      WHERE gc.enabled=TRUE AND ($1='all' OR ($1='night' AND gc.night_only=TRUE) OR ($1='live' AND gc.night_only=FALSE))
        AND ($1='all' OR ge.id IS NULL OR ls.room_type=$1)
      GROUP BY gc.gift_key,gc.name,gc.price_kes,gc.night_only
      HAVING COUNT(ge.id)>0
-     ORDER BY quantity DESC,total_value_kes DESC,gc.price_kes DESC LIMIT 10\`,[scope,days])
+     ORDER BY quantity DESC,total_value_kes DESC,gc.price_kes DESC LIMIT 10`,[scope,days])
   ]);
   res.json({scope,period:days+"d",people:people.rows,gifts:gifts.rows,updatedAt:new Date().toISOString()});
  }catch(e){console.error("leaderboard read failed",e.message);res.status(500).json({error:"Could not load rankings right now."})}
