@@ -53,6 +53,8 @@ jobs:
           test -s backend/support-assistant.js
           test -s backend/test/support-assistant.test.js
           test -s backend/test/schema-migration-order.test.js
+          test -s backend/didit-webhook.js
+          test -s backend/test/didit-webhook.test.js
       - name: Verify hosting and database migration files
         run: |
           test -s _headers
