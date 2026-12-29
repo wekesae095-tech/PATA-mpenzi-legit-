@@ -177,6 +177,8 @@ jobs:
           grep -q 'stage-mic' index.html
           grep -q 'stage-camera' index.html
           grep -q 'stage-end-room' index.html
+          grep -q 'X-Audio-Duration-Ms' backend/server.js
+          grep -q 'X-Audio-Duration-Ms' index.html
 
       - name: Production registration, login and profile smoke test
         env:

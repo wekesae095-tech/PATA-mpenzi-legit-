@@ -59,7 +59,7 @@ function isAllowedOrigin(origin) { return isAllowedAppOrigin(origin, { appOrigin
 app.use(cors({ origin(origin, callback) {
   if (!origin || isAllowedOrigin(origin)) return callback(null, true);
   return callback(new Error("Origin not allowed."));
-}, credentials: true, methods: ["GET","POST","PUT","DELETE","OPTIONS"], allowedHeaders: ["Content-Type","Authorization","X-Biometric-Consent","X-Liveness-Challenge","X-Liveness-Duration"], optionsSuccessStatus: 204 }));
+}, credentials: true, methods: ["GET","POST","PUT","DELETE","OPTIONS"], allowedHeaders: ["Content-Type","Authorization","X-Biometric-Consent","X-Liveness-Challenge","X-Liveness-Duration","X-Audio-Duration-Ms"], optionsSuccessStatus: 204 }));
 app.use(express.json({ limit: "20kb" }));
 app.use((req,res,next)=>{
   if (["POST","PUT","PATCH","DELETE"].includes(req.method)) {
