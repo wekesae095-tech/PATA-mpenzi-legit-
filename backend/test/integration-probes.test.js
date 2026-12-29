@@ -93,7 +93,7 @@ test("LiveKit rejects insecure or malformed endpoints before authenticating", as
 test("Safaricom rejects unknown environment values without calling Daraja", async () => {
   let called = false;
   const report = await checkProviderConnections({
-    env: { ...env, MPESA_ENVIRONMENT: "prodution" },
+    env: { MPESA_CONSUMER_KEY: "consumer", MPESA_CONSUMER_SECRET: "secret", MPESA_ENVIRONMENT: "prodution" },
     fetchImpl: async () => { called = true; throw new Error("must not call provider"); }
   });
   assert.equal(called, false);
