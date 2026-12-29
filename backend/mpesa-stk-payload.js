@@ -9,7 +9,7 @@ export function buildMpesaStkPushPayload({
   const callback = new URL(String(callbackUrl || ""));
   const phone = normalizeMpesaPhone(phoneNumber);
   const amount = Number(amountKes);
-  const reference = ("PATA" + String(transactionId || "")).slice(0, 12);
+  const reference = ("P" + String(transactionId || "")).slice(-12);
   const desc = String(description || "Pata payment").trim();
   if (!/^\d{5,7}$/.test(store) || !/^\d{5,7}$/.test(till)) throw new Error("Safaricom Store number and Buy Goods Till number must be configured.");
   if (callback.protocol !== "https:") throw new Error("Safaricom callback URL must use HTTPS.");
