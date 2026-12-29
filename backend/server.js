@@ -1079,7 +1079,7 @@ async function mpesaAccessToken(){
  const key=process.env.MPESA_CONSUMER_KEY,secret=process.env.MPESA_CONSUMER_SECRET;
  if(!key||!secret)throw Error("Safaricom Daraja credentials are not configured.");
  const base=String(process.env.MPESA_ENVIRONMENT||"sandbox").toLowerCase()==="production"?"https://api.safaricom.co.ke":"https://sandbox.safaricom.co.ke";
- const response=await fetch(base+"/oauth/v1/generate?grant_type=client_credentials",{headers:{Authorization:"Basic "+Buffer.from(key+":"+secret).toString("base64")}});
+ const response=await fetch(base+"/oauth/v1/generate?grant_type=client_credentials",{headers:{Authorization:"Basic "+Buffer.from(key+":"+secret).toString("base64")},signal:AbortSignal.timeout(10000)});
  const data=await response.json().catch(()=>({}));
  if(!response.ok||!data.access_token)throw Error("Could not authenticate with Safaricom Daraja.");
  return {token:data.access_token,base};
@@ -1546,7 +1546,7 @@ async function diditPost(path,parts,apiKey){
   if(Buffer.isBuffer(part.value))form.append(part.name,new Blob([part.value],{type:part.type||"image/jpeg"}),part.filename||"capture.jpg");
   else form.append(part.name,String(part.value));
  }
- const response=await fetch("https://verification.didit.me/v3/"+path+"/",{method:"POST",headers:{"x-api-key":apiKey},body:form});
+ const response=await fetch("https://verification.didit.me/v3/"+path+"/",{method:"POST",headers:{"x-api-key":apiKey},body:form,signal:AbortSignal.timeout(20000)});
  const data=await response.json().catch(()=>({}));
  if(!response.ok)throw Error(data.detail||data.message||("Didit "+path+" request failed ("+response.status+")"));
  return data;
@@ -1635,7 +1635,7 @@ app.post("/api/verification/selfie",requireAuth,express.raw({type:["image/jpeg",
    await db.query("ROLLBACK");
    return res.status(422).json({error:"One or more profile photos did not pass the automatic face-match check. Upload five clear photos showing only you, then retry.",photoChecks:photoMatches.map(x=>({status:x.status,score:x.score,warnings:x.warnings}))});
   }
-  const providerResponse=await fetch("https://verification.didit.me/v3/session/",{method:"POST",headers:{"x-api-key":apiKey,"Content-Type":"application/json"},body:JSON.stringify({workflow_id:workflowId,vendor_data:req.member.id,callback:APP_ORIGIN+"/?verification=complete",callback_method:"both",language:"en",metadata:{product:"Pata Mpenzi Legit",member_id:req.member.id}})});
+  const providerResponse=await fetch("https://verification.didit.me/v3/session/",{method:"POST",headers:{"x-api-key":apiKey,"Content-Type":"application/json"},body:JSON.stringify({workflow_id:workflowId,vendor_data:req.member.id,callback:APP_ORIGIN+"/?verification=complete",callback_method:"both",language:"en",metadata:{product:"Pata Mpenzi Legit",member_id:req.member.id}}),signal:AbortSignal.timeout(15000)});
   const providerData=await providerResponse.json().catch(()=>({}));
   if(!providerResponse.ok||!providerData.session_id||!providerData.url)throw Error(providerData.detail||providerData.message||"Didit could not create a verification session.");
   const saved=await db.query("INSERT INTO verification_selfies(member_id,content_type,image_data) VALUES($1,'image/jpeg',$2) RETURNING id",[req.member.id,selfie]);
