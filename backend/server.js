@@ -769,23 +769,30 @@ app.put("/api/profile", requireAuth, async (req,res) => {
  }catch(e){console.error("profile save failed",e.message);res.status(500).json({error:"Could not save your profile."});}
 });
 app.get("/api/discovery", requireAuth,requireMemberVerified, async (req,res) => {
-  try {
-    const result = await pool.query(`
-      SELECT p.member_id AS id,p.display_name,p.age,p.city,p.about,p.looking_for,p.relationship_intent,p.gender,p.region,p.country,
-        ARRAY(SELECT ph.id FROM member_profile_photos ph WHERE ph.member_id=p.member_id ORDER BY ph.sort_order,ph.created_at LIMIT 6) AS photo_ids,
-        EXISTS(SELECT 1 FROM member_likes back WHERE back.from_member=p.member_id AND back.to_member=$1) AS liked_you
-      FROM member_profiles p
-      JOIN members m ON m.id=p.member_id
-      WHERE m.status='active' AND m.age_confirmed=TRUE AND p.member_id<>$1
-        AND p.display_name<>'' AND p.age>=18 AND p.public_consent=TRUE AND p.rules_consent=TRUE
-        AND NOT EXISTS(SELECT 1 FROM member_likes mine WHERE mine.from_member=$1 AND mine.to_member=p.member_id)
-        AND NOT EXISTS(SELECT 1 FROM member_blocks bl WHERE (bl.blocker_id=$1 AND bl.blocked_id=p.member_id) OR (bl.blocker_id=p.member_id AND bl.blocked_id=$1))
-      ORDER BY p.updated_at DESC
-      LIMIT 50
-    `,[req.member.id]);
-    res.json({profiles:result.rows});
-  } catch(e) { console.error("discovery read failed",e.message); res.status(500).json({error:"Could not load people right now."}); }
-});
+   const q=String(req.query.q||"").trim().slice(0,80);
+   if(q && q.length<2)return res.json({profiles:[]});
+   try {
+     const result = await pool.query(`
+       SELECT p.member_id AS id,p.display_name,p.age,p.city,p.about,p.looking_for,p.relationship_intent,p.gender,p.region,p.country,
+         ARRAY(SELECT ph.id FROM member_profile_photos ph WHERE ph.member_id=p.member_id ORDER BY ph.sort_order,ph.created_at LIMIT 6) AS photo_ids,
+         EXISTS(SELECT 1 FROM member_likes back WHERE back.from_member=p.member_id AND back.to_member=$1) AS liked_you
+       FROM member_profiles p JOIN members m ON m.id=p.member_id
+       JOIN LATERAL (SELECT vr.id,vr.status,vr.face_match_passed,vr.liveness_passed,vr.selfie_storage_key
+         FROM verification_requests vr WHERE vr.member_id=p.member_id ORDER BY vr.created_at DESC,vr.id DESC LIMIT 1) verified ON TRUE
+       WHERE m.status='active' AND m.age_confirmed=TRUE AND p.member_id<>$1
+         AND p.display_name<>'' AND p.age>=18 AND p.public_consent=TRUE AND p.rules_consent=TRUE
+         AND verified.status='approved' AND verified.face_match_passed=TRUE AND verified.liveness_passed=TRUE
+         AND (SELECT COUNT(*) FROM member_profile_photos ph WHERE ph.member_id=p.member_id)=5
+         AND EXISTS(SELECT 1 FROM verification_selfies vs WHERE vs.member_id=p.member_id AND verified.selfie_storage_key='db-selfie:'||vs.id::text)
+         AND ($2='' OR p.display_name ILIKE $3 OR p.city ILIKE $3 OR p.region ILIKE $3 OR p.country ILIKE $3 OR p.looking_for ILIKE $3 OR p.relationship_intent ILIKE $3)
+         AND NOT EXISTS(SELECT 1 FROM member_likes mine WHERE mine.from_member=$1 AND mine.to_member=p.member_id)
+         AND NOT EXISTS(SELECT 1 FROM member_blocks bl WHERE (bl.blocker_id=$1 AND bl.blocked_id=p.member_id) OR (bl.blocker_id=p.member_id AND bl.blocked_id=$1))
+       ORDER BY CASE WHEN $2<>'' AND p.display_name ILIKE $3 THEN 0 WHEN $2<>'' AND p.city ILIKE $3 THEN 1 ELSE 2 END,p.updated_at DESC
+       LIMIT 50
+     `,[req.member.id,q,"%"+q+"%"]);
+     res.json({profiles:result.rows});
+   } catch(e) { console.error("discovery read failed",e.message); res.status(500).json({error:"Could not load people right now."}); }
+ });
 app.post("/api/likes", requireAuth,requireMemberVerified, async (req,res) => {
   const target=String(req.body?.memberId||"");
   if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(target) || target===req.member.id)
@@ -1393,13 +1400,26 @@ app.post("/api/live/rooms",requireAuth,requireMemberVerified,async(req,res)=>{
 });
 
 app.get("/api/live/members/search",requireAuth,requireMemberVerified,async(req,res)=>{
- const q=String(req.query.q||"").trim();
- if(q.length<2)return res.json({members:[]});
- try{
-  const found=await pool.query("SELECT p.member_id AS id,COALESCE(NULLIF(p.display_name,''),'Member') AS display_name FROM member_profiles p JOIN members m ON m.id=p.member_id WHERE p.member_id<>$1 AND p.display_name ILIKE $2 AND m.status='active' ORDER BY p.display_name LIMIT 12",[req.member.id,"%"+q+"%"]);
-  res.json({members:found.rows});
- }catch(e){console.error("live member search failed",e.message);res.status(500).json({error:"Could not search members."})}
-});
+  const q=String(req.query.q||"").trim().slice(0,80);
+  if(q.length<2)return res.json({members:[]});
+  try{
+   const found=await pool.query(`
+    SELECT p.member_id AS id,p.display_name,p.city,p.region,p.country
+    FROM member_profiles p JOIN members m ON m.id=p.member_id
+    JOIN LATERAL (SELECT vr.id,vr.status,vr.face_match_passed,vr.liveness_passed,vr.selfie_storage_key
+      FROM verification_requests vr WHERE vr.member_id=p.member_id ORDER BY vr.created_at DESC,vr.id DESC LIMIT 1) verified ON TRUE
+    WHERE p.member_id<>$1 AND m.status='active' AND m.age_confirmed=TRUE
+      AND p.display_name<>'' AND p.age>=18 AND p.public_consent=TRUE AND p.rules_consent=TRUE
+      AND verified.status='approved' AND verified.face_match_passed=TRUE AND verified.liveness_passed=TRUE
+      AND (SELECT COUNT(*) FROM member_profile_photos ph WHERE ph.member_id=p.member_id)=5
+      AND EXISTS(SELECT 1 FROM verification_selfies vs WHERE vs.member_id=p.member_id AND verified.selfie_storage_key='db-selfie:'||vs.id::text)
+      AND (p.display_name ILIKE $2 OR p.city ILIKE $2 OR p.region ILIKE $2 OR p.country ILIKE $2)
+      AND NOT EXISTS(SELECT 1 FROM member_blocks bl WHERE (bl.blocker_id=$1 AND bl.blocked_id=p.member_id) OR (bl.blocker_id=p.member_id AND bl.blocked_id=$1))
+    ORDER BY CASE WHEN p.display_name ILIKE $2 THEN 0 ELSE 1 END,p.display_name LIMIT 12
+   `,[req.member.id,"%"+q+"%"]);
+   res.json({members:found.rows});
+  }catch(e){console.error("live member search failed",e.message);res.status(500).json({error:"Could not search members."})}
+ });
 app.get("/api/live/invites/me",requireAuth,requireMemberVerified,async(req,res)=>{
  try{
   const rows=await pool.query("SELECT i.id AS invite_id,i.live_session_id AS room_id,s.room_type,COALESCE(NULLIF(p.display_name,''),'Creator') AS creator_name,i.invited_at FROM live_stage_invites i JOIN live_sessions s ON s.id=i.live_session_id JOIN member_profiles p ON p.member_id=i.creator_id WHERE i.member_id=$1 AND i.status='invited' AND s.status='live' ORDER BY i.invited_at DESC LIMIT 20",[req.member.id]);
