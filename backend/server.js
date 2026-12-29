@@ -424,6 +424,8 @@ await pool.query(`
 `);
 
 // Apply upgrades only after every base table exists (safe on a new database).
+ALTER TABLE gift_events ALTER COLUMN live_session_id DROP NOT NULL;
+
 await pool.query("ALTER TABLE verification_requests ADD COLUMN IF NOT EXISTS review_method TEXT NOT NULL DEFAULT 'didit'");
 await pool.query("ALTER TABLE wallet_transactions ADD COLUMN IF NOT EXISTS mpesa_checkout_request_id TEXT");
 await pool.query("ALTER TABLE wallet_transactions ADD COLUMN IF NOT EXISTS mpesa_merchant_request_id TEXT");
@@ -1872,6 +1874,29 @@ app.post("/api/calls/:id/end",requireAuth,requireMemberVerified,async(req,res)=>
   if(!r.rowCount)return res.status(404).json({error:"Call session not found."});
   await closeLiveCall(req.params.id);await audit(req.member.id,"call.ended",req.params.id,{hardLimitSeconds:CALL_MAX_SECONDS});res.json({call:r.rows[0],maxDurationSeconds:CALL_MAX_SECONDS});
  }catch(e){res.status(500).json({error:"Could not end call."})}
+});
+app.post("/api/gifts/chat",requireAuth,requireMemberVerified,async(req,res)=>{
+ const recipientId=String(req.body?.recipientId||""),giftKey=String(req.body?.giftKey||""),requestKey=String(req.body?.requestKey||"");
+ if(!isValidRecipientId(recipientId)||recipientId===req.member.id||!giftKey||!/^[0-9a-f-]{36}$/i.test(requestKey))return res.status(400).json({error:"Choose a valid chat recipient and gift."});
+ const client=await pool.connect();
+ try{
+  await client.query("BEGIN");await client.query("SELECT pg_advisory_xact_lock(hashtext($1))",[requestKey]);
+  const prior=await client.query("SELECT id,sender_id,creator_id,gift_key,price_kes FROM gift_events WHERE request_key=$1 FOR UPDATE",[requestKey]);
+  if(prior.rowCount){const e=prior.rows[0];if(e.sender_id!==req.member.id||e.creator_id!==recipientId||e.gift_key!==giftKey){await client.query("ROLLBACK");return res.status(409).json({error:"This gift request key was already used."})}const bal=await client.query("SELECT balance_kes FROM wallet_accounts WHERE member_id=$1",[req.member.id]);await client.query("COMMIT");return res.json({gift:e,duplicate:true,walletBalanceKes:Number(bal.rows[0]?.balance_kes||0),message:"Gift already sent; no extra charge."})}
+  const match=await client.query("SELECT EXISTS(SELECT 1 FROM member_likes a JOIN member_likes b ON b.from_member=a.to_member AND b.to_member=a.from_member WHERE a.from_member=$1 AND a.to_member=$2) AND NOT EXISTS(SELECT 1 FROM member_blocks bl WHERE (bl.blocker_id=$1 AND bl.blocked_id=$2) OR (bl.blocker_id=$2 AND bl.blocked_id=$1)) AS ok",[req.member.id,recipientId]);
+  if(!match.rows[0]?.ok){await client.query("ROLLBACK");return res.status(403).json({error:"Chat gifts are available only between mutual matches."})}
+  const cat=await client.query("SELECT gift_key,name,price_kes,creator_share_kes FROM gift_catalog WHERE gift_key=$1 AND enabled=TRUE AND night_only=FALSE",[giftKey]);
+  if(!cat.rowCount){await client.query("ROLLBACK");return res.status(404).json({error:"This gift is unavailable in private chat."})}
+  const gift=cat.rows[0],debit=await client.query("UPDATE wallet_accounts SET balance_kes=balance_kes-$1,updated_at=NOW() WHERE member_id=$2 AND balance_kes>=$1 RETURNING balance_kes",[gift.price_kes,req.member.id]);
+  if(!debit.rowCount){await client.query("ROLLBACK");return res.status(402).json({error:"Insufficient confirmed wallet balance."})}
+  const event=await client.query("INSERT INTO gift_events(request_key,sender_id,creator_id,live_session_id,gift_key,price_kes,creator_share_kes) VALUES($1,$2,$3,NULL,$4,$5,$6) RETURNING id,creator_id,gift_key,price_kes,creator_share_kes,created_at",[requestKey,req.member.id,recipientId,gift.gift_key,gift.price_kes,gift.creator_share_kes]);
+  await client.query("INSERT INTO creator_balances(member_id,available_kes) VALUES($1,$2) ON CONFLICT(member_id) DO UPDATE SET available_kes=creator_balances.available_kes+EXCLUDED.available_kes,updated_at=NOW()",[recipientId,gift.creator_share_kes]);
+  await client.query("INSERT INTO creator_ledger(member_id,gift_event_id,amount_kes) VALUES($1,$2,$3)",[recipientId,event.rows[0].id,gift.creator_share_kes]);
+  await client.query("INSERT INTO security_notifications(member_id,event_type,details) VALUES($1,'gift.received',$2)",[recipientId,JSON.stringify({giftKey,amountKes:gift.creator_share_kes,fromMemberId:req.member.id,channel:"private_chat"})]);
+  await client.query("INSERT INTO wallet_transactions(member_id,kind,amount_kes,status,provider,provider_reference,description,metadata,confirmed_at) VALUES($1,'gift',$2,'confirmed','internal',$3,$4,$5,NOW())",[req.member.id,gift.price_kes,"gift:"+requestKey,"Private chat gift: "+gift.name,JSON.stringify({recipientId,giftKey,channel:"private_chat"})]);
+  await client.query("INSERT INTO audit_events(actor_id,action,target_id,details) VALUES($1,'gift.sent.chat',$2,$3)",[req.member.id,event.rows[0].id,JSON.stringify({recipientId,giftKey,priceKes:gift.price_kes,creatorShareKes:gift.creator_share_kes})]);
+  await client.query("COMMIT");res.status(201).json({gift:event.rows[0],walletBalanceKes:Number(debit.rows[0].balance_kes),message:"Gift sent in chat; recipient earnings credited."});
+ }catch(e){await client.query("ROLLBACK").catch(()=>{});console.error("chat gift failed",e.message);res.status(500).json({error:"Could not send chat gift."})}finally{client.release()}
 });
 app.get("/api/gifts",requireAuth,requireMemberVerified,async(_req,res)=>{
  try{const r=await pool.query("SELECT gift_key,name,price_kes,creator_share_kes,night_only FROM gift_catalog WHERE enabled=TRUE ORDER BY price_kes DESC");res.json({gifts:r.rows})}
