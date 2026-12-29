@@ -50,12 +50,19 @@ test("approval uses the final decision time and rejects invalid timestamps", () 
 
 
 test("Didit webhook approval requires five evidence photos and five approved matches", () => {
-  const valid = { status: "Approved", livenessChecks: [{status:"Approved"}], faceMatches: Array.from({length:5},()=>({status:"Approved"})), evidencePhotoCount:5, approvedPhotoMatches:5, hasSelfie:true };
+  const valid = { status: "Approved", sessionKind: "user", decisionBy: "automatic", statusOverride: null, checksNotPassed: [], livenessChecks: [{status:"Approved"}], faceMatches: Array.from({length:5},()=>({status:"Approved"})), evidencePhotoCount:5, approvedPhotoMatches:5, hasSelfie:true };
   assert.equal(canAcceptDiditDecision(valid), true);
+  assert.equal(canAcceptDiditDecision({...valid,status:"APPROVED"}), true);
   assert.equal(canAcceptDiditDecision({...valid,evidencePhotoCount:4}), false);
   assert.equal(canAcceptDiditDecision({...valid,approvedPhotoMatches:4}), false);
   assert.equal(canAcceptDiditDecision({...valid,faceMatches:valid.faceMatches.slice(0,4)}), false);
   assert.equal(canAcceptDiditDecision({...valid,livenessChecks:[]}), false);
   assert.equal(canAcceptDiditDecision({...valid,hasSelfie:false}), false);
   assert.equal(canAcceptDiditDecision({...valid,status:"In Review"}), false);
+  assert.equal(canAcceptDiditDecision({...valid,decisionBy:"manual"}), false);
+  assert.equal(canAcceptDiditDecision({...valid,decisionBy:"investigator"}), false);
+  assert.equal(canAcceptDiditDecision({...valid,statusOverride:{overridden_at:"2026-12-29T00:00:00Z"}}), false);
+  assert.equal(canAcceptDiditDecision({...valid,checksNotPassed:[{source:"face_matches",check_status:"Declined"}]}), false);
+  assert.equal(canAcceptDiditDecision({...valid,checksNotPassed:undefined}), false);
+  assert.equal(canAcceptDiditDecision({...valid,sessionKind:"business"}), false);
 });
