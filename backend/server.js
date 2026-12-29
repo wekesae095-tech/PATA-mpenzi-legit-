@@ -838,6 +838,7 @@ app.get("/api/leaderboards",requireAuth,requireMemberVerified,async(req,res)=>{
      WHERE gc.enabled=TRUE AND ($1='all' OR ($1='night' AND gc.night_only=TRUE) OR ($1='live' AND gc.night_only=FALSE))
        AND ($1='all' OR ge.id IS NULL OR ls.room_type=$1)
      GROUP BY gc.gift_key,gc.name,gc.price_kes,gc.night_only
+     HAVING COUNT(ge.id)>0
      ORDER BY quantity DESC,total_value_kes DESC,gc.price_kes DESC LIMIT 10\`,[scope,days])
   ]);
   res.json({scope,period:days+"d",people:people.rows,gifts:gifts.rows,updatedAt:new Date().toISOString()});
