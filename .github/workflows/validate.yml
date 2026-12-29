@@ -23,6 +23,9 @@ jobs:
           node -e "JSON.parse(require('fs').readFileSync('capacitor.config.json','utf8'))"
           grep -q 'com.patampenzi.legit' capacitor.config.json
           grep -q 'npx cap add android' .github/workflows/android-apk.yml
+          grep -q 'cp index.html calls.html live.html admin.html' .github/workflows/android-apk.yml
+          grep -q '"live.html"' .github/workflows/android-apk.yml
+          test -s live.html
       - name: Check frontend JavaScript syntax
         run: |
           node --input-type=module -e "import fs from 'node:fs'; const s=fs.readFileSync('index.html','utf8'); const scripts=[...s.matchAll(/<script(?:\\s[^>]*)?>([\\s\\S]*?)<\\/script>/gi)].map(x=>x[1]).filter(x=>x.trim()); for (const script of scripts) new Function(script); console.log('Frontend inline JavaScript syntax OK')"
