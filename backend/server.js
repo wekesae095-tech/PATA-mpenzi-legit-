@@ -19,6 +19,7 @@ import { verifyDiditWebhook } from "./didit-webhook.js";
 import { fetchDiditDecision } from "./didit-decision-client.js";
 import { getIntegrationStatus } from "./integration-status.js";
 import { checkProviderConnections } from "./integration-probes.js";
+import { buildCombinedIntegrationReport } from "./integration-orchestrator.js";
 import { isAllowedAppOrigin } from "./origin-policy.js";
 import { SESSION_TTL_SECONDS, SESSION_COOKIE_MAX_AGE_MS } from "./session-policy.js";
 import { createPasswordResetToken, hashPasswordResetToken } from "./password-reset.js";
@@ -947,7 +948,10 @@ app.post("/api/admin/integrations/check",requireAuth,requireAdmin,requireAdminRo
    liveKitClientFactory:(host,key,secret)=>new RoomServiceClient(host,key,secret)
   });
   res.set("Cache-Control","no-store");
-  res.json(report);
+  res.json({
+   ...report,
+   combined:buildCombinedIntegrationReport({checks:report.checks,checkedAt:report.checkedAt})
+  });
  } catch(error) {
   console.error("integration diagnostics failed",error?.message||"unknown");
   res.status(500).json({error:"Could not complete provider diagnostics."});
