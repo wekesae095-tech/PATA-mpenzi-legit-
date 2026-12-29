@@ -16,7 +16,7 @@ function matchesSignature(body, signature, secret) {
 }
 
 export function verifyDiditWebhook({ body, timestamp, signature, previousSignature, secret, previousSecret, nowMs = Date.now() }) {
-  if (!/^\\d+$/.test(String(timestamp || ""))) return { valid: false, reason: "timestamp" };
+  if (!/^\d+$/.test(String(timestamp || ""))) return { valid: false, reason: "timestamp" };
   if (Math.abs(nowMs / 1000 - Number(timestamp)) > 300) return { valid: false, reason: "stale" };
   if (matchesSignature(body, signature, secret)) return { valid: true, key: "current" };
   if (previousSecret && matchesSignature(body, previousSignature, previousSecret)) return { valid: true, key: "previous" };
