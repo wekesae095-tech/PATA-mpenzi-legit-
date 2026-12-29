@@ -57,7 +57,7 @@ jobs:
         uses: android-actions/setup-android@v4
 
       - name: Install Capacitor dependencies
-        run: npm install
+        run: npm ci
 
       - name: Prepare mobile web assets
         run: |
@@ -125,6 +125,7 @@ jobs:
         run: |
           chmod +x ./gradlew
           ./gradlew --no-daemon assembleDebug
+          test -s app/build/outputs/apk/debug/app-debug.apk
 
       - name: Upload installable APK
         uses: actions/upload-artifact@v4
