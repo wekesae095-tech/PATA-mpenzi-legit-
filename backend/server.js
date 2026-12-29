@@ -1236,8 +1236,7 @@ app.post("/api/webhooks/c2b/confirm/:token",async(req,res)=>{
  }catch(e){await client.query("ROLLBACK").catch(()=>{});console.error("C2B confirmation processing failed",e.message);return res.status(500).json({ResultCode:1,ResultDesc:"Temporary processing failure; please retry."});}
  finally{client.release();}
 });
-app.post("/api/admin/payments/register-c2b",requireAuth,async(req,res)=>{
- if(!req.member.is_admin)return res.status(403).json({error:"Owner or administrator access required."});
+app.post("/api/admin/payments/register-c2b",requireAuth,requireAdmin,requireAdminRoles("owner"),async(req,res)=>{
  if(String(process.env.MPESA_ENVIRONMENT||"").toLowerCase()!=="production"||!process.env.MPESA_SHORTCODE||!process.env.MPESA_CONSUMER_KEY||!process.env.MPESA_CONSUMER_SECRET||!process.env.PAYMENT_WEBHOOK_SECRET)return res.status(503).json({error:"Daraja production approval, shortcode, production credentials and the payment webhook secret are required before registering protected C2B URLs."});
  try{
   const {token,base}=await mpesaAccessToken();
