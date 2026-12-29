@@ -1404,7 +1404,7 @@ app.get("/api/live/members/search",requireAuth,requireMemberVerified,async(req,r
   if(q.length<2)return res.json({members:[]});
   try{
    const found=await pool.query(`
-    SELECT p.member_id AS id,p.display_name
+    SELECT p.member_id AS id,p.display_name,p.city,p.region,p.country
     FROM member_profiles p JOIN members m ON m.id=p.member_id
     JOIN LATERAL (SELECT vr.id,vr.status,vr.face_match_passed,vr.liveness_passed,vr.selfie_storage_key
       FROM verification_requests vr WHERE vr.member_id=p.member_id ORDER BY vr.created_at DESC,vr.id DESC LIMIT 1) verified ON TRUE
