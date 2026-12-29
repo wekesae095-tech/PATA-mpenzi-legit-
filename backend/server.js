@@ -1686,16 +1686,10 @@ app.post("/api/webhooks/didit",async(req,res)=>{
   const lookup=await pool.query("SELECT id,member_id FROM verification_requests WHERE didit_session_id=$1",[String(event.session_id)]);
   if(!lookup.rowCount)return res.status(200).json({received:true,ignored:true});
   if(String(event.vendor_data||"")!==String(lookup.rows[0].member_id))return res.status(401).json({error:"Verification session owner mismatch."});
-  // Approved, Declined, In Review and Abandoned status.updated events carry the
-  // signed V3 decision envelope. Use it directly to keep webhook acknowledgements
-  // fast; fetch only when Didit omits the decision (intermediate statuses).
-  let decision=event.decision&&typeof event.decision==="object"&&!Array.isArray(event.decision)?event.decision:null;
-  if(!decision){
-   const decisionResponse=await fetch("https://verification.didit.me/v3/session/"+encodeURIComponent(event.session_id)+"/decision/",{headers:{"x-api-key":apiKey}});
-   if(!decisionResponse.ok)throw Error("Could not retrieve the current Didit decision ("+decisionResponse.status+").");
-   decision=await decisionResponse.json();
-  }
-  const status=String(event.status||decision.status||"");
+  const decisionResponse=await fetch("https://verification.didit.me/v3/session/"+encodeURIComponent(event.session_id)+"/decision/",{headers:{"x-api-key":apiKey}});
+  if(!decisionResponse.ok)throw Error("Could not retrieve the current Didit decision ("+decisionResponse.status+").");
+  const decision=await decisionResponse.json();
+  const status=String(decision.status||event.status||"");
   const liveness=Array.isArray(decision.liveness_checks)?decision.liveness_checks:[];
   const matches=Array.isArray(decision.face_matches)?decision.face_matches:[];
   const livenessPassed=liveness.length>0&&liveness.every(x=>String(x.status||"").toLowerCase()==="approved");
