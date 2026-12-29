@@ -57,7 +57,7 @@ button.primary,.btn.primary,button[type=submit]{background:linear-gradient(120de
 import { Room, RoomEvent, createLocalTracks } from "https://esm.sh/livekit-client@2.13.3";
 const API="https://pata-mpenzi-api.onrender.com";
 const $=id=>document.getElementById(id);
-let liveRoom=null,activeRoomId=null,activeRole=null,localTracks=[],voiceRecorder=null,voiceStream=null,voiceTimer=null;
+let liveRoom=null,activeRoomId=null,activeRole=null,localTracks=[],voiceRecorder=null,voiceStream=null,voiceTimer=null;\nconst voiceObjectUrls = new Set();
 const requestedRoom=new URLSearchParams(location.search).get("room");
 if(requestedRoom==="night")$("room-type").value="night";
 
@@ -72,7 +72,7 @@ async function api(path,body){
  if(data.sessionToken){localStorage.setItem("pata_api_session",data.sessionToken);sessionStorage.removeItem("pata_api_session");}
  return data;
 }
-function clearStage(){ $("stage").replaceChildren(); }
+function clearStage(){ $("stage").replaceChildren(); }\nfunction clearVoicePlayback(){\n for(const url of voiceObjectUrls)URL.revokeObjectURL(url);\n voiceObjectUrls.clear();\n $("live-room-voice-playback")?.replaceChildren();\n}
 function addVideo(track,muted=false){
  const el=track.attach();el.autoplay=true;el.playsInline=true;el.muted=muted;
  $("stage").append(el);return el;
@@ -81,7 +81,7 @@ async function disconnectRoom(){
  if(voiceRecorder?.state==="recording"){try{voiceRecorder.stop()}catch{}}
  if(voiceTimer)clearTimeout(voiceTimer);voiceTimer=null;
  if(voiceStream){voiceStream.getTracks().forEach(t=>t.stop());voiceStream=null}
- voiceRecorder=null;$("live-voice-tools").hidden=true;$("live-room-voice-record").disabled=true;
+ voiceRecorder=null;$("live-voice-tools").hidden=true;$("live-room-voice-record").disabled=true;\n clearVoicePlayback();
  if(liveRoom){try{await liveRoom.disconnect()}catch{}liveRoom=null}
  for(const track of localTracks){try{track.stop();track.detach().forEach(el=>el.remove())}catch{}}
  localTracks=[];activeRoomId=null;activeRole=null;$("end").disabled=true;
@@ -161,7 +161,7 @@ $("live-room-voice-record").addEventListener("click",async()=>{
      await liveRoom.localParticipant.publishData(packet,{reliable:true});
     }
     const localItem=document.createElement("div"),localLabel=document.createElement("b"),localAudio=document.createElement("audio");
-    localItem.className="room";localLabel.textContent="You · voice message";localAudio.controls=true;localAudio.preload="metadata";localAudio.src=URL.createObjectURL(blob);localItem.append(localLabel,localAudio);$("live-room-voice-playback").prepend(localItem);
+    localItem.className="room";localLabel.textContent="You · voice message";localAudio.controls=true;localAudio.preload="metadata";localAudio.src=URL.createObjectURL(blob);voiceObjectUrls.add(localAudio.src);localItem.append(localLabel,localAudio);$("live-room-voice-playback").prepend(localItem);
     state.textContent="Voice message shared with everyone in the room.";
    }catch(e){state.textContent=e.message}
    finally{voiceRecorder=null;button.disabled=false;button.textContent="🎙 Record voice message"}
@@ -177,7 +177,7 @@ async function connectRoom(roomId){
  const data=await api("/api/live/rooms/"+encodeURIComponent(roomId)+"/token",{});
  liveRoom=new Room({adaptiveStream:true,dynacast:true});activeRoomId=roomId;activeRole=data.role;
  liveRoom.on(RoomEvent.TrackSubscribed,(track)=>{addVideo(track,false);});
- const voiceChunks=new Map(),voiceObjectUrls=new Set();
+ const voiceChunks=new Map();
  const voiceMimeTypes=new Set(["audio/webm","audio/webm;codecs=opus","audio/mp4","audio/ogg"]);
  function expireVoiceChunks(){const now=Date.now();for(const [id,entry] of voiceChunks){if(now-entry.createdAt>20000)voiceChunks.delete(id)}}
  liveRoom.on(RoomEvent.DataReceived,(payload,participant)=>{
