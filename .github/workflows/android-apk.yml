@@ -15,6 +15,7 @@ on:
       - "package.json"
       - "package-lock.json"
       - "capacitor.config.json"
+      - "supabase-config.js"
       - ".github/workflows/android-apk.yml"
   push:
     branches: [main]
@@ -57,7 +58,7 @@ jobs:
         uses: android-actions/setup-android@v4
 
       - name: Install Capacitor dependencies
-        run: npm install
+        run: npm ci --no-audit --no-fund
 
       - name: Prepare mobile web assets
         run: |
