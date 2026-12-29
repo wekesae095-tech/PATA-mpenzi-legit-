@@ -21,6 +21,7 @@ on:
     paths:
       - "index.html"
       - "calls.html"
+      - "live.html"
       - "admin.html"
       - "manifest.webmanifest"
       - "sw.js"
