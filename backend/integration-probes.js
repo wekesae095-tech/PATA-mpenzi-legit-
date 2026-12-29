@@ -57,7 +57,7 @@ export async function checkProviderConnections({ env = process.env, fetchImpl = 
         if (!["wss:", "https:"].includes(liveKitUrl.protocol) || !liveKitUrl.hostname || liveKitUrl.username || liveKitUrl.password) {
           throw new Error("LiveKit URL must be a secure wss:// or https:// endpoint without embedded credentials.");
         }
-        const host = liveKitUrl.origin;
+        const host = liveKitUrl.protocol === "wss:" ? "https://" + liveKitUrl.host : liveKitUrl.origin;
         const client = liveKitClientFactory(host, env.LIVEKIT_API_KEY.trim(), env.LIVEKIT_API_SECRET.trim());
         const rooms = await client.listRooms();
         if (!Array.isArray(rooms)) throw new Error("LiveKit returned an unexpected room-service response.");
