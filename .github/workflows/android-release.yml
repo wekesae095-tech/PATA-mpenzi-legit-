@@ -114,11 +114,16 @@ jobs:
               if "    buildTypes {" not in build:
                   raise SystemExit("Generated Android Gradle file has no buildTypes block.")
               build = build.replace("    buildTypes {", block + "    buildTypes {", 1)
-          release = re.search(r"(?m)^\s*release\s*\{", build)
+          build_types = re.search(r"(?m)^\s*buildTypes\s*\{", build)
+          if not build_types:
+              raise SystemExit("Generated Android Gradle file has no buildTypes block.")
+          release = re.search(r"(?m)^\s*release\s*\{", build[build_types.end():])
           if not release:
-              raise SystemExit("Generated Android Gradle file has no release build type.")
-          pos = release.end()
-          build = build[:pos] + "\n            signingConfig signingConfigs.release" + build[pos:]
+              raise SystemExit("Generated Android Gradle file has no release build type inside buildTypes.")
+          pos = build_types.end() + release.end()
+          tail = build[pos:]
+          tail = re.sub(r"(?m)^\s*signingConfig\s+.*\n", "", tail, count=1)
+          build = build[:pos] + "\n            signingConfig signingConfigs.release" + tail
           build = re.sub(r"versionCode\s+\d+", "versionCode " + str(int(os.environ["GITHUB_RUN_NUMBER"])), build, count=1)
           gradle.write_text(build, encoding="utf-8")
           print("Release signing configuration and Android permissions applied.")
