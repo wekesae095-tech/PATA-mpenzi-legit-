@@ -11,6 +11,7 @@ import { base32Encode, verifyTotp } from "./security.js";
 import { CALL_MAX_SECONDS, callRoomName, callSecondsRemaining } from "./call-policy.js";
 import { isValidRecipientId, normalizeMessageBody } from "./message-policy.js";
 import { AccessToken, RoomServiceClient } from "livekit-server-sdk";
+import { liveKitHttpUrl } from "./livekit-url.js";
 import { normalizeMpesaPhone, isMatchingMpesaStkSuccess, isMatchingMpesaStkQuery } from "./mpesa.js";
 import { supportRisk } from "./support-policy.js";
 import { supportAssistantReply, isSupportAIConfigured } from "./support-assistant.js";
@@ -94,8 +95,8 @@ app.get("/readyz", async (_req,res) => {
         didit:!!(process.env.DIDIT_API_KEY?.trim()&&process.env.DIDIT_WORKFLOW_ID?.trim()&&process.env.DIDIT_WEBHOOK_SECRET?.trim()),
         diditConfig:{apiKey:!!process.env.DIDIT_API_KEY?.trim(),workflowId:!!process.env.DIDIT_WORKFLOW_ID?.trim(),webhookSecret:!!process.env.DIDIT_WEBHOOK_SECRET?.trim()},
         livekit:!!(process.env.LIVEKIT_URL&&process.env.LIVEKIT_API_KEY&&process.env.LIVEKIT_API_SECRET),
-        mpesaStkPush:!!(process.env.MPESA_CONSUMER_KEY&&process.env.MPESA_CONSUMER_SECRET&&process.env.MPESA_PASSKEY&&process.env.MPESA_SHORTCODE&&process.env.MPESA_STORE_NUMBER&&process.env.MPESA_CALLBACK_URL),
-        paymentConfirmation:!!(String(process.env.MPESA_ENVIRONMENT||"sandbox").toLowerCase()==="production"&&process.env.MPESA_CONSUMER_KEY&&process.env.MPESA_CONSUMER_SECRET&&process.env.MPESA_PASSKEY&&process.env.MPESA_SHORTCODE&&process.env.MPESA_STORE_NUMBER&&process.env.MPESA_CALLBACK_URL),
+        mpesaStkPush:!!(process.env.MPESA_CONSUMER_KEY&&process.env.MPESA_CONSUMER_SECRET&&process.env.MPESA_PASSKEY&&process.env.MPESA_STORE_NUMBER&&process.env.MPESA_CALLBACK_URL),
+        paymentConfirmation:!!(String(process.env.MPESA_ENVIRONMENT||"sandbox").toLowerCase()==="production"&&process.env.MPESA_CONSUMER_KEY&&process.env.MPESA_CONSUMER_SECRET&&process.env.MPESA_PASSKEY&&process.env.MPESA_STORE_NUMBER&&process.env.MPESA_CALLBACK_URL),
         mpesaEnvironment:String(process.env.MPESA_ENVIRONMENT||"sandbox").toLowerCase(),
         aiSupport:isSupportAIConfigured()
       }
@@ -1093,7 +1094,7 @@ app.post("/api/payments/mpesa/stk-push",requireAuth,async(req,res)=>{
  if(!phone)return res.status(400).json({error:"Enter a valid Kenyan Safaricom number, for example 0712345678."});
  if(!plan)return res.status(400).json({error:"Choose a valid subscription plan."});
  const shortcode=String(process.env.MPESA_STORE_NUMBER||"").trim(),tillNumber=String(process.env.MPESA_SHORTCODE||"1951587").trim(),passkey=process.env.MPESA_PASSKEY,callback=process.env.MPESA_CALLBACK_URL||API_ORIGIN+"/api/webhooks/mpesa/stk";
- const productionReady=String(process.env.MPESA_ENVIRONMENT||"sandbox").toLowerCase()==="production"&&!!process.env.MPESA_CONSUMER_KEY&&!!process.env.MPESA_CONSUMER_SECRET&&!!passkey&&!!process.env.MPESA_SHORTCODE&&!!shortcode&&!!process.env.MPESA_CALLBACK_URL;
+ const productionReady=String(process.env.MPESA_ENVIRONMENT||"sandbox").toLowerCase()==="production"&&!!process.env.MPESA_CONSUMER_KEY&&!!process.env.MPESA_CONSUMER_SECRET&&!!passkey&&!!shortcode&&!!process.env.MPESA_CALLBACK_URL;
  if(!productionReady)return res.status(503).json({error:"Automatic M-Pesa payments are not enabled yet. Safaricom Daraja production approval, credentials, Till number, Safaricom Store number and callback URL must all be configured. No payment request was created."});
  const db=await pool.connect();let tx;
  try{
@@ -1107,7 +1108,7 @@ app.post("/api/payments/mpesa/stk-push",requireAuth,async(req,res)=>{
  }catch(e){await db.query("ROLLBACK").catch(()=>{});console.error("M-Pesa payment intent failed",e.message);return res.status(500).json({error:"Could not create M-Pesa payment request."});}finally{db.release();}
  try{
   const {token,base}=await mpesaAccessToken(),timestamp=mpesaTimestamp(),password=Buffer.from(shortcode+passkey+timestamp).toString("base64");
-  const response=await fetch(base+"/mpesa/stkpush/v1/processrequest",{method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},body:JSON.stringify({BusinessShortCode:shortcode,Password:password,Timestamp:timestamp,TransactionType:"CustomerBuyGoodsOnline",Amount:Number(tx.rows[0].amount_kes),PartyA:phone,PartyB:tillNumber,PhoneNumber:phone,CallBackURL:callback,AccountReference:"PATA"+tx.rows[0].id,TransactionDesc:"Pata Mpenzi subscription"})});
+  const response=await fetch(base+"/mpesa/stkpush/v1/processrequest",{method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},body:JSON.stringify({BusinessShortCode:shortcode,Password:password,Timestamp:timestamp,TransactionType:"CustomerBuyGoodsOnline",Amount:Number(tx.rows[0].amount_kes),PartyA:phone,PartyB:tillNumber,PhoneNumber:phone,CallBackURL:callback,AccountReference:("PATA"+tx.rows[0].id).slice(0,12),TransactionDesc:"Pata payment"})});
   const data=await response.json().catch(()=>({}));
   if(!response.ok||data.ResponseCode!=="0"||!data.CheckoutRequestID)throw Error(data.errorMessage||data.ResponseDescription||"Safaricom did not accept the STK Push request.");
   await pool.query("UPDATE wallet_transactions SET mpesa_checkout_request_id=$1,mpesa_merchant_request_id=$2 WHERE id=$3",[data.CheckoutRequestID,data.MerchantRequestID,tx.rows[0].id]);
@@ -1126,7 +1127,7 @@ app.post("/api/payments/mpesa/stk-push-transaction",requireAuth,async(req,res)=>
  if(!Number.isSafeInteger(transactionId)||transactionId<1)return res.status(400).json({error:"Choose a valid pending payment request."});
  if(!phone)return res.status(400).json({error:"Enter a valid Kenyan Safaricom number, for example 0712345678."});
  const shortcode=String(process.env.MPESA_STORE_NUMBER||"").trim(),tillNumber=String(process.env.MPESA_SHORTCODE||"1951587").trim(),passkey=process.env.MPESA_PASSKEY,callback=process.env.MPESA_CALLBACK_URL||API_ORIGIN+"/api/webhooks/mpesa/stk";
- const productionReady=String(process.env.MPESA_ENVIRONMENT||"sandbox").toLowerCase()==="production"&&!!process.env.MPESA_CONSUMER_KEY&&!!process.env.MPESA_CONSUMER_SECRET&&!!passkey&&!!process.env.MPESA_SHORTCODE&&!!shortcode&&!!process.env.MPESA_CALLBACK_URL;
+ const productionReady=String(process.env.MPESA_ENVIRONMENT||"sandbox").toLowerCase()==="production"&&!!process.env.MPESA_CONSUMER_KEY&&!!process.env.MPESA_CONSUMER_SECRET&&!!passkey&&!!shortcode&&!!process.env.MPESA_CALLBACK_URL;
  if(!productionReady)return res.status(503).json({error:"Automatic M-Pesa payments require Safaricom Daraja production approval, credentials, Till number and Safaricom Store number are required. No payment request was sent."});
  const tx=await pool.query("SELECT id,kind,amount_kes,status,mpesa_checkout_request_id FROM wallet_transactions WHERE id=$1 AND member_id=$2",[transactionId,req.member.id]);
  if(!tx.rowCount||!["deposit","live_pass"].includes(tx.rows[0].kind)||tx.rows[0].status!=="pending")return res.status(404).json({error:"Pending wallet deposit or Live/Night pass payment not found."});
@@ -1137,7 +1138,7 @@ app.post("/api/payments/mpesa/stk-push-transaction",requireAuth,async(req,res)=>
  }
  try{
   const {token,base}=await mpesaAccessToken(),timestamp=mpesaTimestamp(),password=Buffer.from(shortcode+passkey+timestamp).toString("base64");
-  const response=await fetch(base+"/mpesa/stkpush/v1/processrequest",{method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},body:JSON.stringify({BusinessShortCode:shortcode,Password:password,Timestamp:timestamp,TransactionType:"CustomerBuyGoodsOnline",Amount:Number(tx.rows[0].amount_kes),PartyA:phone,PartyB:tillNumber,PhoneNumber:phone,CallBackURL:callback,AccountReference:"PATA"+transactionId,TransactionDesc:tx.rows[0].kind==="deposit"?"Pata Mpenzi wallet deposit":"Pata Mpenzi Live/Night pass"})});
+  const response=await fetch(base+"/mpesa/stkpush/v1/processrequest",{method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},body:JSON.stringify({BusinessShortCode:shortcode,Password:password,Timestamp:timestamp,TransactionType:"CustomerBuyGoodsOnline",Amount:Number(tx.rows[0].amount_kes),PartyA:phone,PartyB:tillNumber,PhoneNumber:phone,CallBackURL:callback,AccountReference:("PATA"+transactionId).slice(0,12),TransactionDesc:tx.rows[0].kind==="deposit"?"Pata wallet":"Pata live pass"})});
   const data=await response.json().catch(()=>({}));
   if(!response.ok||data.ResponseCode!=="0"||!data.CheckoutRequestID)throw Error(data.errorMessage||data.ResponseDescription||"Safaricom did not accept the STK Push request.");
   const updated=await pool.query("UPDATE wallet_transactions SET mpesa_checkout_request_id=$1,mpesa_merchant_request_id=$2,mpesa_phone_number=$3 WHERE id=$4 AND member_id=$5 AND status='pending' AND mpesa_checkout_request_id IS NULL RETURNING id",[data.CheckoutRequestID,data.MerchantRequestID,phone,transactionId,req.member.id]);
@@ -1401,7 +1402,7 @@ app.get("/api/live/rooms/:id/stage",requireAuth,requireMemberVerified,async(req,
   let audioByIdentity=new Map();
   if(process.env.LIVEKIT_URL&&process.env.LIVEKIT_API_KEY&&process.env.LIVEKIT_API_SECRET){
    try{
-    const roomService=new RoomServiceClient(process.env.LIVEKIT_URL,process.env.LIVEKIT_API_KEY,process.env.LIVEKIT_API_SECRET);
+    const roomService=new RoomServiceClient(liveKitHttpUrl(process.env.LIVEKIT_URL),process.env.LIVEKIT_API_KEY,process.env.LIVEKIT_API_SECRET);
     const participants=await roomService.listParticipants("pata-"+req.params.id);
     for(const participant of participants){
      const audioTracks=(participant.tracks||[]).filter(track=>track.type===0);
@@ -1465,7 +1466,7 @@ app.post("/api/live/rooms/:id/stage/:memberId/mute",requireAuth,requireMemberVer
   if(!room.rowCount||room.rows[0].status!=="live"||room.rows[0].creator_id!==req.member.id)return res.status(403).json({error:"Only the live room creator can mute stage guests."});
   const stage=await pool.query("SELECT 1 FROM live_stage_invites WHERE live_session_id=$1 AND member_id=$2 AND status='accepted'",[req.params.id,req.params.memberId]);
   if(!stage.rowCount)return res.status(404).json({error:"That member is not an accepted stage guest."});
-  const roomName="pata-"+req.params.id,roomService=new RoomServiceClient(process.env.LIVEKIT_URL,process.env.LIVEKIT_API_KEY,process.env.LIVEKIT_API_SECRET);
+  const roomName="pata-"+req.params.id,roomService=new RoomServiceClient(liveKitHttpUrl(process.env.LIVEKIT_URL),process.env.LIVEKIT_API_KEY,process.env.LIVEKIT_API_SECRET);
   const participant=await roomService.getParticipant(roomName,req.params.memberId);
   const audioTracks=(participant.tracks||[]).filter(track=>track.type===0);
   if(!audioTracks.length)return res.status(409).json({error:"This guest has not connected a microphone track yet."});
@@ -1490,7 +1491,7 @@ app.post("/api/live/rooms/:id/stage/:memberId/remove",requireAuth,requireMemberV
   const removed=await pool.query("UPDATE live_stage_invites SET status='removed',responded_at=NOW() WHERE live_session_id=$1 AND member_id=$2 AND status='accepted' RETURNING member_id",[req.params.id,req.params.memberId]);
   if(!removed.rowCount)return res.status(404).json({error:"That member is not on the stage."});
   if(process.env.LIVEKIT_URL&&process.env.LIVEKIT_API_KEY&&process.env.LIVEKIT_API_SECRET){
-   const roomService=new RoomServiceClient(process.env.LIVEKIT_URL,process.env.LIVEKIT_API_KEY,process.env.LIVEKIT_API_SECRET);
+   const roomService=new RoomServiceClient(liveKitHttpUrl(process.env.LIVEKIT_URL),process.env.LIVEKIT_API_KEY,process.env.LIVEKIT_API_SECRET);
    await roomService.removeParticipant("pata-"+req.params.id,req.params.memberId).catch(e=>{if(!/not found|participant/i.test(e.message))throw e;});
   }
   await audit(req.member.id,"live.stage.member_removed",req.params.id,{memberId:req.params.memberId});
@@ -1528,7 +1529,7 @@ app.post("/api/live/rooms/:id/end",requireAuth,requireMemberVerified,async(req,r
   if(!ended.rowCount)return res.status(404).json({error:"Your active live room was not found."});
   await pool.query("UPDATE live_stage_invites SET status='removed',responded_at=NOW() WHERE live_session_id=$1 AND status IN ('invited','accepted')",[ended.rows[0].id]);
   if(process.env.LIVEKIT_URL&&process.env.LIVEKIT_API_KEY&&process.env.LIVEKIT_API_SECRET){
-   const roomService=new RoomServiceClient(process.env.LIVEKIT_URL,process.env.LIVEKIT_API_KEY,process.env.LIVEKIT_API_SECRET);
+   const roomService=new RoomServiceClient(liveKitHttpUrl(process.env.LIVEKIT_URL),process.env.LIVEKIT_API_KEY,process.env.LIVEKIT_API_SECRET);
    await roomService.deleteRoom("pata-"+ended.rows[0].id).catch(()=>{});
   }
   await audit(req.member.id,"live.room.ended",ended.rows[0].id,{});
