@@ -23,6 +23,9 @@ jobs:
           node -e "JSON.parse(require('fs').readFileSync('capacitor.config.json','utf8'))"
           grep -q 'com.patampenzi.legit' capacitor.config.json
           grep -q 'npx cap add android' .github/workflows/android-apk.yml
+          grep -q 'cp index.html calls.html live.html admin.html' .github/workflows/android-apk.yml
+          grep -q '"live.html"' .github/workflows/android-apk.yml
+          test -s live.html
       - name: Check frontend JavaScript syntax
         run: |
           node --input-type=module -e "import fs from 'node:fs'; const s=fs.readFileSync('index.html','utf8'); const scripts=[...s.matchAll(/<script(?:\\s[^>]*)?>([\\s\\S]*?)<\\/script>/gi)].map(x=>x[1]).filter(x=>x.trim()); for (const script of scripts) new Function(script); console.log('Frontend inline JavaScript syntax OK')"
@@ -53,6 +56,8 @@ jobs:
           test -s backend/support-assistant.js
           test -s backend/test/support-assistant.test.js
           test -s backend/test/schema-migration-order.test.js
+          test -s backend/didit-webhook.js
+          test -s backend/test/didit-webhook.test.js
       - name: Verify hosting and database migration files
         run: |
           test -s _headers
@@ -65,7 +70,6 @@ jobs:
           grep -q 'Members read own security alerts' supabase/schema.sql
           grep -q 'Members create own security alerts' supabase/schema.sql
           grep -q 'Members mark own security alerts read' supabase/schema.sql
-          grep -q 'security_notifications' index.html
           grep -q 'varchar(105)' supabase/schema.sql
           grep -q 'member_photos' supabase/member-photos.sql
           grep -q 'create policy "Verified adult members can view profile photos"' supabase/member-photos.sql
@@ -83,8 +87,6 @@ jobs:
           grep -q 'app.get("/api/calls/:id/token"' backend/server.js
           grep -q 'RoomServiceClient' backend/server.js
           grep -q 'deleteRoom' backend/server.js
-          grep -q 'function openCallsPanel' index.html
-          grep -q 'openCallsPanel(m.id' index.html
           node --input-type=module <<'NODE'
           import fs from 'node:fs';
           const html = fs.readFileSync('calls.html', 'utf8');
@@ -99,15 +101,26 @@ jobs:
           console.log('Calls module JavaScript syntax OK');
           NODE
           grep -Fq 'express.raw({type:["image/jpeg"],limit:"8mb"})' backend/server.js
-          grep -q 'Exactly four profile photos are required' backend/server.js
+          grep -q 'Exactly five profile photos are required' backend/server.js
+          grep -q 'CHECK(sort_order BETWEEN 0 AND 4)' backend/server.js
+          grep -q 'Photo index must be 0–4.' backend/server.js
+          grep -q 'for(let index=0;index<5;index++)' admin.html
+          grep -q 'Production smoke tests must never upload synthetic or malformed biometric' .github/workflows/validate.yml
           grep -q 'This exact photo is already uploaded' backend/server.js
-          grep -q 'profilePhotoCount:4' backend/server.js
+          grep -q 'profilePhotoCount:5' backend/server.js
+          grep -q 'evidence.rows\[0\].photo_matches===5' backend/server.js
+          grep -Fq 'evidencePhotoCount:evidence.rows[0].photos' backend/server.js
+          grep -Fq 'approvedPhotoMatches:evidence.rows[0].photo_matches' backend/server.js
+          grep -q 'canAcceptDiditDecision' backend/verification-policy.js
           grep -q 'api/gifts/send' backend/server.js
           grep -q 'api/account/export' backend/server.js
           grep -q 'api/account/close' backend/server.js
           grep -q 'api/safety/reminder' backend/server.js
           grep -q 'api/admin/2fa/setup' backend/server.js
           grep -q 'api/admin/2fa/verify' backend/server.js
+          grep -q 'integration-combined-results' admin.html
+          grep -q 'Love • Chat • Connect • Belong' admin.html
+          grep -q 'combined.capabilities' admin.html
           grep -q 'api/admin/staff/remove' backend/server.js
           grep -q 'api/admin/reports/:id/review' backend/server.js
           grep -q 'api/admin/members/:id/status' backend/server.js
@@ -119,21 +132,51 @@ jobs:
           grep -q 'api/security/alerts' backend/server.js
           grep -q 'account-export' index.html
           grep -q 'staff-save' admin.html
-          grep -q 'Your first photo is your main profile picture' index.html
-          grep -q 'myPhotoRows.length+files.length>4' index.html
-          grep -q 'Upload four different clear photos of yourself' index.html
-          ! grep -q 'data-page="verification"' index.html
-          grep -q 'window.pendingOnboardingSelfieBlob' index.html
-          grep -q 'showJourneyPage("verification")' index.html
-          grep -q 'api/support/tickets' backend/server.js
-          grep -q 'Complete your member profile' index.html
-          grep -q 'p-partner-age-min' index.html || grep -q 'p-partner-min' index.html
+          grep -q 'data-view="discovery"' index.html
+          grep -q 'data-view="live"' index.html
+          grep -q 'data-view="night"' index.html
+          grep -q 'v.verified===true' index.html
+          grep -q '/api/verification/selfie' index.html
+          grep -q '/api/verification/liveness' index.html
+          grep -q '/api/profile/photos' index.html
+          grep -q '/api/profile",payload' index.html
+          grep -q '/api/wallet/deposit/intent' index.html
+          grep -q '/api/creator/withdrawals' index.html
+          grep -q '/api/live/passes/intent' index.html
+          grep -q '/api/messages/' index.html
+          grep -q '/api/gifts/send' index.html
+          grep -q '/api/support/tickets' index.html
+          grep -q 'maxlength="105"' index.html
+          grep -q 'id="previous-page"' index.html
+          grep -q 'id="next-page"' index.html
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          const html = fs.readFileSync('index.html', 'utf8');
+          const accountHandlers = html.match(/\$\("account"\)\.onclick=/g) || [];
+          if (accountHandlers.length !== 1) throw Error('Profile/Wallet button must have exactly one click handler');
+          if (!html.includes('id="logout"') || !html.includes('$("logout").onclick=')) throw Error('Sign-out must be available inside the account menu');
+          if (/\$\("account"\)\.onclick=[^;]*Sign out of Pata Mpenzi Legit/s.test(html)) throw Error('Account button must not be overwritten with sign-out');
+          console.log('Account menu regression checks OK');
+          NODE
+          grep -q '/api/safety/reminder' index.html
+          grep -q '/api/safety/acknowledge' index.html
+          grep -q '/api/subscriptions/intent' index.html
+          grep -q '/api/account/export' index.html
+          grep -q '/api/account/close' index.html
           grep -q 'partner_age_min' backend/server.js
           test -s supabase/member-profile-objectives.sql
           grep -q 'verification_liveness_evidence' backend/server.js
           grep -q 'reviewer_watched_liveness' backend/server.js
-          grep -Fq 'result.verification?.method==="manual"&&window.pendingOnboardingLivenessBlob' index.html
-          grep -Fq 'data.verification?.method==="manual"&&(liveVideoBlob||window.pendingOnboardingLivenessBlob)' index.html
+          grep -q 'openCall(p.id,"voice")' index.html
+          grep -q 'openCall(p.id,"video")' index.html
+          grep -q 'id="stage-modal"' index.html
+          grep -q '/api/live/rooms/.*\/token' index.html
+          grep -q '/invites/.*\/respond' index.html
+          grep -q '/stage/.*\/mute' index.html
+          grep -q '/stage/.*\/remove' index.html
+          grep -q 'stage-mic' index.html
+          grep -q 'stage-camera' index.html
+          grep -q 'stage-end-room' index.html
 
       - name: Production registration, login and profile smoke test
         env:
@@ -153,7 +196,7 @@ jobs:
               if (!page.ok) throw new Error(`Frontend returned HTTP ${page.status}`);
               const html = await page.text();
               const release = html.match(/<meta name="app-release" content="([^"]+)"/)?.[1];
-          if (release !== "pata-main-release-2026-12-28-three-page-nav-v31") throw new Error("Expected production frontend release v27, received " + (release || "no app-release marker"));
+          if (release !== "pata-main-release-2026-12-28-three-page-nav-v32") throw new Error("Expected fresh rebuild frontend release v1, received " + (release || "no app-release marker"));
               const response = await fetch(apiUrl + "/readyz", { headers: { Origin: origin }, signal: AbortSignal.timeout(20000) });
               if (!response.ok) throw new Error(`API readiness returned HTTP ${response.status}`);
               const data = await response.json();
@@ -249,32 +292,11 @@ jobs:
             if (saved.response.status !== 200 || saved.data.profile?.display_name !== "Pata E2E Test") throw new Error("Profile save did not persist");
             const photos = await call("/api/profile/photos", { token });
             if (photos.response.status !== 200 || !Array.isArray(photos.data.photos)) throw new Error("Profile photo list did not load");
-            const photoA = Buffer.from([255,216,255,1,217]);
-            const photoB = Buffer.from([255,216,255,2,217]);
-            const photoC = Buffer.from([255,216,255,3,217]);
-            const photoD = Buffer.from([255,216,255,4,217]);
-            async function uploadTestPhoto(bytes) {
-              const response = await fetch(apiUrl + "/api/profile/photos", {
-                method: "POST",
-                headers: { Origin: origin, Authorization: "Bearer " + token, "Content-Type": "image/jpeg" },
-                body: bytes, signal: AbortSignal.timeout(20000), cache: "no-store"
-              });
-              const data = await response.json().catch(() => ({}));
-              if (response.status !== 201 || !data.photo?.id) throw new Error(`Test photo upload failed: HTTP ${response.status} ${data.error || ""}`);
-              return data.photo.id;
-            }
-            const firstPhotoId = await uploadTestPhoto(photoA);
-            const secondPhotoId = await uploadTestPhoto(photoB);
-            await uploadTestPhoto(photoC);
-            await uploadTestPhoto(photoD);
-            const fourPhotos = await call("/api/profile/photos", { token });
-            if (fourPhotos.response.status !== 200 || fourPhotos.data.photos?.length !== 4) throw new Error("Four-photo onboarding upload did not persist all four photos");
-            const selected = await call("/api/profile/photos/" + encodeURIComponent(secondPhotoId) + "/main", { method: "PUT", token });
-            if (selected.response.status !== 200 || selected.data.mainPhotoId !== secondPhotoId) throw new Error("Main Discovery photo selection failed");
-            const reordered = await call("/api/profile/photos", { token });
-            const selectedRow = reordered.data.photos?.find(photo => photo.id === secondPhotoId);
-            const previousRow = reordered.data.photos?.find(photo => photo.id === firstPhotoId);
-            if (selectedRow?.sort_order !== 0 || previousRow?.sort_order !== 1) throw new Error("Selected Discovery photo was not saved as the first photo");
+            // Production smoke tests must never upload synthetic or malformed biometric
+            // evidence. Keep this live-account test read-only for photos; real JPEG
+            // validation, duplicate handling and five-photo requirements belong in
+            // isolated backend tests, never against member-facing production storage.
+            if (photos.data.photos.length !== 0) throw new Error("Fresh production E2E account unexpectedly has profile photos");
             const discovery = await call("/api/discovery", { token });
             if (discovery.response.status !== 403 || discovery.data.code !== "MEMBER_VERIFICATION_REQUIRED") throw new Error("Unverified account was not kept behind the verification gate");
             let wrongPassword;

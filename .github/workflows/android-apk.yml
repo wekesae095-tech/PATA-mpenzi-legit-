@@ -2,11 +2,26 @@ name: Build Pata Mpenzi Legit Android APK
 
 on:
   workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - "index.html"
+      - "calls.html"
+      - "live.html"
+      - "admin.html"
+      - "manifest.webmanifest"
+      - "sw.js"
+      - "icons/**"
+      - "package.json"
+      - "package-lock.json"
+      - "capacitor.config.json"
+      - ".github/workflows/android-apk.yml"
   push:
     branches: [main]
     paths:
       - "index.html"
       - "calls.html"
+      - "live.html"
       - "admin.html"
       - "manifest.webmanifest"
       - "sw.js"
@@ -47,7 +62,7 @@ jobs:
       - name: Prepare mobile web assets
         run: |
           mkdir -p www/icons
-          cp index.html calls.html admin.html manifest.webmanifest sw.js supabase-config.js www/
+          cp index.html calls.html live.html admin.html manifest.webmanifest sw.js supabase-config.js www/
           cp icons/pata-icon.svg www/icons/
 
       - name: Generate Android project

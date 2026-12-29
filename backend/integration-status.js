@@ -5,7 +5,6 @@ export function getIntegrationStatus(env = process.env) {
     env.MPESA_CONSUMER_KEY,
     env.MPESA_CONSUMER_SECRET,
     env.MPESA_PASSKEY,
-    env.MPESA_SHORTCODE,
     env.MPESA_STORE_NUMBER,
     env.MPESA_CALLBACK_URL
   ].every(present);

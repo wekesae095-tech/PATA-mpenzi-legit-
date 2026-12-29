@@ -1,17 +1,1 @@
-import test from "node:test";
-import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
-import { dirname, resolve } from "node:path";
-
-const here=dirname(fileURLToPath(import.meta.url));
-const html=readFileSync(resolve(here,"../../index.html"),"utf8");
-
-test("STK subscription and wallet deposits automatically refresh until callback settlement",()=>{
- assert.match(html,/const monitorSafaricomPayment=async\(transactionId,kind,out\)=>\{for\(let attempt=0;attempt<12;attempt\+\+\)/);
- assert.match(html,/transaction\?\.status==="confirmed"/);
- assert.match(html,/transaction\?\.status==="failed"/);
- assert.match(html,/monitorSafaricomPayment\(r\.transactionId,"subscription",o\)/);
- assert.match(html,/monitorSafaricomPayment\(r\.transaction\.id,"deposit",out\)/);
- assert.match(html,/do not pay again/);
-});
+import test from "node:test";import assert from "node:assert/strict";import{readFileSync}from"node:fs";import{fileURLToPath}from"node:url";import{dirname,resolve}from"node:path";const here=dirname(fileURLToPath(import.meta.url)),html=readFileSync(resolve(here,"../../index.html"),"utf8");test("wallet deposit intent uses Till/Pochi and no client-side settlement",()=>{assert.ok(html.includes('api("/api/wallet/deposit/intent"'));assert.ok(html.includes("1951587"));assert.ok(html.includes("0743188689"));assert.ok(!html.includes("monitorSafaricomPayment"));assert.ok(html.includes("Create deposit request"));});

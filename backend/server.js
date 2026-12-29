@@ -11,12 +11,17 @@ import { base32Encode, verifyTotp } from "./security.js";
 import { CALL_MAX_SECONDS, callRoomName, callSecondsRemaining } from "./call-policy.js";
 import { isValidRecipientId, normalizeMessageBody } from "./message-policy.js";
 import { AccessToken, RoomServiceClient } from "livekit-server-sdk";
+import { liveKitHttpUrl } from "./livekit-url.js";
 import { normalizeMpesaPhone, isMatchingMpesaStkSuccess, isMatchingMpesaStkQuery } from "./mpesa.js";
+import { buildMpesaStkPushPayload } from "./mpesa-stk-payload.js";
 import { supportRisk } from "./support-policy.js";
 import { supportAssistantReply, isSupportAIConfigured } from "./support-assistant.js";
-import { isMemberVerificationApproved, canApproveVerification, areProviderFaceMatchesApproved } from "./verification-policy.js";
+import { isMemberVerificationApproved, canApproveVerification, areProviderFaceMatchesApproved, canAcceptDiditDecision } from "./verification-policy.js";
+import { verifyDiditWebhook } from "./didit-webhook.js";
+import { fetchDiditDecision } from "./didit-decision-client.js";
 import { getIntegrationStatus } from "./integration-status.js";
 import { checkProviderConnections } from "./integration-probes.js";
+import { buildCombinedIntegrationReport } from "./integration-orchestrator.js";
 import { isAllowedAppOrigin } from "./origin-policy.js";
 import { SESSION_TTL_SECONDS, SESSION_COOKIE_MAX_AGE_MS } from "./session-policy.js";
 import { createPasswordResetToken, hashPasswordResetToken } from "./password-reset.js";
@@ -91,8 +96,8 @@ app.get("/readyz", async (_req,res) => {
         didit:!!(process.env.DIDIT_API_KEY?.trim()&&process.env.DIDIT_WORKFLOW_ID?.trim()&&process.env.DIDIT_WEBHOOK_SECRET?.trim()),
         diditConfig:{apiKey:!!process.env.DIDIT_API_KEY?.trim(),workflowId:!!process.env.DIDIT_WORKFLOW_ID?.trim(),webhookSecret:!!process.env.DIDIT_WEBHOOK_SECRET?.trim()},
         livekit:!!(process.env.LIVEKIT_URL&&process.env.LIVEKIT_API_KEY&&process.env.LIVEKIT_API_SECRET),
-        mpesaStkPush:!!(process.env.MPESA_CONSUMER_KEY&&process.env.MPESA_CONSUMER_SECRET&&process.env.MPESA_PASSKEY&&process.env.MPESA_SHORTCODE&&process.env.MPESA_STORE_NUMBER&&process.env.MPESA_CALLBACK_URL),
-        paymentConfirmation:!!(String(process.env.MPESA_ENVIRONMENT||"sandbox").toLowerCase()==="production"&&process.env.MPESA_CONSUMER_KEY&&process.env.MPESA_CONSUMER_SECRET&&process.env.MPESA_PASSKEY&&process.env.MPESA_SHORTCODE&&process.env.MPESA_STORE_NUMBER&&process.env.MPESA_CALLBACK_URL),
+        mpesaStkPush:!!(process.env.MPESA_CONSUMER_KEY&&process.env.MPESA_CONSUMER_SECRET&&process.env.MPESA_PASSKEY&&process.env.MPESA_STORE_NUMBER&&process.env.MPESA_CALLBACK_URL),
+        paymentConfirmation:!!(String(process.env.MPESA_ENVIRONMENT||"sandbox").toLowerCase()==="production"&&process.env.MPESA_CONSUMER_KEY&&process.env.MPESA_CONSUMER_SECRET&&process.env.MPESA_PASSKEY&&process.env.MPESA_STORE_NUMBER&&process.env.MPESA_CALLBACK_URL),
         mpesaEnvironment:String(process.env.MPESA_ENVIRONMENT||"sandbox").toLowerCase(),
         aiSupport:isSupportAIConfigured()
       }
@@ -278,10 +283,13 @@ await pool.query(`
     verification_request_id BIGINT NOT NULL REFERENCES verification_requests(id) ON DELETE CASCADE,
     content_type TEXT NOT NULL CHECK(content_type IN ('image/jpeg','image/png','image/webp')),
     image_data BYTEA NOT NULL,
-    sort_order SMALLINT NOT NULL CHECK(sort_order BETWEEN 0 AND 3),
+    sort_order SMALLINT NOT NULL CHECK(sort_order BETWEEN 0 AND 4),
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     UNIQUE(verification_request_id,sort_order)
   );
+  -- Upgrade existing databases: new verification submissions store five matched photos (indexes 0–4).
+  ALTER TABLE verification_evidence_photos DROP CONSTRAINT IF EXISTS verification_evidence_photos_sort_order_check;
+  ALTER TABLE verification_evidence_photos ADD CONSTRAINT verification_evidence_photos_sort_order_check CHECK(sort_order BETWEEN 0 AND 4);
   CREATE INDEX IF NOT EXISTS verification_evidence_photos_request_idx ON verification_evidence_photos(verification_request_id,sort_order);
   CREATE TABLE IF NOT EXISTS verification_liveness_evidence (
     id BIGSERIAL PRIMARY KEY,
@@ -488,7 +496,7 @@ async function requireMemberVerified(req,res,next){
   `,[req.member.id]);
   const v=result.rows[0]||{};
   const approved=isMemberVerificationApproved({status:v.verification_status,faceMatchPassed:v.face_match_passed,livenessPassed:v.liveness_passed,photoCount:v.photo_count,verificationAt:v.verification_at,latestPhotoAt:v.latest_photo_at});
-  if(!approved)return res.status(403).json({error:"Complete four-photo camera verification before using member sections.",code:"MEMBER_VERIFICATION_REQUIRED",requiredPhotos:4,uploadedPhotos:Number(v.photo_count||0),verificationStatus:v.verification_status||"not_submitted"});
+  if(!approved)return res.status(403).json({error:"Complete five-photo camera verification before using member sections.",code:"MEMBER_VERIFICATION_REQUIRED",requiredPhotos:5,uploadedPhotos:Number(v.photo_count||0),verificationStatus:v.verification_status||"not_submitted"});
   return next();
  }catch(e){console.error("member verification gate failed",e.message);return res.status(503).json({error:"Verification status is temporarily unavailable. Please try again."})}
 }
@@ -669,7 +677,7 @@ app.get("/api/profile/photos",requireAuth,async(req,res)=>{
 });
 app.post("/api/profile/photos",requireAuth,express.raw({type:["image/jpeg"],limit:"8mb"}),async(req,res)=>{
  const contentType=String(req.get("content-type")||"").split(";")[0].toLowerCase();
- if(contentType!=="image/jpeg"||!Buffer.isBuffer(req.body)||!req.body.length)return res.status(415).json({error:"Profile photos must be converted to JPEG before upload so all four can be checked by the biometric provider."});
+ if(contentType!=="image/jpeg"||!Buffer.isBuffer(req.body)||!req.body.length)return res.status(415).json({error:"Profile photos must be converted to JPEG before upload so all five can be checked by the biometric provider."});
  const validSignature=req.body[0]===0xff&&req.body[1]===0xd8&&req.body[2]===0xff;
  if(!validSignature)return res.status(415).json({error:"The uploaded file does not match its image type."});
  if(req.body.length>8*1024*1024)return res.status(413).json({error:"Each photo must be 8 MB or smaller."});
@@ -678,7 +686,7 @@ app.post("/api/profile/photos",requireAuth,express.raw({type:["image/jpeg"],limi
   await client.query("BEGIN");
   await client.query("SELECT pg_advisory_xact_lock(hashtext($1))",[req.member.id]);
   const duplicate=await client.query("SELECT id FROM member_profile_photos WHERE member_id=$1 AND image_data=$2 LIMIT 1",[req.member.id,req.body]);
-  if(duplicate.rowCount){await client.query("ROLLBACK");return res.status(409).json({error:"This exact photo is already uploaded. Choose four different photos of yourself."});}
+  if(duplicate.rowCount){await client.query("ROLLBACK");return res.status(409).json({error:"This exact photo is already uploaded. Choose five different photos of yourself."});}
   const count=await client.query("SELECT COUNT(*)::int AS total FROM member_profile_photos WHERE member_id=$1",[req.member.id]);
   if(count.rows[0].total>=6){await client.query("ROLLBACK");return res.status(409).json({error:"A profile can contain at most 6 photos."})}
   const row=await client.query("INSERT INTO member_profile_photos(member_id,content_type,image_data,sort_order) VALUES($1,$2,$3,$4) RETURNING id,sort_order,created_at",[req.member.id,contentType,req.body,count.rows[0].total]);
@@ -942,7 +950,10 @@ app.post("/api/admin/integrations/check",requireAuth,requireAdmin,requireAdminRo
    liveKitClientFactory:(host,key,secret)=>new RoomServiceClient(host,key,secret)
   });
   res.set("Cache-Control","no-store");
-  res.json(report);
+  res.json({
+   ...report,
+   combined:buildCombinedIntegrationReport({checks:report.checks,checkedAt:report.checkedAt})
+  });
  } catch(error) {
   console.error("integration diagnostics failed",error?.message||"unknown");
   res.status(500).json({error:"Could not complete provider diagnostics."});
@@ -1068,7 +1079,7 @@ async function mpesaAccessToken(){
  const key=process.env.MPESA_CONSUMER_KEY,secret=process.env.MPESA_CONSUMER_SECRET;
  if(!key||!secret)throw Error("Safaricom Daraja credentials are not configured.");
  const base=String(process.env.MPESA_ENVIRONMENT||"sandbox").toLowerCase()==="production"?"https://api.safaricom.co.ke":"https://sandbox.safaricom.co.ke";
- const response=await fetch(base+"/oauth/v1/generate?grant_type=client_credentials",{headers:{Authorization:"Basic "+Buffer.from(key+":"+secret).toString("base64")}});
+ const response=await fetch(base+"/oauth/v1/generate?grant_type=client_credentials",{headers:{Authorization:"Basic "+Buffer.from(key+":"+secret).toString("base64")},signal:AbortSignal.timeout(10000)});
  const data=await response.json().catch(()=>({}));
  if(!response.ok||!data.access_token)throw Error("Could not authenticate with Safaricom Daraja.");
  return {token:data.access_token,base};
@@ -1084,7 +1095,7 @@ app.post("/api/payments/mpesa/stk-push",requireAuth,async(req,res)=>{
  if(!phone)return res.status(400).json({error:"Enter a valid Kenyan Safaricom number, for example 0712345678."});
  if(!plan)return res.status(400).json({error:"Choose a valid subscription plan."});
  const shortcode=String(process.env.MPESA_STORE_NUMBER||"").trim(),tillNumber=String(process.env.MPESA_SHORTCODE||"1951587").trim(),passkey=process.env.MPESA_PASSKEY,callback=process.env.MPESA_CALLBACK_URL||API_ORIGIN+"/api/webhooks/mpesa/stk";
- const productionReady=String(process.env.MPESA_ENVIRONMENT||"sandbox").toLowerCase()==="production"&&!!process.env.MPESA_CONSUMER_KEY&&!!process.env.MPESA_CONSUMER_SECRET&&!!passkey&&!!process.env.MPESA_SHORTCODE&&!!shortcode&&!!process.env.MPESA_CALLBACK_URL;
+ const productionReady=String(process.env.MPESA_ENVIRONMENT||"sandbox").toLowerCase()==="production"&&!!process.env.MPESA_CONSUMER_KEY&&!!process.env.MPESA_CONSUMER_SECRET&&!!passkey&&!!shortcode&&!!process.env.MPESA_CALLBACK_URL;
  if(!productionReady)return res.status(503).json({error:"Automatic M-Pesa payments are not enabled yet. Safaricom Daraja production approval, credentials, Till number, Safaricom Store number and callback URL must all be configured. No payment request was created."});
  const db=await pool.connect();let tx;
  try{
@@ -1097,8 +1108,9 @@ app.post("/api/payments/mpesa/stk-push",requireAuth,async(req,res)=>{
   await db.query("COMMIT");
  }catch(e){await db.query("ROLLBACK").catch(()=>{});console.error("M-Pesa payment intent failed",e.message);return res.status(500).json({error:"Could not create M-Pesa payment request."});}finally{db.release();}
  try{
-  const {token,base}=await mpesaAccessToken(),timestamp=mpesaTimestamp(),password=Buffer.from(shortcode+passkey+timestamp).toString("base64");
-  const response=await fetch(base+"/mpesa/stkpush/v1/processrequest",{method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},body:JSON.stringify({BusinessShortCode:shortcode,Password:password,Timestamp:timestamp,TransactionType:"CustomerBuyGoodsOnline",Amount:Number(tx.rows[0].amount_kes),PartyA:phone,PartyB:tillNumber,PhoneNumber:phone,CallBackURL:callback,AccountReference:"PATA"+tx.rows[0].id,TransactionDesc:"Pata Mpenzi subscription"})});
+  const {token,base}=await mpesaAccessToken(),timestamp=mpesaTimestamp();
+  const payload=buildMpesaStkPushPayload({storeNumber:shortcode,tillNumber,passkey,timestamp,phoneNumber:phone,amountKes:tx.rows[0].amount_kes,callbackUrl:callback,transactionId:tx.rows[0].id,description:"Pata payment"});
+  const response=await fetch(base+"/mpesa/stkpush/v1/processrequest",{method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},body:JSON.stringify(payload),signal:AbortSignal.timeout(15000)});
   const data=await response.json().catch(()=>({}));
   if(!response.ok||data.ResponseCode!=="0"||!data.CheckoutRequestID)throw Error(data.errorMessage||data.ResponseDescription||"Safaricom did not accept the STK Push request.");
   await pool.query("UPDATE wallet_transactions SET mpesa_checkout_request_id=$1,mpesa_merchant_request_id=$2 WHERE id=$3",[data.CheckoutRequestID,data.MerchantRequestID,tx.rows[0].id]);
@@ -1117,7 +1129,7 @@ app.post("/api/payments/mpesa/stk-push-transaction",requireAuth,async(req,res)=>
  if(!Number.isSafeInteger(transactionId)||transactionId<1)return res.status(400).json({error:"Choose a valid pending payment request."});
  if(!phone)return res.status(400).json({error:"Enter a valid Kenyan Safaricom number, for example 0712345678."});
  const shortcode=String(process.env.MPESA_STORE_NUMBER||"").trim(),tillNumber=String(process.env.MPESA_SHORTCODE||"1951587").trim(),passkey=process.env.MPESA_PASSKEY,callback=process.env.MPESA_CALLBACK_URL||API_ORIGIN+"/api/webhooks/mpesa/stk";
- const productionReady=String(process.env.MPESA_ENVIRONMENT||"sandbox").toLowerCase()==="production"&&!!process.env.MPESA_CONSUMER_KEY&&!!process.env.MPESA_CONSUMER_SECRET&&!!passkey&&!!process.env.MPESA_SHORTCODE&&!!shortcode&&!!process.env.MPESA_CALLBACK_URL;
+ const productionReady=String(process.env.MPESA_ENVIRONMENT||"sandbox").toLowerCase()==="production"&&!!process.env.MPESA_CONSUMER_KEY&&!!process.env.MPESA_CONSUMER_SECRET&&!!passkey&&!!shortcode&&!!process.env.MPESA_CALLBACK_URL;
  if(!productionReady)return res.status(503).json({error:"Automatic M-Pesa payments require Safaricom Daraja production approval, credentials, Till number and Safaricom Store number are required. No payment request was sent."});
  const tx=await pool.query("SELECT id,kind,amount_kes,status,mpesa_checkout_request_id FROM wallet_transactions WHERE id=$1 AND member_id=$2",[transactionId,req.member.id]);
  if(!tx.rowCount||!["deposit","live_pass"].includes(tx.rows[0].kind)||tx.rows[0].status!=="pending")return res.status(404).json({error:"Pending wallet deposit or Live/Night pass payment not found."});
@@ -1127,8 +1139,9 @@ app.post("/api/payments/mpesa/stk-push-transaction",requireAuth,async(req,res)=>
   if(!order.rowCount)return res.status(409).json({error:"No pending Live/Night pass is attached to this payment."});
  }
  try{
-  const {token,base}=await mpesaAccessToken(),timestamp=mpesaTimestamp(),password=Buffer.from(shortcode+passkey+timestamp).toString("base64");
-  const response=await fetch(base+"/mpesa/stkpush/v1/processrequest",{method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},body:JSON.stringify({BusinessShortCode:shortcode,Password:password,Timestamp:timestamp,TransactionType:"CustomerBuyGoodsOnline",Amount:Number(tx.rows[0].amount_kes),PartyA:phone,PartyB:tillNumber,PhoneNumber:phone,CallBackURL:callback,AccountReference:"PATA"+transactionId,TransactionDesc:tx.rows[0].kind==="deposit"?"Pata Mpenzi wallet deposit":"Pata Mpenzi Live/Night pass"})});
+  const {token,base}=await mpesaAccessToken(),timestamp=mpesaTimestamp();
+  const payload=buildMpesaStkPushPayload({storeNumber:shortcode,tillNumber,passkey,timestamp,phoneNumber:phone,amountKes:tx.rows[0].amount_kes,callbackUrl:callback,transactionId,description:tx.rows[0].kind==="deposit"?"Pata wallet":"Pata live"});
+  const response=await fetch(base+"/mpesa/stkpush/v1/processrequest",{method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},body:JSON.stringify(payload),signal:AbortSignal.timeout(15000)});
   const data=await response.json().catch(()=>({}));
   if(!response.ok||data.ResponseCode!=="0"||!data.CheckoutRequestID)throw Error(data.errorMessage||data.ResponseDescription||"Safaricom did not accept the STK Push request.");
   const updated=await pool.query("UPDATE wallet_transactions SET mpesa_checkout_request_id=$1,mpesa_merchant_request_id=$2,mpesa_phone_number=$3 WHERE id=$4 AND member_id=$5 AND status='pending' AND mpesa_checkout_request_id IS NULL RETURNING id",[data.CheckoutRequestID,data.MerchantRequestID,phone,transactionId,req.member.id]);
@@ -1392,7 +1405,7 @@ app.get("/api/live/rooms/:id/stage",requireAuth,requireMemberVerified,async(req,
   let audioByIdentity=new Map();
   if(process.env.LIVEKIT_URL&&process.env.LIVEKIT_API_KEY&&process.env.LIVEKIT_API_SECRET){
    try{
-    const roomService=new RoomServiceClient(process.env.LIVEKIT_URL,process.env.LIVEKIT_API_KEY,process.env.LIVEKIT_API_SECRET);
+    const roomService=new RoomServiceClient(liveKitHttpUrl(process.env.LIVEKIT_URL),process.env.LIVEKIT_API_KEY,process.env.LIVEKIT_API_SECRET);
     const participants=await roomService.listParticipants("pata-"+req.params.id);
     for(const participant of participants){
      const audioTracks=(participant.tracks||[]).filter(track=>track.type===0);
@@ -1456,7 +1469,7 @@ app.post("/api/live/rooms/:id/stage/:memberId/mute",requireAuth,requireMemberVer
   if(!room.rowCount||room.rows[0].status!=="live"||room.rows[0].creator_id!==req.member.id)return res.status(403).json({error:"Only the live room creator can mute stage guests."});
   const stage=await pool.query("SELECT 1 FROM live_stage_invites WHERE live_session_id=$1 AND member_id=$2 AND status='accepted'",[req.params.id,req.params.memberId]);
   if(!stage.rowCount)return res.status(404).json({error:"That member is not an accepted stage guest."});
-  const roomName="pata-"+req.params.id,roomService=new RoomServiceClient(process.env.LIVEKIT_URL,process.env.LIVEKIT_API_KEY,process.env.LIVEKIT_API_SECRET);
+  const roomName="pata-"+req.params.id,roomService=new RoomServiceClient(liveKitHttpUrl(process.env.LIVEKIT_URL),process.env.LIVEKIT_API_KEY,process.env.LIVEKIT_API_SECRET);
   const participant=await roomService.getParticipant(roomName,req.params.memberId);
   const audioTracks=(participant.tracks||[]).filter(track=>track.type===0);
   if(!audioTracks.length)return res.status(409).json({error:"This guest has not connected a microphone track yet."});
@@ -1481,7 +1494,7 @@ app.post("/api/live/rooms/:id/stage/:memberId/remove",requireAuth,requireMemberV
   const removed=await pool.query("UPDATE live_stage_invites SET status='removed',responded_at=NOW() WHERE live_session_id=$1 AND member_id=$2 AND status='accepted' RETURNING member_id",[req.params.id,req.params.memberId]);
   if(!removed.rowCount)return res.status(404).json({error:"That member is not on the stage."});
   if(process.env.LIVEKIT_URL&&process.env.LIVEKIT_API_KEY&&process.env.LIVEKIT_API_SECRET){
-   const roomService=new RoomServiceClient(process.env.LIVEKIT_URL,process.env.LIVEKIT_API_KEY,process.env.LIVEKIT_API_SECRET);
+   const roomService=new RoomServiceClient(liveKitHttpUrl(process.env.LIVEKIT_URL),process.env.LIVEKIT_API_KEY,process.env.LIVEKIT_API_SECRET);
    await roomService.removeParticipant("pata-"+req.params.id,req.params.memberId).catch(e=>{if(!/not found|participant/i.test(e.message))throw e;});
   }
   await audit(req.member.id,"live.stage.member_removed",req.params.id,{memberId:req.params.memberId});
@@ -1519,7 +1532,7 @@ app.post("/api/live/rooms/:id/end",requireAuth,requireMemberVerified,async(req,r
   if(!ended.rowCount)return res.status(404).json({error:"Your active live room was not found."});
   await pool.query("UPDATE live_stage_invites SET status='removed',responded_at=NOW() WHERE live_session_id=$1 AND status IN ('invited','accepted')",[ended.rows[0].id]);
   if(process.env.LIVEKIT_URL&&process.env.LIVEKIT_API_KEY&&process.env.LIVEKIT_API_SECRET){
-   const roomService=new RoomServiceClient(process.env.LIVEKIT_URL,process.env.LIVEKIT_API_KEY,process.env.LIVEKIT_API_SECRET);
+   const roomService=new RoomServiceClient(liveKitHttpUrl(process.env.LIVEKIT_URL),process.env.LIVEKIT_API_KEY,process.env.LIVEKIT_API_SECRET);
    await roomService.deleteRoom("pata-"+ended.rows[0].id).catch(()=>{});
   }
   await audit(req.member.id,"live.room.ended",ended.rows[0].id,{});
@@ -1533,7 +1546,7 @@ async function diditPost(path,parts,apiKey){
   if(Buffer.isBuffer(part.value))form.append(part.name,new Blob([part.value],{type:part.type||"image/jpeg"}),part.filename||"capture.jpg");
   else form.append(part.name,String(part.value));
  }
- const response=await fetch("https://verification.didit.me/v3/"+path+"/",{method:"POST",headers:{"x-api-key":apiKey},body:form});
+ const response=await fetch("https://verification.didit.me/v3/"+path+"/",{method:"POST",headers:{"x-api-key":apiKey},body:form,signal:AbortSignal.timeout(20000)});
  const data=await response.json().catch(()=>({}));
  if(!response.ok)throw Error(data.detail||data.message||("Didit "+path+" request failed ("+response.status+")"));
  return data;
@@ -1558,6 +1571,7 @@ app.post("/api/verification/photo-check",requireAuth,express.raw({type:["applica
    {name:"user_image",value:selfie,type:"image/jpeg",filename:"live-selfie.jpg"},
    {name:"ref_image",value:photo,type:"image/jpeg",filename:"profile-photo.jpg"},
    {name:"save_api_request",value:"false"},
+   {name:"face_match_score_decline_threshold",value:String(Math.max(0,Math.min(100,Number(process.env.DIDIT_FACE_MATCH_THRESHOLD||70))))},
    {name:"vendor_data",value:req.member.id}
   ],process.env.DIDIT_API_KEY);
   const result=match.face_match||match,status=String(result.status||"").toLowerCase();
@@ -1574,13 +1588,18 @@ app.post("/api/verification/selfie",requireAuth,express.raw({type:["image/jpeg",
  const db=await pool.connect();
  try{
   await db.query("BEGIN");
-  const photos=await db.query("SELECT id,content_type,image_data FROM member_profile_photos WHERE member_id=$1 ORDER BY sort_order,created_at LIMIT 4 FOR UPDATE",[req.member.id]);
-  if(photos.rowCount!==4){await db.query("ROLLBACK");return res.status(403).json({error:"Exactly four profile photos are required",uploadedPhotos:photos.rowCount});}
-  if(photos.rows.some(x=>x.content_type!=="image/jpeg"||x.image_data[0]!==255||x.image_data[1]!==216||x.image_data[2]!==255||x.image_data.length>5*1024*1024)){await db.query("ROLLBACK");return res.status(415).json({error:"All four profile photos must be valid JPEG images under 5 MB."});}
-  const duplicate=await db.query("SELECT 1 FROM verification_requests WHERE member_id=$1 AND status IN ('pending','reviewing') LIMIT 1",[req.member.id]);
-  if(duplicate.rowCount){await db.query("ROLLBACK");return res.status(409).json({error:"Your verification is already in progress."});}
+  const photos=await db.query("SELECT id,content_type,image_data FROM member_profile_photos WHERE member_id=$1 ORDER BY sort_order,created_at LIMIT 5 FOR UPDATE",[req.member.id]);
+  if(photos.rowCount!==5){await db.query("ROLLBACK");return res.status(403).json({error:"Exactly five profile photos are required",uploadedPhotos:photos.rowCount});}
+  if(photos.rows.some(x=>x.content_type!=="image/jpeg"||x.image_data[0]!==255||x.image_data[1]!==216||x.image_data[2]!==255||x.image_data.length>5*1024*1024)){await db.query("ROLLBACK");return res.status(415).json({error:"All five profile photos must be valid JPEG images under 5 MB."});}
+  const duplicate=await db.query("SELECT id FROM verification_requests WHERE member_id=$1 AND status IN ('pending','reviewing') ORDER BY created_at DESC LIMIT 1 FOR UPDATE",[req.member.id]);
+  if(duplicate.rowCount){
+   const priorEvidence=await db.query("SELECT COUNT(*)::int AS count FROM verification_evidence_photos WHERE verification_request_id=$1",[duplicate.rows[0].id]);
+   if(Number(priorEvidence.rows[0]?.count||0)>=5){await db.query("ROLLBACK");return res.status(409).json({error:"Your five-photo verification is already in progress."});}
+   await db.query("UPDATE verification_requests SET status='rejected',reviewed_at=NOW(),reviewer_note='Superseded by updated five-photo verification submission.' WHERE id=$1",[duplicate.rows[0].id]);
+   await audit(req.member.id,"verification.request.superseded",String(duplicate.rows[0].id),{reason:"five_photo_requirement"});
+  }
   // Provider-independent fallback: queue private camera evidence for authorised human safety review.
-  // A reviewer must compare all four photos and observe a live liveness challenge before approval.
+  // A reviewer must compare all five photos and observe a live liveness challenge before approval.
   if(!process.env.DIDIT_API_KEY||!process.env.DIDIT_WORKFLOW_ID||!process.env.DIDIT_WEBHOOK_SECRET){
    const saved=await db.query("INSERT INTO verification_selfies(member_id,content_type,image_data) VALUES($1,'image/jpeg',$2) RETURNING id",[req.member.id,selfie]);
    const vr=await db.query("INSERT INTO verification_requests(member_id,selfie_storage_key,review_method,status) VALUES($1,$2,'manual','pending') RETURNING id,status",[req.member.id,"db-selfie:"+saved.rows[0].id]);
@@ -1588,9 +1607,9 @@ app.post("/api/verification/selfie",requireAuth,express.raw({type:["image/jpeg",
     const photo=photos.rows[index];
     await db.query("INSERT INTO verification_evidence_photos(verification_request_id,content_type,image_data,sort_order) VALUES($1,$2,$3,$4)",[vr.rows[0].id,photo.content_type,photo.image_data,index]);
    }
-   await audit(req.member.id,"verification.manual_review.submitted",String(vr.rows[0].id),{profilePhotoCount:4,method:"manual"});
+   await audit(req.member.id,"verification.manual_review.submitted",String(vr.rows[0].id),{profilePhotoCount:5,method:"manual"});
    await db.query("COMMIT");
-   return res.status(202).json({verification:{id:vr.rows[0].id,status:"pending",method:"manual"},verified:false,verifiedBadge:false,message:"Your camera selfie and four profile photos were securely submitted for human safety review. An authorised reviewer must compare the photos and observe a live liveness challenge before approval."});
+   return res.status(202).json({verification:{id:vr.rows[0].id,status:"pending",method:"manual"},verified:false,verifiedBadge:false,message:"Your camera selfie and five profile photos were securely submitted for human safety review. An authorised reviewer must compare the photos and observe a live liveness challenge before approval."});
   }
   const photoMatches=[];
   if(process.env.AWS_REKOGNITION_ENABLED==="true"&&!rekognitionClient){
@@ -1607,6 +1626,7 @@ app.post("/api/verification/selfie",requireAuth,express.raw({type:["image/jpeg",
      {name:"user_image",value:selfie,type:"image/jpeg",filename:"live-selfie.jpg"},
      {name:"ref_image",value:photo.image_data,type:"image/jpeg",filename:"profile-photo-"+(index+1)+".jpg"},
      {name:"save_api_request",value:"false"},
+   {name:"face_match_score_decline_threshold",value:String(Math.max(0,Math.min(100,Number(process.env.DIDIT_FACE_MATCH_THRESHOLD||70))))},
      {name:"vendor_data",value:req.member.id}
     ],apiKey);
     const result=match.face_match||match;
@@ -1615,9 +1635,9 @@ app.post("/api/verification/selfie",requireAuth,express.raw({type:["image/jpeg",
   }
   if(photoMatches.some(x=>x.status!=="approved")){
    await db.query("ROLLBACK");
-   return res.status(422).json({error:"One or more profile photos did not pass the automatic face-match check. Upload four clear photos showing only you, then retry.",photoChecks:photoMatches.map(x=>({status:x.status,score:x.score,warnings:x.warnings}))});
+   return res.status(422).json({error:"One or more profile photos did not pass the automatic face-match check. Upload five clear photos showing only you, then retry.",photoChecks:photoMatches.map(x=>({status:x.status,score:x.score,warnings:x.warnings}))});
   }
-  const providerResponse=await fetch("https://verification.didit.me/v3/session/",{method:"POST",headers:{"x-api-key":apiKey,"Content-Type":"application/json"},body:JSON.stringify({workflow_id:workflowId,vendor_data:req.member.id,callback:APP_ORIGIN+"/?verification=complete",callback_method:"both",language:"en",metadata:{product:"Pata Mpenzi Legit",member_id:req.member.id}})});
+  const providerResponse=await fetch("https://verification.didit.me/v3/session/",{method:"POST",headers:{"x-api-key":apiKey,"Content-Type":"application/json"},body:JSON.stringify({workflow_id:workflowId,vendor_data:req.member.id,callback:APP_ORIGIN+"/?verification=complete",callback_method:"both",language:"en",metadata:{product:"Pata Mpenzi Legit",member_id:req.member.id}}),signal:AbortSignal.timeout(15000)});
   const providerData=await providerResponse.json().catch(()=>({}));
   if(!providerResponse.ok||!providerData.session_id||!providerData.url)throw Error(providerData.detail||providerData.message||"Didit could not create a verification session.");
   const saved=await db.query("INSERT INTO verification_selfies(member_id,content_type,image_data) VALUES($1,'image/jpeg',$2) RETURNING id",[req.member.id,selfie]);
@@ -1629,7 +1649,7 @@ app.post("/api/verification/selfie",requireAuth,express.raw({type:["image/jpeg",
   for(const match of photoMatches){
    await db.query("INSERT INTO didit_verification_jobs(verification_request_id,photo_id,reference_key,provider_request_id,status,result,completed_at) VALUES($1,$2,gen_random_uuid(),$3,'approved',$4,NOW())",[vr.rows[0].id,match.photoId,match.requestId,JSON.stringify({status:match.status,score:match.score,warnings:match.warnings})]);
   }
-  await audit(req.member.id,"verification.didit.session_created",String(vr.rows[0].id),{provider:"Didit",sessionId:providerData.session_id,profilePhotoCount:4});
+  await audit(req.member.id,"verification.didit.session_created",String(vr.rows[0].id),{provider:"Didit",sessionId:providerData.session_id,profilePhotoCount:5});
   await db.query("COMMIT");
   return res.status(202).json({verification:{id:vr.rows[0].id,status:"pending",method:"didit"},verificationUrl:providerData.url,verified:false,verifiedBadge:false,message:"Complete the secure Didit live liveness and face-match check. Your badge stays locked until the verified provider decision arrives."});
  }catch(e){
@@ -1646,7 +1666,7 @@ app.post("/api/verification/liveness",requireAuth,express.raw({type:["video/webm
  if(!challenge||!Number.isInteger(duration)||duration<3000||duration>30000)return res.status(400).json({error:"A valid live challenge and recording duration are required."});
  try{
   const request=await pool.query("SELECT id,review_method FROM verification_requests WHERE member_id=$1 AND status IN ('pending','reviewing') ORDER BY created_at DESC LIMIT 1",[req.member.id]);
-  if(!request.rowCount)return res.status(409).json({error:"Submit your selfie and four profile photos before sending liveness evidence."});
+  if(!request.rowCount)return res.status(409).json({error:"Submit your selfie and five profile photos before sending liveness evidence."});
   if(request.rows[0].review_method!=="manual")return res.status(409).json({error:"Liveness is handled by your configured verification provider."});
   await pool.query(`INSERT INTO verification_liveness_evidence(verification_request_id,member_id,content_type,video_data,challenge,duration_ms)
    VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(verification_request_id) DO UPDATE SET content_type=EXCLUDED.content_type,video_data=EXCLUDED.video_data,challenge=EXCLUDED.challenge,duration_ms=EXCLUDED.duration_ms,created_at=NOW()`,
@@ -1663,19 +1683,12 @@ app.get("/api/admin/verification/:id/liveness",requireAuth,requireAdmin,requireA
   res.set("Content-Type",r.rows[0].content_type).set("Cache-Control","private, no-store").set("X-Content-Type-Options","nosniff").send(r.rows[0].video_data);
  }catch(e){res.status(500).json({error:"Could not load private liveness recording."})}
 });
-function canonicalDiditJson(value){
- if(Array.isArray(value))return "["+value.map(canonicalDiditJson).join(",")+"]";
- if(value&&typeof value==="object")return "{"+Object.keys(value).sort().map(k=>JSON.stringify(k)+":"+canonicalDiditJson(value[k])).join(",")+"}";
- return JSON.stringify(value);
-}
 app.post("/api/webhooks/didit",async(req,res)=>{
  const secret=process.env.DIDIT_WEBHOOK_SECRET;
  if(!secret)return res.status(503).json({error:"Verification webhook is not configured."});
- const timestamp=String(req.get("X-Timestamp")||""),signature=String(req.get("X-Signature-V2")||"");
- if(!/^\d+$/.test(timestamp)||Math.abs(Date.now()/1000-Number(timestamp))>300)return res.status(401).json({error:"Stale Didit webhook."});
- const expected=crypto.createHmac("sha256",secret).update(canonicalDiditJson(req.body)).digest("hex");
- const a=Buffer.from(expected,"hex"),b=Buffer.from(signature,"hex");
- if(a.length!==b.length||!crypto.timingSafeEqual(a,b))return res.status(401).json({error:"Invalid Didit webhook signature."});
+ const signature=String(req.get("X-Signature-V2")||""),previousSignature=String(req.get("X-Signature-V2-Previous")||"");
+ const verification=verifyDiditWebhook({body:req.body,timestamp:req.get("X-Timestamp"),signature,previousSignature,secret,previousSecret:process.env.DIDIT_WEBHOOK_SECRET_PREVIOUS});
+ if(!verification.valid)return res.status(401).json({error:verification.reason==="stale"||verification.reason==="timestamp"?"Stale or invalid Didit webhook timestamp.":"Invalid Didit webhook signature."});
  const event=req.body||{};
  if(event.webhook_type!=="status.updated"||!event.event_id||!event.session_id)return res.status(200).json({received:true,ignored:true});
  const apiKey=process.env.DIDIT_API_KEY;
@@ -1684,20 +1697,20 @@ app.post("/api/webhooks/didit",async(req,res)=>{
   const lookup=await pool.query("SELECT id,member_id FROM verification_requests WHERE didit_session_id=$1",[String(event.session_id)]);
   if(!lookup.rowCount)return res.status(200).json({received:true,ignored:true});
   if(String(event.vendor_data||"")!==String(lookup.rows[0].member_id))return res.status(401).json({error:"Verification session owner mismatch."});
-  const decisionResponse=await fetch("https://verification.didit.me/v3/session/"+encodeURIComponent(event.session_id)+"/decision/",{headers:{"x-api-key":apiKey}});
-  if(!decisionResponse.ok)throw Error("Could not retrieve the current Didit decision ("+decisionResponse.status+").");
-  const decision=await decisionResponse.json();
+  const decision=await fetchDiditDecision(event.session_id,apiKey);
   const status=String(decision.status||event.status||"");
+  const normalizedStatus=status.toLowerCase();
   const liveness=Array.isArray(decision.liveness_checks)?decision.liveness_checks:[];
   const matches=Array.isArray(decision.face_matches)?decision.face_matches:[];
   const livenessPassed=liveness.length>0&&liveness.every(x=>String(x.status||"").toLowerCase()==="approved");
   const providerFaceMatchPassed=areProviderFaceMatchesApproved(matches);
   const evidence=await pool.query("SELECT (SELECT COUNT(*) FROM verification_evidence_photos WHERE verification_request_id=$1)::int AS photos,(SELECT COUNT(*) FROM didit_verification_jobs WHERE verification_request_id=$1 AND status='approved')::int AS photo_matches,EXISTS(SELECT 1 FROM verification_selfies s JOIN verification_requests v ON v.selfie_storage_key='db-selfie:'||s.id::text WHERE v.id=$1) AS selfie",[lookup.rows[0].id]);
-  const faceMatchPassed=providerFaceMatchPassed&&evidence.rows[0].photo_matches===4;
+  const faceMatchPassed=providerFaceMatchPassed&&evidence.rows[0].photo_matches===5;
+  const approvalPassed=canAcceptDiditDecision({status,sessionKind:decision.session_kind,decisionBy:decision.decision_trace?.decided_by,statusOverride:decision.status_override,checksNotPassed:decision.decision_trace?.checks_not_passed,livenessChecks:liveness,faceMatches:matches,evidencePhotoCount:evidence.rows[0].photos,approvedPhotoMatches:evidence.rows[0].photo_matches,hasSelfie:evidence.rows[0].selfie});
   let nextStatus="pending";
-  if(status==="Approved"&&livenessPassed&&faceMatchPassed&&evidence.rows[0].photos===4&&evidence.rows[0].selfie)nextStatus="approved";
-  else if(["Declined","Abandoned","Expired","Kyc Expired"].includes(status))nextStatus="rejected";
-  else if(status==="In Review"||status==="Awaiting User")nextStatus="reviewing";
+  if(approvalPassed)nextStatus="approved";
+  else if(["declined","abandoned","expired","kyc expired"].includes(normalizedStatus))nextStatus="rejected";
+  else if(normalizedStatus==="in review"||normalizedStatus==="awaiting user")nextStatus="reviewing";
   const client=await pool.connect();
   try{
    await client.query("BEGIN");
@@ -1711,7 +1724,7 @@ app.post("/api/webhooks/didit",async(req,res)=>{
  }catch(e){console.error("Didit webhook processing failed",e.message);return res.status(500).json({error:"Could not process verification decision."});}
 });
 app.get("/api/verification",requireAuth,async(req,res)=>{
- try{const r=await pool.query("SELECT v.id,v.status,v.review_method,v.face_match_passed,v.liveness_passed,v.created_at,v.reviewed_at,(SELECT COUNT(*)::int FROM member_profile_photos p WHERE p.member_id=v.member_id) AS photo_count,(SELECT MAX(created_at) FROM member_profile_photos p WHERE p.member_id=v.member_id) AS latest_photo_at,(CASE WHEN v.review_method='manual' THEN (SELECT COUNT(*)::int FROM verification_evidence_photos p WHERE p.verification_request_id=v.id) ELSE (SELECT COUNT(*)::int FROM didit_verification_jobs j WHERE j.verification_request_id=v.id AND j.status='approved') END) AS matched_photo_count,EXISTS(SELECT 1 FROM verification_selfies s WHERE v.selfie_storage_key='db-selfie:'||s.id::text AND s.member_id=v.member_id) AS has_selfie FROM verification_requests v WHERE v.member_id=$1 ORDER BY v.created_at DESC,v.id DESC LIMIT 1",[req.member.id]);const v=r.rows[0]||null;const verified=!!(v?.status==="approved"&&isMemberVerificationApproved({status:v.status,faceMatchPassed:v.face_match_passed,livenessPassed:v.liveness_passed,photoCount:v.photo_count,verificationAt:v.reviewed_at||v.created_at,latestPhotoAt:v.latest_photo_at})&&Number(v.matched_photo_count)===4&&v.has_selfie===true);res.set("Cache-Control","private, no-store");res.set("Pragma","no-cache");res.json({verification:v,verified})}
+ try{const r=await pool.query("SELECT v.id,v.status,v.review_method,v.face_match_passed,v.liveness_passed,v.created_at,v.reviewed_at,(SELECT COUNT(*)::int FROM member_profile_photos p WHERE p.member_id=v.member_id) AS photo_count,(SELECT MAX(created_at) FROM member_profile_photos p WHERE p.member_id=v.member_id) AS latest_photo_at,(CASE WHEN v.review_method='manual' THEN (SELECT COUNT(*)::int FROM verification_evidence_photos p WHERE p.verification_request_id=v.id) ELSE (SELECT COUNT(*)::int FROM didit_verification_jobs j WHERE j.verification_request_id=v.id AND j.status='approved') END) AS matched_photo_count,EXISTS(SELECT 1 FROM verification_selfies s WHERE v.selfie_storage_key='db-selfie:'||s.id::text AND s.member_id=v.member_id) AS has_selfie FROM verification_requests v WHERE v.member_id=$1 ORDER BY v.created_at DESC,v.id DESC LIMIT 1",[req.member.id]);const v=r.rows[0]||null;const verified=!!(v?.status==="approved"&&isMemberVerificationApproved({status:v.status,faceMatchPassed:v.face_match_passed,livenessPassed:v.liveness_passed,photoCount:v.photo_count,verificationAt:v.reviewed_at||v.created_at,latestPhotoAt:v.latest_photo_at})&&[4,5].includes(Number(v.matched_photo_count))&&v.has_selfie===true);res.set("Cache-Control","private, no-store");res.set("Pragma","no-cache");res.json({verification:v,verified})}
  catch(e){res.status(500).json({error:"Could not load verification status."})}
 });
 app.post("/api/verification",requireAuth,async(req,res)=>{
@@ -1741,7 +1754,7 @@ function liveCallRoom(id){return callRoomName(id);}
 function liveCallService(){
  const {LIVEKIT_URL,LIVEKIT_API_KEY,LIVEKIT_API_SECRET}=process.env;
  if(!LIVEKIT_URL||!LIVEKIT_API_KEY||!LIVEKIT_API_SECRET)return null;
- const serviceUrl=String(LIVEKIT_URL).replace(/^wss:/i,"https:").replace(/^ws:/i,"http:");
+ const serviceUrl=liveKitHttpUrl(LIVEKIT_URL);
  return new RoomServiceClient(serviceUrl,LIVEKIT_API_KEY,LIVEKIT_API_SECRET);
 }
 async function closeLiveCall(id){
@@ -2099,7 +2112,7 @@ app.get("/api/admin/audit",requireAuth,requireAdmin,requireAdminRoles(),async(re
 });
 app.get("/api/admin/verification/:id/photo/:index",requireAuth,requireAdmin,requireAdminRoles("safety"),async(req,res)=>{
  const index=Number(req.params.index);
- if(!Number.isInteger(index)||index<0||index>3)return res.status(400).json({error:"Photo index must be 0–3."});
+ if(!Number.isInteger(index)||index<0||index>4)return res.status(400).json({error:"Photo index must be 0–4."});
  try{
   const r=await pool.query("SELECT content_type,image_data FROM verification_evidence_photos WHERE verification_request_id=$1 AND sort_order=$2",[req.params.id,index]);
   if(!r.rowCount)return res.status(404).json({error:"Private profile photo evidence not found."});
@@ -2135,9 +2148,9 @@ app.post("/api/admin/verification/:id/review",requireAuth,requireAdmin,requireAd
     if(!String(req.body.note||"").trim())return res.status(400).json({error:"A reviewer note is required for manual identity approval."});
     if(!v.has_liveness_video)return res.status(409).json({error:"Manual approval requires the member's private live camera challenge recording."});
     if(!v.reviewer_watched_liveness)return res.status(409).json({error:"Open and watch the private liveness video before approving this member."});
-    if(req.body.confirmFaceMatch!==true||req.body.confirmLiveLiveness!==true)return res.status(400).json({error:"The safety reviewer must explicitly confirm the four-photo face match and observed live challenge."});
-    if(!canApproveVerification({faceMatchPassed:true,livenessPassed:true,approvedPhotoMatches:v.cleared,photoCount:v.photos,hasSelfie:v.has_selfie}))return res.status(400).json({error:"Approval requires a private selfie, exactly four profile photos and a recorded liveness challenge."});
-   }else if(!canApproveVerification({faceMatchPassed:v.face_match_passed,livenessPassed:v.liveness_passed,approvedPhotoMatches:v.cleared,photoCount:v.photos,hasSelfie:v.has_selfie}))return res.status(400).json({error:"Approval requires a private selfie, exactly four profile photos, four approved provider face matches and a passed liveness check."});
+    if(req.body.confirmFaceMatch!==true||req.body.confirmLiveLiveness!==true)return res.status(400).json({error:"The safety reviewer must explicitly confirm the five-photo face match and observed live challenge."});
+    if(!canApproveVerification({faceMatchPassed:true,livenessPassed:true,approvedPhotoMatches:v.cleared,photoCount:v.photos,hasSelfie:v.has_selfie}))return res.status(400).json({error:"Approval requires a private selfie, exactly five profile photos and a recorded liveness challenge."});
+   }else if(!canApproveVerification({faceMatchPassed:v.face_match_passed,livenessPassed:v.liveness_passed,approvedPhotoMatches:v.cleared,photoCount:v.photos,hasSelfie:v.has_selfie}))return res.status(400).json({error:"Approval requires a private selfie, exactly five profile photos, five approved provider face matches and a passed liveness check."});
   }
   const r=await pool.query("UPDATE verification_requests SET status=$1,face_match_passed=CASE WHEN review_method='manual' AND $1='approved' THEN TRUE ELSE face_match_passed END,liveness_passed=CASE WHEN review_method='manual' AND $1='approved' THEN TRUE ELSE liveness_passed END,reviewer_id=$2,reviewer_note=$3,reviewed_at=NOW() WHERE id=$4 RETURNING id,member_id,status,review_method",[req.body.status,req.member.id,String(req.body.note||"").slice(0,500),req.params.id]);
   if(!r.rowCount)return res.status(404).json({error:"Verification request not found."});
