@@ -115,6 +115,9 @@ jobs:
           grep -q 'api/safety/reminder' backend/server.js
           grep -q 'api/admin/2fa/setup' backend/server.js
           grep -q 'api/admin/2fa/verify' backend/server.js
+          grep -q 'integration-combined-results' admin.html
+          grep -q 'Love • Chat • Connect • Belong' admin.html
+          grep -q 'combined.capabilities' admin.html
           grep -q 'api/admin/staff/remove' backend/server.js
           grep -q 'api/admin/reports/:id/review' backend/server.js
           grep -q 'api/admin/members/:id/status' backend/server.js
