@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import { liveKitHttpUrl } from "./livekit-url.js";
 const present = value => typeof value === "string" && value.trim().length > 0;
 const result = (status, detail) => ({ status, detail });
@@ -58,7 +59,19 @@ export async function checkProviderConnections({ env = process.env, fetchImpl = 
         const client = liveKitClientFactory(host, env.LIVEKIT_API_KEY.trim(), env.LIVEKIT_API_SECRET.trim());
         const rooms = await client.listRooms();
         if (!Array.isArray(rooms)) throw new Error("LiveKit returned an unexpected room-service response.");
-        checks.livekit = result("connected", "Room service authenticated; room listing returned successfully.");
+        if (typeof client.createRoom !== "function" || typeof client.deleteRoom !== "function") {
+          throw new Error("LiveKit room create/delete methods are unavailable.");
+        }
+        const probeRoom = "pata-provider-check-" + crypto.randomUUID();
+        let created = false;
+        try {
+          const room = await client.createRoom({ name: probeRoom, emptyTimeout: 60, maxParticipants: 2 });
+          created = true;
+          if (room?.name !== probeRoom) throw new Error("LiveKit did not confirm the temporary probe room.");
+        } finally {
+          if (created) await client.deleteRoom(probeRoom);
+        }
+        checks.livekit = result("connected", "LiveKit authenticated; temporary room creation and cleanup both succeeded.");
       } catch (error) {
         checks.livekit = result("failed", String(error.message || "Room service check failed.").slice(0, 180));
       }
