@@ -77,6 +77,7 @@ jobs:
         run: |
           echo "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/pata-release.jks"
           test -s "$RUNNER_TEMP/pata-release.jks"
+          keytool -list -keystore "$RUNNER_TEMP/pata-release.jks" -storepass "$ANDROID_KEYSTORE_PASSWORD" -alias "$ANDROID_KEY_ALIAS" -keypass "$ANDROID_KEY_PASSWORD" >/dev/null
           python3 - <<'PY'
           from pathlib import Path
           import os
