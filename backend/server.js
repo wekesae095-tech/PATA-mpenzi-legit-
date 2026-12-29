@@ -424,7 +424,7 @@ await pool.query(`
 `);
 
 // Apply upgrades only after every base table exists (safe on a new database).
-ALTER TABLE gift_events ALTER COLUMN live_session_id DROP NOT NULL;
+await pool.query("ALTER TABLE gift_events ALTER COLUMN live_session_id DROP NOT NULL");
 
 await pool.query("ALTER TABLE verification_requests ADD COLUMN IF NOT EXISTS review_method TEXT NOT NULL DEFAULT 'didit'");
 await pool.query("ALTER TABLE wallet_transactions ADD COLUMN IF NOT EXISTS mpesa_checkout_request_id TEXT");
