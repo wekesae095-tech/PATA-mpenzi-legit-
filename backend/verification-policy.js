@@ -4,7 +4,7 @@ export function isMemberVerificationApproved({ status, faceMatchPassed, liveness
   return status === "approved"
     && faceMatchPassed === true
     && livenessPassed === true
-    && [4, 5].includes(Number(photoCount))
+    && Number(photoCount) === 5
     && Number.isFinite(decisionTime)
     && decisionTime >= latestEvidenceTime;
 }
