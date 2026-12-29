@@ -143,6 +143,15 @@ jobs:
           grep -q 'maxlength="105"' index.html
           grep -q 'id="previous-page"' index.html
           grep -q 'id="next-page"' index.html
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          const html = fs.readFileSync('index.html', 'utf8');
+          const accountHandlers = html.match(/\$\("account"\)\.onclick=/g) || [];
+          if (accountHandlers.length !== 1) throw Error('Profile/Wallet button must have exactly one click handler');
+          if (!html.includes('id="logout"') || !html.includes('$("logout").onclick=')) throw Error('Sign-out must be available inside the account menu');
+          if (/\$\("account"\)\.onclick=[^;]*Sign out of Pata Mpenzi Legit/s.test(html)) throw Error('Account button must not be overwritten with sign-out');
+          console.log('Account menu regression checks OK');
+          NODE
           grep -q '/api/safety/reminder' index.html
           grep -q '/api/safety/acknowledge' index.html
           grep -q '/api/subscriptions/intent' index.html
