@@ -2,6 +2,19 @@ name: Build Pata Mpenzi Legit Android APK
 
 on:
   workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - "index.html"
+      - "calls.html"
+      - "admin.html"
+      - "manifest.webmanifest"
+      - "sw.js"
+      - "icons/**"
+      - "package.json"
+      - "package-lock.json"
+      - "capacitor.config.json"
+      - ".github/workflows/android-apk.yml"
   push:
     branches: [main]
     paths:
