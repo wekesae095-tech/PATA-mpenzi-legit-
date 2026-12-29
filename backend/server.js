@@ -1571,6 +1571,7 @@ app.post("/api/verification/photo-check",requireAuth,express.raw({type:["applica
    {name:"user_image",value:selfie,type:"image/jpeg",filename:"live-selfie.jpg"},
    {name:"ref_image",value:photo,type:"image/jpeg",filename:"profile-photo.jpg"},
    {name:"save_api_request",value:"false"},
+   {name:"face_match_score_decline_threshold",value:String(Math.max(0,Math.min(100,Number(process.env.DIDIT_FACE_MATCH_THRESHOLD||70))))},
    {name:"vendor_data",value:req.member.id}
   ],process.env.DIDIT_API_KEY);
   const result=match.face_match||match,status=String(result.status||"").toLowerCase();
@@ -1625,6 +1626,7 @@ app.post("/api/verification/selfie",requireAuth,express.raw({type:["image/jpeg",
      {name:"user_image",value:selfie,type:"image/jpeg",filename:"live-selfie.jpg"},
      {name:"ref_image",value:photo.image_data,type:"image/jpeg",filename:"profile-photo-"+(index+1)+".jpg"},
      {name:"save_api_request",value:"false"},
+   {name:"face_match_score_decline_threshold",value:String(Math.max(0,Math.min(100,Number(process.env.DIDIT_FACE_MATCH_THRESHOLD||70))))},
      {name:"vendor_data",value:req.member.id}
     ],apiKey);
     const result=match.face_match||match;
