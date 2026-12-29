@@ -18,8 +18,12 @@ export function canApproveVerification({ faceMatchPassed, livenessPassed, approv
 }
 
 export function areProviderFaceMatchesApproved(matches) {
+  // The five uploaded profile photos are checked through separate standalone
+  // Didit face-match requests and counted in didit_verification_jobs. A hosted
+  // verification session may return zero or one session-level face match; do
+  // not incorrectly require five session-level results as well. Any result it
+  // does return must still be explicitly approved.
   return Array.isArray(matches)
-    && matches.length === 5
     && matches.every(match => String(match?.status || "").toLowerCase() === "approved");
 }
 
