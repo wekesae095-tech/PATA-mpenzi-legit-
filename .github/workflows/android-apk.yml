@@ -7,6 +7,7 @@ on:
     paths:
       - "index.html"
       - "calls.html"
+      - "live.html"
       - "admin.html"
       - "manifest.webmanifest"
       - "sw.js"
@@ -60,7 +61,7 @@ jobs:
       - name: Prepare mobile web assets
         run: |
           mkdir -p www/icons
-          cp index.html calls.html admin.html manifest.webmanifest sw.js supabase-config.js www/
+          cp index.html calls.html live.html admin.html manifest.webmanifest sw.js supabase-config.js www/
           cp icons/pata-icon.svg www/icons/
 
       - name: Generate Android project
