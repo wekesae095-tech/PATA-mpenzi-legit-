@@ -57,7 +57,7 @@ jobs:
         uses: android-actions/setup-android@v4
 
       - name: Install Capacitor dependencies
-        run: npm ci
+        run: npm install
 
       - name: Prepare mobile web assets
         run: |
