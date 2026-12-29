@@ -106,7 +106,8 @@ jobs:
           grep -q 'This exact photo is already uploaded' backend/server.js
           grep -q 'profilePhotoCount:5' backend/server.js
           grep -q 'evidence.rows\[0\].photo_matches===5' backend/server.js
-          grep -q 'evidence.rows\[0\].photos===5' backend/server.js
+          grep -q 'evidencePhotoCount:evidence.rows[0].photos' backend/server.js
+          grep -q 'approvedPhotoMatches:evidence.rows[0].photo_matches' backend/server.js
           grep -q 'canAcceptDiditDecision' backend/verification-policy.js
           grep -q 'api/gifts/send' backend/server.js
           grep -q 'api/account/export' backend/server.js
