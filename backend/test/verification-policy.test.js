@@ -33,12 +33,13 @@ test("approval requires selfie and all five provider face matches; manual review
   assert.equal(canApproveVerification({ ...valid, hasSelfie: false }), false);
 });
 
-test("Didit decision must contain exactly five explicitly approved face matches", () => {
+test("session-level Didit face matches may be absent or singular; every returned match must pass", () => {
   const approved = Array.from({ length: 5 }, () => ({ status: "Approved" }));
   assert.equal(areProviderFaceMatchesApproved(approved), true);
-  assert.equal(areProviderFaceMatchesApproved([]), false);
-  assert.equal(areProviderFaceMatchesApproved(approved.slice(0, 4)), false);
-  assert.equal(areProviderFaceMatchesApproved([...approved, { status: "Approved" }]), false);
+  assert.equal(areProviderFaceMatchesApproved([]), true);
+  assert.equal(areProviderFaceMatchesApproved([{ status: "Approved" }]), true);
+  assert.equal(areProviderFaceMatchesApproved(approved.slice(0, 4)), true);
+  assert.equal(areProviderFaceMatchesApproved([...approved, { status: "Approved" }]), true);
   assert.equal(areProviderFaceMatchesApproved([{ status: "Approved" }, { status: "Approved" }, { status: "Rejected" }, { status: "Approved" }]), false);
   assert.equal(areProviderFaceMatchesApproved(null), false);
 });
@@ -50,13 +51,15 @@ test("approval uses the final decision time and rejects invalid timestamps", () 
 });
 
 
-test("Didit webhook approval requires five evidence photos and five approved matches", () => {
+test("Didit webhook approval requires five standalone photo checks and permits a normal hosted-session face-match shape", () => {
   const valid = { status: "Approved", sessionKind: "user", decisionBy: "automatic", statusOverride: null, checksNotPassed: [], livenessChecks: [{status:"Approved"}], faceMatches: Array.from({length:5},()=>({status:"Approved"})), evidencePhotoCount:5, approvedPhotoMatches:5, hasSelfie:true };
   assert.equal(canAcceptDiditDecision(valid), true);
   assert.equal(canAcceptDiditDecision({...valid,status:"APPROVED"}), true);
   assert.equal(canAcceptDiditDecision({...valid,evidencePhotoCount:4}), false);
   assert.equal(canAcceptDiditDecision({...valid,approvedPhotoMatches:4}), false);
-  assert.equal(canAcceptDiditDecision({...valid,faceMatches:valid.faceMatches.slice(0,4)}), false);
+  assert.equal(canAcceptDiditDecision({...valid,faceMatches:[]}), true);
+  assert.equal(canAcceptDiditDecision({...valid,faceMatches:[{status:"Approved"}]}), true);
+  assert.equal(canAcceptDiditDecision({...valid,faceMatches:[{status:"Declined"}]}), false);
   assert.equal(canAcceptDiditDecision({...valid,livenessChecks:[]}), false);
   assert.equal(canAcceptDiditDecision({...valid,hasSelfie:false}), false);
   assert.equal(canAcceptDiditDecision({...valid,status:"In Review"}), false);
