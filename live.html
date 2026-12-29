@@ -57,7 +57,8 @@ button.primary,.btn.primary,button[type=submit]{background:linear-gradient(120de
 import { Room, RoomEvent, createLocalTracks } from "https://esm.sh/livekit-client@2.13.3";
 const API="https://pata-mpenzi-api.onrender.com";
 const $=id=>document.getElementById(id);
-let liveRoom=null,activeRoomId=null,activeRole=null,localTracks=[],voiceRecorder=null,voiceStream=null,voiceTimer=null;\nconst voiceObjectUrls = new Set();
+let liveRoom=null,activeRoomId=null,activeRole=null,localTracks=[],voiceRecorder=null,voiceStream=null,voiceTimer=null;
+const voiceObjectUrls = new Set();
 const requestedRoom=new URLSearchParams(location.search).get("room");
 if(requestedRoom==="night")$("room-type").value="night";
 
@@ -72,7 +73,19 @@ async function api(path,body){
  if(data.sessionToken){localStorage.setItem("pata_api_session",data.sessionToken);sessionStorage.removeItem("pata_api_session");}
  return data;
 }
-function clearStage(){ $("stage").replaceChildren(); }\nfunction clearVoicePlayback(){\n for(const url of voiceObjectUrls)URL.revokeObjectURL(url);\n voiceObjectUrls.clear();\n $("live-room-voice-playback")?.replaceChildren();\n}
+function clearStage(){ $("stage").replaceChildren(); }\nfunction clearVoicePlayback(){
+ for(const url of voiceObjectUrls)URL.revokeObjectURL(url);
+ voiceObjectUrls.clear();
+ $("live-room-voice-playback")?.replaceChildren();
+}
+function addVoicePlaybackItem(item){
+ const root=$("live-room-voice-playback");root.prepend(item);
+ while(root.children.length>20){
+  const oldest=root.lastElementChild,audio=oldest?.querySelector("audio"),url=audio?.src;
+  if(url&&voiceObjectUrls.has(url)){URL.revokeObjectURL(url);voiceObjectUrls.delete(url)}
+  oldest?.remove();
+ }
+}
 function addVideo(track,muted=false){
  const el=track.attach();el.autoplay=true;el.playsInline=true;el.muted=muted;
  $("stage").append(el);return el;
@@ -161,7 +174,7 @@ $("live-room-voice-record").addEventListener("click",async()=>{
      await liveRoom.localParticipant.publishData(packet,{reliable:true});
     }
     const localItem=document.createElement("div"),localLabel=document.createElement("b"),localAudio=document.createElement("audio");
-    localItem.className="room";localLabel.textContent="You · voice message";localAudio.controls=true;localAudio.preload="metadata";localAudio.src=URL.createObjectURL(blob);voiceObjectUrls.add(localAudio.src);localItem.append(localLabel,localAudio);$("live-room-voice-playback").prepend(localItem);
+    localItem.className="room";localLabel.textContent="You · voice message";localAudio.controls=true;localAudio.preload="metadata";localAudio.src=URL.createObjectURL(blob);voiceObjectUrls.add(localAudio.src);localItem.append(localLabel,localAudio);addVoicePlaybackItem(localItem);
     state.textContent="Voice message shared with everyone in the room.";
    }catch(e){state.textContent=e.message}
    finally{voiceRecorder=null;button.disabled=false;button.textContent="🎙 Record voice message"}
@@ -201,7 +214,7 @@ async function connectRoom(roomId){
    if(!entry.parts[meta.index]){entry.parts[meta.index]=part;entry.received++;entry.bytes+=part.byteLength}
    if(entry.received===entry.total){
     const blob=new Blob(entry.parts,{type:entry.mime}),audio=document.createElement("audio"),item=document.createElement("div"),label=document.createElement("b");
-    item.className="room";label.textContent=entry.sender+" · voice message";audio.controls=true;audio.preload="metadata";audio.src=URL.createObjectURL(blob);voiceObjectUrls.add(audio.src);audio.addEventListener("ended",()=>{});item.append(label,audio);$("live-room-voice-playback").prepend(item);voiceChunks.delete(meta.id);
+    item.className="room";label.textContent=entry.sender+" · voice message";audio.controls=true;audio.preload="metadata";audio.src=URL.createObjectURL(blob);voiceObjectUrls.add(audio.src);audio.addEventListener("ended",()=>{});item.append(label,audio);addVoicePlaybackItem(item);voiceChunks.delete(meta.id);
    }
   }catch{}
  });
