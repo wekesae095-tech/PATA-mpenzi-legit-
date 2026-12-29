@@ -345,6 +345,16 @@ await pool.query(`
     CHECK(creator_id<>member_id)
   );
   CREATE INDEX IF NOT EXISTS live_stage_invites_member_idx ON live_stage_invites(member_id,status,invited_at DESC);
+   CREATE TABLE IF NOT EXISTS live_stage_voice_notes (
+     id BIGSERIAL PRIMARY KEY,
+     live_session_id UUID NOT NULL REFERENCES live_sessions(id) ON DELETE CASCADE,
+     sender_id UUID NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+     content_type TEXT NOT NULL CHECK(content_type IN ('audio/webm','audio/mp4','audio/ogg')),
+     audio_data BYTEA NOT NULL,
+     duration_ms INTEGER NOT NULL CHECK(duration_ms BETWEEN 1000 AND 45000),
+     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+   );
+   CREATE INDEX IF NOT EXISTS live_stage_voice_notes_room_idx ON live_stage_voice_notes(live_session_id,created_at DESC);
 
   CREATE TABLE IF NOT EXISTS gift_catalog (
     gift_key TEXT PRIMARY KEY, name TEXT NOT NULL, price_kes INTEGER NOT NULL CHECK(price_kes > 0), creator_share_kes INTEGER NOT NULL CHECK(creator_share_kes >= 0),
@@ -1502,6 +1512,9 @@ app.post("/api/live/rooms/:id/stage/:memberId/remove",requireAuth,requireMemberV
  }catch(e){console.error("live stage remove failed",e.message);res.status(500).json({error:"Could not remove that participant from the stage."})}
 });
 
+app.get("/api/live/rooms/:id/voice-notes",requireAuth,requireMemberVerified,async(req,res)=>{const roomId=String(req.params.id||"");if(!/^[0-9a-f-]{36}$/i.test(roomId))return res.status(400).json({error:"Invalid live room."});try{const access=await pool.query("SELECT (creator_id=$2 OR EXISTS(SELECT 1 FROM live_stage_invites WHERE live_session_id=$1 AND member_id=$2 AND status='accepted')) AS allowed FROM live_sessions WHERE id=$1",[roomId,req.member.id]);if(!access.rowCount||!access.rows[0].allowed)return res.status(403).json({error:"Only the creator and accepted stage guests can access these voice clips."});const r=await pool.query("SELECT id,sender_id,duration_ms,created_at FROM live_stage_voice_notes WHERE live_session_id=$1 ORDER BY created_at DESC LIMIT 30",[roomId]);res.set("Cache-Control","private, no-store");res.json({voiceNotes:r.rows.reverse()})}catch(e){res.status(500).json({error:"Could not load stage voice clips."})}});
+app.post("/api/live/rooms/:id/voice-notes",requireAuth,requireMemberVerified,express.raw({type:["audio/webm","audio/mp4","audio/ogg"],limit:"5mb"}),async(req,res)=>{const roomId=String(req.params.id||""),duration=Number(req.get("X-Audio-Duration-Ms")||0),ct=String(req.get("content-type")||"").split(";")[0].toLowerCase();if(!/^[0-9a-f-]{36}$/i.test(roomId)||!Buffer.isBuffer(req.body)||!req.body.length||req.body.length>5*1024*1024||!["audio/webm","audio/mp4","audio/ogg"].includes(ct)||!Number.isInteger(duration)||duration<1000||duration>45000)return res.status(400).json({error:"Record a supported 1–45 second stage voice clip under 5 MB."});try{const access=await pool.query("SELECT (creator_id=$2 OR EXISTS(SELECT 1 FROM live_stage_invites WHERE live_session_id=$1 AND member_id=$2 AND status='accepted')) AS allowed FROM live_sessions WHERE id=$1 AND status='live'",[roomId,req.member.id]);if(!access.rowCount||!access.rows[0].allowed)return res.status(403).json({error:"Only the creator and accepted stage guests can share a voice clip while the room is live."});const saved=await pool.query("INSERT INTO live_stage_voice_notes(live_session_id,sender_id,content_type,audio_data,duration_ms) VALUES($1,$2,$3,$4,$5) RETURNING id,duration_ms,created_at",[roomId,req.member.id,ct,req.body,duration]);await audit(req.member.id,"live.stage.voice_clip.shared",String(saved.rows[0].id),{roomId,durationMs:duration,bytes:req.body.length,recordsOwnMicrophoneOnly:true});res.status(201).json({voiceNote:saved.rows[0],message:"Your voice clip was shared with the creator and accepted stage guests."})}catch(e){console.error("stage voice clip save failed",e.message);res.status(500).json({error:"Could not save stage voice clip."})}});
+app.get("/api/live/rooms/:id/voice-notes/:noteId/audio",requireAuth,requireMemberVerified,async(req,res)=>{const roomId=String(req.params.id||""),noteId=Number(req.params.noteId);if(!/^[0-9a-f-]{36}$/i.test(roomId)||!Number.isSafeInteger(noteId)||noteId<1)return res.status(400).json({error:"Invalid stage voice clip."});try{const r=await pool.query("SELECT n.content_type,n.audio_data FROM live_stage_voice_notes n JOIN live_sessions s ON s.id=n.live_session_id WHERE n.id=$1 AND n.live_session_id=$2 AND (s.creator_id=$3 OR EXISTS(SELECT 1 FROM live_stage_invites i WHERE i.live_session_id=s.id AND i.member_id=$3 AND i.status='accepted'))",[noteId,roomId,req.member.id]);if(!r.rowCount)return res.status(404).json({error:"Stage voice clip not found or access is restricted."});res.set("Content-Type",r.rows[0].content_type).set("Cache-Control","private, no-store").set("X-Content-Type-Options","nosniff").send(r.rows[0].audio_data)}catch(e){res.status(500).json({error:"Could not load stage voice clip."})}});
 app.post("/api/live/rooms/:id/token",requireAuth,requireMemberVerified,async(req,res)=>{
  const roomId=String(req.params.id||"");
  if(!/^[0-9a-f-]{36}$/i.test(roomId))return res.status(400).json({error:"Invalid live room."});
