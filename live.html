@@ -57,7 +57,7 @@ button.primary,.btn.primary,button[type=submit]{background:linear-gradient(120de
 import { Room, RoomEvent, createLocalTracks } from "https://esm.sh/livekit-client@2.13.3";
 const API="https://pata-mpenzi-api.onrender.com";
 const $=id=>document.getElementById(id);
-let liveRoom=null,activeRoomId=null,activeRole=null,activeRoomCreatorId=null,activeRoomType="live",localTracks=[],voiceRecorder=null,voiceStream=null,voiceTimer=null;
+let liveRoom=null,activeRoomId=null,activeRole=null,activeRoomType="live",localTracks=[],voiceRecorder=null,voiceStream=null,voiceTimer=null;
 const voiceObjectUrls = new Set();
 const livePassPackages={live:{creator:[["live_creator_50m","50 minutes · KSh 169"],["live_creator_90m","1 hour 30 minutes · KSh 349"],["live_creator_2h","2 hours · KSh 579"],["live_creator_3h","3 hours · KSh 739"],["live_creator_5h","5 hours · KSh 969"],["live_creator_12h","12 hours · KSh 1,519"],["live_creator_24h","24 hours · KSh 3,129"]],viewer:[["live_viewer_45m","45 minutes · KSh 149"],["live_viewer_1h","1 hour · KSh 337"],["live_viewer_115m","1 hour 55 minutes · KSh 549"],["live_viewer_3h","3 hours · KSh 719"],["live_viewer_24h","24 hours · KSh 3,029"]]},night:{creator:[["night_creator_1h","1 hour · KSh 200"],["night_creator_2h","2 hours · KSh 450"],["night_creator_full","Full session · KSh 800"]],viewer:[["night_viewer_50m","50 minutes · KSh 150"],["night_viewer_3h","3 hours · KSh 400"],["night_viewer_full","Full session · KSh 700"]]}};function updatePassPackages(){const select=$("pass-package");select.replaceChildren();for(const [key,label] of livePassPackages[$("pass-room").value][$("pass-role").value]){const option=document.createElement("option");option.value=key;option.textContent=label;select.append(option)}}
 const requestedRoom=new URLSearchParams(location.search).get("room");
@@ -189,7 +189,7 @@ $("guest-search-btn").addEventListener("click",searchStageMembers);
 $("guest-search").addEventListener("keydown",e=>{if(e.key==="Enter")searchStageMembers()});
 
 async function connectRoom(roomId,roomInfo=null){
- await disconnectRoom();activeRoomCreatorId=roomInfo?.creator_id||roomInfo?.creatorId||null;activeRoomType=roomInfo?.room_type||roomInfo?.roomType||$("room-type").value;$("media-status").textContent="Authorizing secure media connection…";
+ await disconnectRoom();activeRoomType=roomInfo?.room_type||roomInfo?.roomType||$("room-type").value;$("media-status").textContent="Authorizing secure media connection…";
  const data=await api("/api/live/rooms/"+encodeURIComponent(roomId)+"/token",{});
  liveRoom=new Room({adaptiveStream:true,dynacast:true});activeRoomId=roomId;activeRole=data.role;
  liveRoom.on(RoomEvent.TrackSubscribed,(track)=>{addVideo(track,false);});
@@ -262,7 +262,7 @@ function renderRooms(rooms){
   card.append(title,detail,join);root.append(card);
  }
 }
-$("active-gift-status").textContent=result.message+" · Wallet KSh "+Number(result.walletBalanceKes||0).toLocaleString()}catch(e){$("active-gift-status").textContent=e.message}finally{button.disabled=false}});$("buy-live-pass").addEventListener("click",async()=>{const button=$("buy-live-pass");button.disabled=true;$("pass-payment-status").textContent="Creating secure payment request…";try{const result=await api("/api/live/passes/intent",{packageKey:$("pass-package").value,region:$("pass-region").value,paymentMethod:$("pass-method").value});$("pass-payment-status").textContent=result.message+" Pay KSh "+result.package.priceKes+" to "+result.payment.destination+". Reference: "+result.payment.reference+". Access unlocks after verified confirmation.";await refresh()}catch(e){$("pass-payment-status").textContent=e.message}finally{button.disabled=false}});$("start").addEventListener("click",async()=>{
+$("buy-live-pass").addEventListener("click",async()=>{const button=$("buy-live-pass");button.disabled=true;$("pass-payment-status").textContent="Creating secure payment request…";try{const result=await api("/api/live/passes/intent",{packageKey:$("pass-package").value,region:$("pass-region").value,paymentMethod:$("pass-method").value});$("pass-payment-status").textContent=result.message+" Pay KSh "+result.package.priceKes+" to "+result.payment.destination+". Reference: "+result.payment.reference+". Access unlocks after verified confirmation.";await refresh()}catch(e){$("pass-payment-status").textContent=e.message}finally{button.disabled=false}});$("start").addEventListener("click",async()=>{
  const button=$("start");button.disabled=true;$("creator-status").textContent="Checking verification and creator pass…";
  try{
   const created=await api("/api/live/rooms",{roomType:$("room-type").value});
