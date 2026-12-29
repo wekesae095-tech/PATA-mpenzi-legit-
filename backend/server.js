@@ -144,6 +144,15 @@ await pool.query(`
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     CHECK (age IS NULL OR age BETWEEN 18 AND 99)
   );
+  CREATE TABLE IF NOT EXISTS member_profile_views (
+    viewer_id UUID NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+    profile_id UUID NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+    viewed_on DATE NOT NULL DEFAULT CURRENT_DATE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY(viewer_id,profile_id,viewed_on),
+    CHECK(viewer_id<>profile_id)
+  );
+  CREATE INDEX IF NOT EXISTS member_profile_views_profile_idx ON member_profile_views(profile_id,viewed_on DESC);
   CREATE TABLE IF NOT EXISTS member_likes (
     id BIGSERIAL PRIMARY KEY,
     from_member UUID NOT NULL REFERENCES members(id) ON DELETE CASCADE,
@@ -795,6 +804,45 @@ app.get("/api/discovery", requireAuth,requireMemberVerified, async (req,res) => 
      res.json({profiles:result.rows});
    } catch(e) { console.error("discovery read failed",e.message); res.status(500).json({error:"Could not load people right now."}); }
  });
+app.post("/api/discovery/:id/view",requireAuth,requireMemberVerified,async(req,res)=>{
+ const target=String(req.params.id||"");
+ if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(target)||target===req.member.id)return res.status(400).json({error:"Choose a valid profile."});
+ try{
+  const eligible=await pool.query("SELECT 1 FROM members m JOIN member_profiles p ON p.member_id=m.id JOIN LATERAL(SELECT status,face_match_passed,liveness_passed,selfie_storage_key FROM verification_requests WHERE member_id=m.id ORDER BY created_at DESC,id DESC LIMIT 1) v ON TRUE WHERE m.id=$1 AND m.status='active' AND m.age_confirmed=TRUE AND p.display_name<>'' AND p.age>=18 AND p.public_consent=TRUE AND p.rules_consent=TRUE AND v.status='approved' AND v.face_match_passed=TRUE AND v.liveness_passed=TRUE AND (SELECT COUNT(*) FROM member_profile_photos ph WHERE ph.member_id=m.id)=5 AND EXISTS(SELECT 1 FROM verification_selfies vs WHERE vs.member_id=m.id AND v.selfie_storage_key='db-selfie:'||vs.id::text) AND NOT EXISTS(SELECT 1 FROM member_blocks bl WHERE (bl.blocker_id=$2 AND bl.blocked_id=m.id) OR (bl.blocker_id=m.id AND bl.blocked_id=$2))",[target,req.member.id]);
+  if(!eligible.rowCount)return res.status(404).json({error:"This profile is not available."});
+  await pool.query("INSERT INTO member_profile_views(viewer_id,profile_id) VALUES($1,$2) ON CONFLICT(viewer_id,profile_id,viewed_on) DO NOTHING",[req.member.id,target]);
+  res.status(201).json({recorded:true});
+ }catch(e){console.error("profile view tracking failed",e.message);res.status(500).json({error:"Could not record this profile view."})}
+});
+app.get("/api/leaderboards",requireAuth,requireMemberVerified,async(req,res)=>{
+ const scope=["all","live","night"].includes(String(req.query.scope||"all"))?String(req.query.scope||"all"):"all";
+ const days=String(req.query.period||"7d")==="30d"?30:7;
+ try{
+  const [people,gifts]=await Promise.all([
+   pool.query(\`SELECT p.member_id AS id,p.display_name,p.city,p.country,
+      COALESCE(v.views,0)::int AS profile_views,COALESCE(g.gifts,0)::int AS gifts_received,COALESCE(g.value_kes,0)::bigint AS gift_value_kes,
+      ARRAY(SELECT ph.id FROM member_profile_photos ph WHERE ph.member_id=p.member_id ORDER BY ph.sort_order,ph.created_at LIMIT 1) AS photo_ids
+     FROM member_profiles p JOIN members m ON m.id=p.member_id
+     JOIN LATERAL(SELECT status,face_match_passed,liveness_passed,selfie_storage_key FROM verification_requests WHERE member_id=p.member_id ORDER BY created_at DESC,id DESC LIMIT 1) vr ON TRUE
+     LEFT JOIN LATERAL(SELECT COUNT(*)::int AS views FROM member_profile_views pv WHERE pv.profile_id=p.member_id AND pv.viewed_on>=CURRENT_DATE-($2::int-1)) v ON TRUE
+     LEFT JOIN LATERAL(SELECT COUNT(*)::int AS gifts,COALESCE(SUM(ge.price_kes),0)::bigint AS value_kes FROM gift_events ge LEFT JOIN live_sessions ls ON ls.id=ge.live_session_id WHERE ge.creator_id=p.member_id AND ge.created_at>=NOW()-($2::int*INTERVAL '1 day') AND ($1='all' OR ls.room_type=$1)) g ON TRUE
+     WHERE m.status='active' AND m.age_confirmed=TRUE AND p.display_name<>'' AND p.age>=18 AND p.public_consent=TRUE AND p.rules_consent=TRUE
+      AND vr.status='approved' AND vr.face_match_passed=TRUE AND vr.liveness_passed=TRUE
+      AND (SELECT COUNT(*) FROM member_profile_photos ph WHERE ph.member_id=p.member_id)=5
+      AND EXISTS(SELECT 1 FROM verification_selfies vs WHERE vs.member_id=p.member_id AND vr.selfie_storage_key='db-selfie:'||vs.id::text)
+      AND NOT EXISTS(SELECT 1 FROM member_blocks bl WHERE (bl.blocker_id=$3 AND bl.blocked_id=p.member_id) OR (bl.blocker_id=p.member_id AND bl.blocked_id=$3))
+     ORDER BY profile_views DESC,gifts_received DESC,gift_value_kes DESC,p.updated_at DESC LIMIT 10\`,[scope,days,req.member.id]),
+   pool.query(\`SELECT gc.gift_key,gc.name,gc.price_kes,gc.night_only,COUNT(ge.id)::int AS quantity,COALESCE(SUM(ge.price_kes),0)::bigint AS total_value_kes
+     FROM gift_catalog gc LEFT JOIN gift_events ge ON ge.gift_key=gc.gift_key AND ge.created_at>=NOW()-($2::int*INTERVAL '1 day')
+     LEFT JOIN live_sessions ls ON ls.id=ge.live_session_id AND ($1='all' OR ls.room_type=$1)
+     WHERE gc.enabled=TRUE AND ($1='all' OR ($1='night' AND gc.night_only=TRUE) OR ($1='live' AND gc.night_only=FALSE))
+       AND ($1='all' OR ge.id IS NULL OR ls.room_type=$1)
+     GROUP BY gc.gift_key,gc.name,gc.price_kes,gc.night_only
+     ORDER BY quantity DESC,total_value_kes DESC,gc.price_kes DESC LIMIT 10\`,[scope,days])
+  ]);
+  res.json({scope,period:days+"d",people:people.rows,gifts:gifts.rows,updatedAt:new Date().toISOString()});
+ }catch(e){console.error("leaderboard read failed",e.message);res.status(500).json({error:"Could not load rankings right now."})}
+});
 app.post("/api/likes", requireAuth,requireMemberVerified, async (req,res) => {
   const target=String(req.body?.memberId||"");
   if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(target) || target===req.member.id)
