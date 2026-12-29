@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { buildMpesaStkPushPayload } from "../mpesa-stk-payload.js";
 
 const base = {
-  storeNumber: "123456",
+  storeNumber: "1468714",
   tillNumber: "1951587",
   passkey: "test-passkey",
   timestamp: "20261229091530",
@@ -15,7 +15,7 @@ const base = {
 
 test("builds a valid Buy Goods STK payload for the configured Till", () => {
   const payload = buildMpesaStkPushPayload(base);
-  assert.equal(payload.BusinessShortCode, "123456");
+  assert.equal(payload.BusinessShortCode, "1468714");
   assert.equal(payload.PartyB, "1951587");
   assert.equal(payload.TransactionType, "CustomerBuyGoodsOnline");
   assert.equal(payload.PartyA, "254712345678");
@@ -23,7 +23,7 @@ test("builds a valid Buy Goods STK payload for the configured Till", () => {
   assert.equal(payload.AccountReference, "P12345");
   assert.ok(payload.TransactionDesc.length <= 13);
   assert.equal(payload.CallBackURL.startsWith("https://"), true);
-  assert.equal(Buffer.from(payload.Password, "base64").toString(), "123456test-passkey20261229091530");
+  assert.equal(Buffer.from(payload.Password, "base64").toString(), "1468714test-passkey20261229091530");
 });
 
 test("rejects missing store number, invalid Till, insecure callback and invalid amount", () => {
