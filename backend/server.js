@@ -13,6 +13,7 @@ import { isValidRecipientId, normalizeMessageBody } from "./message-policy.js";
 import { AccessToken, RoomServiceClient } from "livekit-server-sdk";
 import { liveKitHttpUrl } from "./livekit-url.js";
 import { normalizeMpesaPhone, isMatchingMpesaStkSuccess, isMatchingMpesaStkQuery } from "./mpesa.js";
+import { buildMpesaStkPushPayload } from "./mpesa-stk-payload.js";
 import { supportRisk } from "./support-policy.js";
 import { supportAssistantReply, isSupportAIConfigured } from "./support-assistant.js";
 import { isMemberVerificationApproved, canApproveVerification, areProviderFaceMatchesApproved, canAcceptDiditDecision } from "./verification-policy.js";
@@ -1107,8 +1108,9 @@ app.post("/api/payments/mpesa/stk-push",requireAuth,async(req,res)=>{
   await db.query("COMMIT");
  }catch(e){await db.query("ROLLBACK").catch(()=>{});console.error("M-Pesa payment intent failed",e.message);return res.status(500).json({error:"Could not create M-Pesa payment request."});}finally{db.release();}
  try{
-  const {token,base}=await mpesaAccessToken(),timestamp=mpesaTimestamp(),password=Buffer.from(shortcode+passkey+timestamp).toString("base64");
-  const response=await fetch(base+"/mpesa/stkpush/v1/processrequest",{method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},body:JSON.stringify({BusinessShortCode:shortcode,Password:password,Timestamp:timestamp,TransactionType:"CustomerBuyGoodsOnline",Amount:Number(tx.rows[0].amount_kes),PartyA:phone,PartyB:tillNumber,PhoneNumber:phone,CallBackURL:callback,AccountReference:("PATA"+tx.rows[0].id).slice(0,12),TransactionDesc:"Pata payment"})});
+  const {token,base}=await mpesaAccessToken(),timestamp=mpesaTimestamp();
+  const payload=buildMpesaStkPushPayload({storeNumber:shortcode,tillNumber,passkey,timestamp,phoneNumber:phone,amountKes:tx.rows[0].amount_kes,callbackUrl:callback,transactionId:tx.rows[0].id,description:"Pata payment"});
+  const response=await fetch(base+"/mpesa/stkpush/v1/processrequest",{method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},body:JSON.stringify(payload),signal:AbortSignal.timeout(15000)});
   const data=await response.json().catch(()=>({}));
   if(!response.ok||data.ResponseCode!=="0"||!data.CheckoutRequestID)throw Error(data.errorMessage||data.ResponseDescription||"Safaricom did not accept the STK Push request.");
   await pool.query("UPDATE wallet_transactions SET mpesa_checkout_request_id=$1,mpesa_merchant_request_id=$2 WHERE id=$3",[data.CheckoutRequestID,data.MerchantRequestID,tx.rows[0].id]);
@@ -1137,8 +1139,9 @@ app.post("/api/payments/mpesa/stk-push-transaction",requireAuth,async(req,res)=>
   if(!order.rowCount)return res.status(409).json({error:"No pending Live/Night pass is attached to this payment."});
  }
  try{
-  const {token,base}=await mpesaAccessToken(),timestamp=mpesaTimestamp(),password=Buffer.from(shortcode+passkey+timestamp).toString("base64");
-  const response=await fetch(base+"/mpesa/stkpush/v1/processrequest",{method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},body:JSON.stringify({BusinessShortCode:shortcode,Password:password,Timestamp:timestamp,TransactionType:"CustomerBuyGoodsOnline",Amount:Number(tx.rows[0].amount_kes),PartyA:phone,PartyB:tillNumber,PhoneNumber:phone,CallBackURL:callback,AccountReference:("PATA"+transactionId).slice(0,12),TransactionDesc:tx.rows[0].kind==="deposit"?"Pata wallet":"Pata live pass"})});
+  const {token,base}=await mpesaAccessToken(),timestamp=mpesaTimestamp();
+  const payload=buildMpesaStkPushPayload({storeNumber:shortcode,tillNumber,passkey,timestamp,phoneNumber:phone,amountKes:tx.rows[0].amount_kes,callbackUrl:callback,transactionId,description:tx.rows[0].kind==="deposit"?"Pata wallet":"Pata live"});
+  const response=await fetch(base+"/mpesa/stkpush/v1/processrequest",{method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},body:JSON.stringify(payload),signal:AbortSignal.timeout(15000)});
   const data=await response.json().catch(()=>({}));
   if(!response.ok||data.ResponseCode!=="0"||!data.CheckoutRequestID)throw Error(data.errorMessage||data.ResponseDescription||"Safaricom did not accept the STK Push request.");
   const updated=await pool.query("UPDATE wallet_transactions SET mpesa_checkout_request_id=$1,mpesa_merchant_request_id=$2,mpesa_phone_number=$3 WHERE id=$4 AND member_id=$5 AND status='pending' AND mpesa_checkout_request_id IS NULL RETURNING id",[data.CheckoutRequestID,data.MerchantRequestID,phone,transactionId,req.member.id]);
