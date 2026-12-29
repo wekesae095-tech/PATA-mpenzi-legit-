@@ -125,7 +125,7 @@ export async function checkProviderConnections({ env = process.env, fetchImpl = 
           try { const callback = new URL(String(env.MPESA_CALLBACK_URL || "")); return callback.protocol === "https:"; }
           catch { return false; }
         })();
-        const stkFieldsPresent = [env.MPESA_PASSKEY, env.MPESA_SHORTCODE, env.MPESA_STORE_NUMBER].every(present) && callbackIsSecure;
+        const stkFieldsPresent = [env.MPESA_PASSKEY, env.MPESA_STORE_NUMBER].every(present) && callbackIsSecure;
         const productionMode = mpesaMode === "production";
         checks.mpesa = result(
           stkFieldsPresent && productionMode ? "authenticated_ready_for_production_review" : "authenticated_incomplete",
