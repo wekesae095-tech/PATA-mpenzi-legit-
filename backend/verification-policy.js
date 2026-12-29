@@ -22,3 +22,14 @@ export function areProviderFaceMatchesApproved(matches) {
     && matches.length === 5
     && matches.every(match => String(match?.status || "").toLowerCase() === "approved");
 }
+
+export function canAcceptDiditDecision({ status, livenessChecks, faceMatches, evidencePhotoCount, approvedPhotoMatches, hasSelfie }) {
+  return String(status || "").toLowerCase() === "approved"
+    && Array.isArray(livenessChecks)
+    && livenessChecks.length > 0
+    && livenessChecks.every(check => String(check?.status || "").toLowerCase() === "approved")
+    && areProviderFaceMatchesApproved(faceMatches)
+    && Number(evidencePhotoCount) === 5
+    && Number(approvedPhotoMatches) === 5
+    && hasSelfie === true;
+}
