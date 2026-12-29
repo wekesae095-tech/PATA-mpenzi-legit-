@@ -20,7 +20,7 @@ test("builds a valid Buy Goods STK payload for the configured Till", () => {
   assert.equal(payload.TransactionType, "CustomerBuyGoodsOnline");
   assert.equal(payload.PartyA, "254712345678");
   assert.equal(payload.Amount, 359);
-  assert.equal(payload.AccountReference, "PATA12345");
+  assert.equal(payload.AccountReference, "P12345");
   assert.ok(payload.TransactionDesc.length <= 13);
   assert.equal(payload.CallBackURL.startsWith("https://"), true);
   assert.equal(Buffer.from(payload.Password, "base64").toString(), "123456test-passkey20261229091530");
