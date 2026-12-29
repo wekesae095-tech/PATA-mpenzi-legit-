@@ -980,7 +980,7 @@ app.post("/api/admin/integrations/check",requireAuth,requireAdmin,requireAdminRo
  }
 });
 const AFRICAN_COUNTRY_NAMES=new Set(["algeria","angola","benin","botswana","burkina faso","burundi","cabo verde","cape verde","cameroon","central african republic","chad","comoros","democratic republic of the congo","dr congo","republic of the congo","cote d'ivoire","côte d’ivoire","ivory coast","djibouti","egypt","equatorial guinea","eritrea","eswatini","swaziland","ethiopia","gabon","gambia","ghana","guinea","guinea-bissau","kenya","lesotho","liberia","libya","madagascar","malawi","mali","mauritania","mauritius","morocco","mozambique","namibia","niger","nigeria","rwanda","sao tome and principe","senegal","seychelles","sierra leone","somalia","south africa","south sudan","sudan","tanzania","togo","tunisia","uganda","zambia","zimbabwe","western sahara","ke","ng","za","ug","tz","rw","et","gh","eg","sn","cm","zm","zw","mw","mz","bw","na","ls","sz","mg","mu","sc","so","ss","sd","ly","tn","ma","dz","ao","cd","cg","ci","bf","bj","tg","sl","lr","gn","gw","gm","cv","st","km","dj","er","cf","td","ga","gq","ne","ml","mr"]);
-function isAfricanCountryName(country){const normalized=String(country||"").trim().toLowerCase().replace(/\\s+/g," ");return !normalized||AFRICAN_COUNTRY_NAMES.has(normalized)}
+function isAfricanCountryName(country){const normalized=String(country||"").trim().toLowerCase().replace(/\s+/g," ");return !normalized||AFRICAN_COUNTRY_NAMES.has(normalized)}
 const PLAN_RULES={
   africa_6h:{price:359,hours:6,messages:15,voice:7,video:5},
   africa_24h:{price:679,hours:24,messages:25,voice:10,video:5},
