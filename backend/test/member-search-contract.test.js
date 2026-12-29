@@ -43,11 +43,15 @@ test("Discovery and Live search only return verified, public, unblocked adults",
   }
 });
 
-test("Discovery and Live pages expose search controls and submit on Enter", () => {
+test("Discovery and Live pages expose search controls, keyboard submit and useful location results", () => {
+  const live = routeSource('app.get("/api/live/members/search"', 'app.get("/api/live/invites/me"');
   assert.match(discoveryUi, /id="discovery-search"/);
-  assert.match(discoveryUi, /\/api\/discovery/);
-  assert.match(discoveryUi, /e\.key==="Enter"\)loadDiscovery\(\)/);
+  assert.match(discoveryUi, /\\/api\\/discovery/);
+  assert.match(discoveryUi, /e\\.key==="Enter"\\)loadDiscovery\\(\\)/);
   assert.match(liveUi, /id="guest-search"/);
-  assert.match(liveUi, /\/api\/live\/members\/search\?q=/);
-  assert.match(liveUi, /e\.key==="Enter"\)searchStageMembers\(\)/);
+  assert.match(liveUi, /Search name, town, region or country/);
+  assert.match(liveUi, /\\/api\\/live\\/members\\/search\\?q=/);
+  assert.match(liveUi, /e\\.key==="Enter"\\)searchStageMembers\\(\\)/);
+  assert.match(live, /SELECT p\\.member_id AS id,p\\.display_name,p\\.city,p\\.region,p\\.country/);
+  assert.match(liveUi, /member\\.city,member\\.region,member\\.country/);
 });
