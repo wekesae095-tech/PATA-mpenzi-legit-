@@ -177,21 +177,31 @@ async function connectRoom(roomId){
  const data=await api("/api/live/rooms/"+encodeURIComponent(roomId)+"/token",{});
  liveRoom=new Room({adaptiveStream:true,dynacast:true});activeRoomId=roomId;activeRole=data.role;
  liveRoom.on(RoomEvent.TrackSubscribed,(track)=>{addVideo(track,false);});
- const voiceChunks=new Map();
+ const voiceChunks=new Map(),voiceObjectUrls=new Set();
+ const voiceMimeTypes=new Set(["audio/webm","audio/webm;codecs=opus","audio/mp4","audio/ogg"]);
+ function expireVoiceChunks(){const now=Date.now();for(const [id,entry] of voiceChunks){if(now-entry.createdAt>20000)voiceChunks.delete(id)}}
  liveRoom.on(RoomEvent.DataReceived,(payload,participant)=>{
   try{
    const bytes=payload instanceof Uint8Array?payload:new Uint8Array(payload);
-   if(bytes.length<8)return;
+   if(bytes.byteLength<8||bytes.byteLength>10000)return;
    const headerLength=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength).getUint32(0);
-   if(headerLength<1||headerLength>2048||headerLength+4>=bytes.length)return;
-   const meta=JSON.parse(new TextDecoder().decode(bytes.slice(4,4+headerLength)));
-   if(meta.type!=="voice_chunk"||!Number.isInteger(meta.index)||!Number.isInteger(meta.total)||meta.total<1||meta.total>64)return;
-   const entry=voiceChunks.get(meta.id)||{parts:[],total:meta.total,mime:meta.mime||"audio/webm",sender:participant?.identity||"Member",received:0};
-   if(!entry.parts[meta.index]){entry.parts[meta.index]=bytes.slice(4+headerLength);entry.received++}
-   voiceChunks.set(meta.id,entry);
+   if(headerLength<1||headerLength>1024||headerLength+4>=bytes.byteLength)return;
+   const meta=JSON.parse(new TextDecoder().decode(bytes.subarray(4,4+headerLength)));
+   if(meta.type!=="voice_chunk"||typeof meta.id!=="string"||!/^[0-9a-f-]{36}$/i.test(meta.id)||!Number.isInteger(meta.index)||!Number.isInteger(meta.total)||meta.total<1||meta.total>20||meta.index<0||meta.index>=meta.total||!voiceMimeTypes.has(meta.mime))return;
+   expireVoiceChunks();
+   let entry=voiceChunks.get(meta.id);
+   if(!entry){
+    if(voiceChunks.size>=8)return;
+    entry={parts:new Array(meta.total),total:meta.total,mime:meta.mime,sender:participant?.identity||"Member",received:0,bytes:0,createdAt:Date.now()};
+    voiceChunks.set(meta.id,entry);
+   }
+   if(entry.total!==meta.total||entry.mime!==meta.mime||entry.sender!==(participant?.identity||"Member"))return;
+   const part=bytes.slice(4+headerLength);
+   if(!part.byteLength||entry.bytes+part.byteLength>180000)return;
+   if(!entry.parts[meta.index]){entry.parts[meta.index]=part;entry.received++;entry.bytes+=part.byteLength}
    if(entry.received===entry.total){
     const blob=new Blob(entry.parts,{type:entry.mime}),audio=document.createElement("audio"),item=document.createElement("div"),label=document.createElement("b");
-    item.className="room";label.textContent=entry.sender+" · voice message";audio.controls=true;audio.preload="metadata";audio.src=URL.createObjectURL(blob);item.append(label,audio);$("live-room-voice-playback").prepend(item);voiceChunks.delete(meta.id);
+    item.className="room";label.textContent=entry.sender+" · voice message";audio.controls=true;audio.preload="metadata";audio.src=URL.createObjectURL(blob);voiceObjectUrls.add(audio.src);audio.addEventListener("ended",()=>{});item.append(label,audio);$("live-room-voice-playback").prepend(item);voiceChunks.delete(meta.id);
    }
   }catch{}
  });
