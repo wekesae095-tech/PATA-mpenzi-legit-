@@ -15,8 +15,9 @@ test("new member approval requires five matching photos, liveness and current ev
   assert.equal(isMemberVerificationApproved(complete), true);
   assert.equal(isMemberVerificationApproved({ ...complete, faceMatchPassed: false }), false);
   assert.equal(isMemberVerificationApproved({ ...complete, livenessPassed: false }), false);
-  assert.equal(isMemberVerificationApproved({ ...complete, photoCount: 4 }), true); // legacy approvals remain valid until new evidence is added
+  assert.equal(isMemberVerificationApproved({ ...complete, photoCount: 4 }), false);
   assert.equal(isMemberVerificationApproved({ ...complete, photoCount: 6 }), false);
+  assert.equal(isMemberVerificationApproved({ ...complete, photoCount: 0 }), false);
   assert.equal(isMemberVerificationApproved({ ...complete, status: "pending" }), false);
   assert.equal(isMemberVerificationApproved({ ...complete, latestPhotoAt: "2026-12-22T11:00:00Z" }), false);
   assert.equal(isMemberVerificationApproved({ ...complete, verificationAt: null }), false);
