@@ -24,3 +24,7 @@ test("C2B callback never guesses among multiple matching pending Till purchases"
 test("C2B receipt reference matching also checks payer phone when Safaricom supplies it", () => {
   assert.match(callback, /t\.id=\$1 AND t\.provider='mpesa_till' AND t\.status='pending' AND \(\$2::text IS NULL OR m\.phone_e164=\$2\)/);
 });
+
+test("manual receipt reconciliation checks Safaricom shortcode, not the settlement Till", () => {
+  assert.match(server, /c2b\.rows\[0\]\.business_shortcode\)===String\(process\.env\.MPESA_STORE_NUMBER\|\|""\)/);
+});
