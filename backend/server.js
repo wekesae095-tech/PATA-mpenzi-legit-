@@ -15,6 +15,7 @@ import { normalizeMpesaPhone, isMatchingMpesaStkSuccess, isMatchingMpesaStkQuery
 import { supportRisk } from "./support-policy.js";
 import { supportAssistantReply, isSupportAIConfigured } from "./support-assistant.js";
 import { isMemberVerificationApproved, canApproveVerification, areProviderFaceMatchesApproved } from "./verification-policy.js";
+import { verifyDiditWebhook } from "./didit-webhook.js";
 import { getIntegrationStatus } from "./integration-status.js";
 import { checkProviderConnections } from "./integration-probes.js";
 import { isAllowedAppOrigin } from "./origin-policy.js";
@@ -1671,19 +1672,12 @@ app.get("/api/admin/verification/:id/liveness",requireAuth,requireAdmin,requireA
   res.set("Content-Type",r.rows[0].content_type).set("Cache-Control","private, no-store").set("X-Content-Type-Options","nosniff").send(r.rows[0].video_data);
  }catch(e){res.status(500).json({error:"Could not load private liveness recording."})}
 });
-function canonicalDiditJson(value){
- if(Array.isArray(value))return "["+value.map(canonicalDiditJson).join(",")+"]";
- if(value&&typeof value==="object")return "{"+Object.keys(value).sort().map(k=>JSON.stringify(k)+":"+canonicalDiditJson(value[k])).join(",")+"}";
- return JSON.stringify(value);
-}
 app.post("/api/webhooks/didit",async(req,res)=>{
  const secret=process.env.DIDIT_WEBHOOK_SECRET;
  if(!secret)return res.status(503).json({error:"Verification webhook is not configured."});
- const timestamp=String(req.get("X-Timestamp")||""),signature=String(req.get("X-Signature-V2")||"");
- if(!/^\d+$/.test(timestamp)||Math.abs(Date.now()/1000-Number(timestamp))>300)return res.status(401).json({error:"Stale Didit webhook."});
- const expected=crypto.createHmac("sha256",secret).update(canonicalDiditJson(req.body)).digest("hex");
- const a=Buffer.from(expected,"hex"),b=Buffer.from(signature,"hex");
- if(a.length!==b.length||!crypto.timingSafeEqual(a,b))return res.status(401).json({error:"Invalid Didit webhook signature."});
+ const signature=String(req.get("X-Signature-V2")||""),previousSignature=String(req.get("X-Signature-V2-Previous")||"");
+ const verification=verifyDiditWebhook({body:req.body,timestamp:req.get("X-Timestamp"),signature,previousSignature,secret,previousSecret:process.env.DIDIT_WEBHOOK_SECRET_PREVIOUS});
+ if(!verification.valid)return res.status(401).json({error:verification.reason==="stale"||verification.reason==="timestamp"?"Stale or invalid Didit webhook timestamp.":"Invalid Didit webhook signature."});
  const event=req.body||{};
  if(event.webhook_type!=="status.updated"||!event.event_id||!event.session_id)return res.status(200).json({received:true,ignored:true});
  const apiKey=process.env.DIDIT_API_KEY;
