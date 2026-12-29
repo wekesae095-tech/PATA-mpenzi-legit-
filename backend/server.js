@@ -1701,9 +1701,9 @@ app.post("/api/webhooks/didit",async(req,res)=>{
   const livenessPassed=liveness.length>0&&liveness.every(x=>String(x.status||"").toLowerCase()==="approved");
   const providerFaceMatchPassed=areProviderFaceMatchesApproved(matches);
   const evidence=await pool.query("SELECT (SELECT COUNT(*) FROM verification_evidence_photos WHERE verification_request_id=$1)::int AS photos,(SELECT COUNT(*) FROM didit_verification_jobs WHERE verification_request_id=$1 AND status='approved')::int AS photo_matches,EXISTS(SELECT 1 FROM verification_selfies s JOIN verification_requests v ON v.selfie_storage_key='db-selfie:'||s.id::text WHERE v.id=$1) AS selfie",[lookup.rows[0].id]);
-  const faceMatchPassed=providerFaceMatchPassed&&evidence.rows[0].photo_matches===4;
+  const faceMatchPassed=providerFaceMatchPassed&&evidence.rows[0].photo_matches===5;
   let nextStatus="pending";
-  if(status==="Approved"&&livenessPassed&&faceMatchPassed&&evidence.rows[0].photos===4&&evidence.rows[0].selfie)nextStatus="approved";
+  if(status==="Approved"&&livenessPassed&&faceMatchPassed&&evidence.rows[0].photos===5&&evidence.rows[0].selfie)nextStatus="approved";
   else if(["Declined","Abandoned","Expired","Kyc Expired"].includes(status))nextStatus="rejected";
   else if(status==="In Review"||status==="Awaiting User")nextStatus="reviewing";
   const client=await pool.connect();
