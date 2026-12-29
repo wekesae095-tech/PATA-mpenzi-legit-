@@ -16,6 +16,7 @@ import { supportRisk } from "./support-policy.js";
 import { supportAssistantReply, isSupportAIConfigured } from "./support-assistant.js";
 import { isMemberVerificationApproved, canApproveVerification, areProviderFaceMatchesApproved, canAcceptDiditDecision } from "./verification-policy.js";
 import { verifyDiditWebhook } from "./didit-webhook.js";
+import { fetchDiditDecision } from "./didit-decision-client.js";
 import { getIntegrationStatus } from "./integration-status.js";
 import { checkProviderConnections } from "./integration-probes.js";
 import { isAllowedAppOrigin } from "./origin-policy.js";
@@ -1686,9 +1687,7 @@ app.post("/api/webhooks/didit",async(req,res)=>{
   const lookup=await pool.query("SELECT id,member_id FROM verification_requests WHERE didit_session_id=$1",[String(event.session_id)]);
   if(!lookup.rowCount)return res.status(200).json({received:true,ignored:true});
   if(String(event.vendor_data||"")!==String(lookup.rows[0].member_id))return res.status(401).json({error:"Verification session owner mismatch."});
-  const decisionResponse=await fetch("https://verification.didit.me/v3/session/"+encodeURIComponent(event.session_id)+"/decision/",{headers:{"x-api-key":apiKey}});
-  if(!decisionResponse.ok)throw Error("Could not retrieve the current Didit decision ("+decisionResponse.status+").");
-  const decision=await decisionResponse.json();
+  const decision=await fetchDiditDecision(event.session_id,apiKey);
   const status=String(decision.status||event.status||"");
   const normalizedStatus=status.toLowerCase();
   const liveness=Array.isArray(decision.liveness_checks)?decision.liveness_checks:[];
