@@ -22,7 +22,9 @@ test("all provider probes report connected only after authenticated provider res
       assert.equal(key, "lk-key");
       assert.equal(secret, "lk-secret");
       return [];
-    }
+    },
+    createRoom: async options => ({ name: options.name }),
+    deleteRoom: async () => {}
   });
   const report = await checkProviderConnections({ env, fetchImpl, liveKitClientFactory });
   for (const name of ["didit", "livekit", "ai"]) assert.equal(report.checks[name].status, "connected");
@@ -84,7 +86,7 @@ test("LiveKit rejects insecure or malformed endpoints before authenticating", as
   const report = await checkProviderConnections({
     env: { ...env, LIVEKIT_URL: "http://example.livekit.cloud" },
     fetchImpl: async () => ({ ok: true, json: async () => ({}) }),
-    liveKitClientFactory: () => ({ listRooms: async () => [] })
+    liveKitClientFactory: () => ({ listRooms: async () => [], createRoom: async options => ({name:options.name}), deleteRoom: async () => {} })
   });
   assert.equal(report.checks.livekit.status, "failed");
   assert.match(report.checks.livekit.detail, /secure wss/);
