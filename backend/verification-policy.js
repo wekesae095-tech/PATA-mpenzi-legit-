@@ -23,8 +23,15 @@ export function areProviderFaceMatchesApproved(matches) {
     && matches.every(match => String(match?.status || "").toLowerCase() === "approved");
 }
 
-export function canAcceptDiditDecision({ status, livenessChecks, faceMatches, evidencePhotoCount, approvedPhotoMatches, hasSelfie }) {
+export function canAcceptDiditDecision({ status, sessionKind, decisionBy, statusOverride, checksNotPassed, livenessChecks, faceMatches, evidencePhotoCount, approvedPhotoMatches, hasSelfie }) {
+  // A top-level Approved decision can be manually overridden in Didit. Only
+  // accept a completed automatic USER verification with no failed checks.
   return String(status || "").toLowerCase() === "approved"
+    && sessionKind === "user"
+    && decisionBy === "automatic"
+    && (statusOverride === null || statusOverride === undefined)
+    && Array.isArray(checksNotPassed)
+    && checksNotPassed.length === 0
     && Array.isArray(livenessChecks)
     && livenessChecks.length > 0
     && livenessChecks.every(check => String(check?.status || "").toLowerCase() === "approved")
