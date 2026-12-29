@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { isMemberVerificationApproved, canApproveVerification, areProviderFaceMatchesApproved } from "../verification-policy.js";
+import { isMemberVerificationApproved, canApproveVerification, areProviderFaceMatchesApproved, canAcceptDiditDecision } from "../verification-policy.js";
 
 const complete = {
   status: "approved",
@@ -46,4 +46,16 @@ test("approval uses the final decision time and rejects invalid timestamps", () 
   assert.equal(isMemberVerificationApproved({ ...complete, verificationAt: "not-a-date" }), false);
   assert.equal(isMemberVerificationApproved({ ...complete, verificationAt: "2026-12-22T08:59:59Z" }), false);
   assert.equal(isMemberVerificationApproved({ ...complete, verificationAt: "2026-12-22T11:00:00Z", latestPhotoAt: "2026-12-22T10:00:00Z" }), true);
+});
+
+
+test("Didit webhook approval requires five evidence photos and five approved matches", () => {
+  const valid = { status: "Approved", livenessChecks: [{status:"Approved"}], faceMatches: Array.from({length:5},()=>({status:"Approved"})), evidencePhotoCount:5, approvedPhotoMatches:5, hasSelfie:true };
+  assert.equal(canAcceptDiditDecision(valid), true);
+  assert.equal(canAcceptDiditDecision({...valid,evidencePhotoCount:4}), false);
+  assert.equal(canAcceptDiditDecision({...valid,approvedPhotoMatches:4}), false);
+  assert.equal(canAcceptDiditDecision({...valid,faceMatches:valid.faceMatches.slice(0,4)}), false);
+  assert.equal(canAcceptDiditDecision({...valid,livenessChecks:[]}), false);
+  assert.equal(canAcceptDiditDecision({...valid,hasSelfie:false}), false);
+  assert.equal(canAcceptDiditDecision({...valid,status:"In Review"}), false);
 });
