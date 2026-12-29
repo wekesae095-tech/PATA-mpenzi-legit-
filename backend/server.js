@@ -979,6 +979,8 @@ app.post("/api/admin/integrations/check",requireAuth,requireAdmin,requireAdminRo
   res.status(500).json({error:"Could not complete provider diagnostics."});
  }
 });
+const AFRICAN_COUNTRY_NAMES=new Set(["algeria","angola","benin","botswana","burkina faso","burundi","cabo verde","cape verde","cameroon","central african republic","chad","comoros","democratic republic of the congo","dr congo","republic of the congo","cote d'ivoire","côte d’ivoire","ivory coast","djibouti","egypt","equatorial guinea","eritrea","eswatini","swaziland","ethiopia","gabon","gambia","ghana","guinea","guinea-bissau","kenya","lesotho","liberia","libya","madagascar","malawi","mali","mauritania","mauritius","morocco","mozambique","namibia","niger","nigeria","rwanda","sao tome and principe","senegal","seychelles","sierra leone","somalia","south africa","south sudan","sudan","tanzania","togo","tunisia","uganda","zambia","zimbabwe","western sahara","ke","ng","za","ug","tz","rw","et","gh","eg","sn","cm","zm","zw","mw","mz","bw","na","ls","sz","mg","mu","sc","so","ss","sd","ly","tn","ma","dz","ao","cd","cg","ci","bf","bj","tg","sl","lr","gn","gw","gm","cv","st","km","dj","er","cf","td","ga","gq","ne","ml","mr"]);
+function isAfricanCountryName(country){const normalized=String(country||"").trim().toLowerCase().replace(/\\s+/g," ");return !normalized||AFRICAN_COUNTRY_NAMES.has(normalized)}
 const PLAN_RULES={
   africa_6h:{price:359,hours:6,messages:15,voice:7,video:5},
   africa_24h:{price:679,hours:24,messages:25,voice:10,video:5},
@@ -1033,6 +1035,10 @@ app.post("/api/subscriptions/intent",requireAuth,async(req,res)=>{
   const manualPaymentMethods={till:{provider:"mpesa_till",destination:"1951587"},pochi:{provider:"mpesa_pochi",destination:"0743188689"}};
   const payment=manualPaymentMethods[paymentMethod];
   if(!plan)return res.status(400).json({error:"Choose a valid subscription plan."});
+  if(planKey.startsWith("international_")){
+    try{const region=await pool.query("SELECT country FROM member_profiles WHERE member_id=$1",[req.member.id]);const country=region.rows[0]?.country||"";if(isAfricanCountryName(country))return res.status(403).json({error:"International subscriptions are not available to members whose profile country is in Africa. Choose an Africa package."});}
+    catch(e){console.error("subscription region check failed",e.message);return res.status(503).json({error:"Could not verify your account region. Please try again."});}
+  }
   if(!payment)return res.status(400).json({error:"Choose Buy Goods Till or Pochi la Biashara."});
   const client=await pool.connect();
   try{
