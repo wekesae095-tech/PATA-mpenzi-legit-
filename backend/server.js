@@ -1669,6 +1669,28 @@ app.post("/api/verification/photo-check",requireAuth,express.raw({type:["applica
   return res.json({matched:true,message:"Face match passed."});
  }catch(error){console.error("single profile photo face check failed",error.message);return res.status(502).json({error:"The face-match provider could not check this photo. Please retry; it has not been approved."});}
 });
+app.post("/api/auth/face-verify",requireAuth,authLimiter,requireMemberVerified,express.raw({type:["image/jpeg"],limit:"5mb"}),async(req,res)=>{
+ const selfie=req.body;
+ const isJpeg=Buffer.isBuffer(selfie)&&selfie.length>=100&&selfie.length<=5*1024*1024&&selfie[0]===255&&selfie[1]===216&&selfie[2]===255;
+ if(!isJpeg)return res.status(415).json({error:"Capture a valid JPEG face image smaller than 5 MB."});
+ try{
+  const photos=await pool.query("SELECT content_type,image_data FROM member_profile_photos WHERE member_id=$1 ORDER BY sort_order,created_at LIMIT 5",[req.member.id]);
+  if(photos.rowCount!==5)return res.status(409).json({error:"Face Verify needs the five existing registration photos. No new profile photo was added."});
+  if(photos.rows.some(photo=>photo.content_type!=="image/jpeg"||!Buffer.isBuffer(photo.image_data)||photo.image_data.length<3||photo.image_data[0]!==255||photo.image_data[1]!==216||photo.image_data[2]!==255))return res.status(409).json({error:"Your saved registration photos are not ready for face matching. Please contact support."});
+  if(process.env.AWS_REKOGNITION_ENABLED==="true"){
+   if(!rekognitionClient)return res.status(503).json({error:"Face matching provider is unavailable. Continue using password sign-in."});
+   const matches=await Promise.all(photos.rows.map(async(photo,photoIndex)=>({photoIndex,match:await compareFaceWithRekognition({client:rekognitionClient,sourceBytes:selfie,targetBytes:photo.image_data,threshold:Number(process.env.AWS_FACE_MATCH_THRESHOLD||90)})})));
+   const matched=matches.find(item=>item.match.passed);
+   if(matched){await audit(req.member.id,"account.face_verify.passed",req.member.id,{method:"aws_rekognition",matchedPhotoIndex:matched.photoIndex+1,checkedPhotoCount:5,profilePhotoCount:5});return res.json({matched:true,message:"Face Verify passed."});}
+   await audit(req.member.id,"account.face_verify.failed",req.member.id,{method:"aws_rekognition",checkedPhotoCount:5,profilePhotoCount:5});return res.status(422).json({matched:false,error:"Your live face did not match the saved registration photos."});
+  }
+  if(!process.env.DIDIT_API_KEY)return res.status(503).json({error:"Automatic face matching is not configured. Continue using password sign-in."});
+  const matches=await Promise.all(photos.rows.map(async(photo,photoIndex)=>{const match=await diditPost("face-match",[{name:"user_image",value:selfie,type:"image/jpeg",filename:"optional-face-check.jpg"},{name:"ref_image",value:photo.image_data,type:"image/jpeg",filename:"saved-registration-photo.jpg"},{name:"save_api_request",value:"false"},{name:"face_match_score_decline_threshold",value:String(Math.max(0,Math.min(100,Number(process.env.DIDIT_FACE_MATCH_THRESHOLD||70))))},{name:"vendor_data",value:req.member.id}],process.env.DIDIT_API_KEY);const decision=match.face_match||match;return {photoIndex,approved:String(decision.status||"").toLowerCase()==="approved"};}));
+  const matched=matches.find(item=>item.approved);
+  if(matched){await audit(req.member.id,"account.face_verify.passed",req.member.id,{method:"didit",matchedPhotoIndex:matched.photoIndex+1,checkedPhotoCount:5,profilePhotoCount:5});return res.json({matched:true,message:"Face Verify passed."});}
+  await audit(req.member.id,"account.face_verify.failed",req.member.id,{method:"didit",checkedPhotoCount:5,profilePhotoCount:5});return res.status(422).json({matched:false,error:"Your live face did not match the saved registration photos."});
+ }catch(error){console.error("optional account face verification failed",error.message);return res.status(502).json({error:"The face-match provider could not complete this optional check. Your password sign-in remains active."});}
+});
 app.post("/api/verification/selfie",requireAuth,express.raw({type:["image/jpeg","image/png","image/webp"],limit:"8mb"}),async(req,res)=>{
  if(req.get("X-Biometric-Consent")!=="granted")return res.status(400).json({error:"Please consent to private camera evidence review"});
  const selfie=req.body,ct=String(req.get("content-type")||"").split(";")[0].toLowerCase();
@@ -1701,28 +1723,27 @@ app.post("/api/verification/selfie",requireAuth,express.raw({type:["image/jpeg",
    await db.query("COMMIT");
    return res.status(202).json({verification:{id:vr.rows[0].id,status:"pending",method:"manual"},verified:false,verifiedBadge:false,message:"Your camera selfie and five profile photos were securely submitted for human safety review. An authorised reviewer must compare the photos and observe a live liveness challenge before approval."});
   }
-  const photoMatches=[];
   if(process.env.AWS_REKOGNITION_ENABLED==="true"&&!rekognitionClient){
    await db.query("ROLLBACK");
    return res.status(503).json({error:"Amazon Rekognition is enabled but its client is unavailable. Your account remains unverified."});
   }
-  for(let index=0;index<photos.rows.length;index++){
-   const photo=photos.rows[index];
+  // Compare all five registration photos concurrently so provider latency is bounded by
+  // the slowest comparison rather than the sum of five separate provider round trips.
+  const photoMatches=await Promise.all(photos.rows.map(async(photo,index)=>{
    if(process.env.AWS_REKOGNITION_ENABLED==="true"){
     const result=await compareFaceWithRekognition({client:rekognitionClient,sourceBytes:selfie,targetBytes:photo.image_data,threshold:Number(process.env.AWS_FACE_MATCH_THRESHOLD||90)});
-    photoMatches.push({photoId:photo.id,requestId:null,status:result.passed?"approved":"rejected",score:result.similarity,warnings:result.faceDetected?[]:["No matching face detected"]});
-   }else{
-    const match=await diditPost("face-match",[
-     {name:"user_image",value:selfie,type:"image/jpeg",filename:"live-selfie.jpg"},
-     {name:"ref_image",value:photo.image_data,type:"image/jpeg",filename:"profile-photo-"+(index+1)+".jpg"},
-     {name:"save_api_request",value:"false"},
-   {name:"face_match_score_decline_threshold",value:String(Math.max(0,Math.min(100,Number(process.env.DIDIT_FACE_MATCH_THRESHOLD||70))))},
-     {name:"vendor_data",value:req.member.id}
-    ],apiKey);
-    const result=match.face_match||match;
-    photoMatches.push({photoId:photo.id,requestId:match.request_id||null,status:String(result.status||"").toLowerCase(),score:result.score??null,warnings:result.warnings||[]});
+    return {photoId:photo.id,requestId:null,status:result.passed?"approved":"rejected",score:result.similarity,warnings:result.faceDetected?[]:["No matching face detected"]};
    }
-  }
+   const match=await diditPost("face-match",[
+    {name:"user_image",value:selfie,type:"image/jpeg",filename:"live-selfie.jpg"},
+    {name:"ref_image",value:photo.image_data,type:"image/jpeg",filename:"profile-photo-"+(index+1)+".jpg"},
+    {name:"save_api_request",value:"false"},
+    {name:"face_match_score_decline_threshold",value:String(Math.max(0,Math.min(100,Number(process.env.DIDIT_FACE_MATCH_THRESHOLD||70))))},
+    {name:"vendor_data",value:req.member.id}
+   ],apiKey);
+   const result=match.face_match||match;
+   return {photoId:photo.id,requestId:match.request_id||null,status:String(result.status||"").toLowerCase(),score:result.score??null,warnings:result.warnings||[]};
+  }));
   if(photoMatches.some(x=>x.status!=="approved")){
    await db.query("ROLLBACK");
    return res.status(422).json({error:"One or more profile photos did not pass the automatic face-match check. Upload five clear photos showing only you, then retry.",photoChecks:photoMatches.map(x=>({status:x.status,score:x.score,warnings:x.warnings}))});
