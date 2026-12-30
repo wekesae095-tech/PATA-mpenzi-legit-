@@ -27,7 +27,7 @@ import { SESSION_TTL_SECONDS, SESSION_COOKIE_MAX_AGE_MS } from "./session-policy
 import { createPasswordResetToken, hashPasswordResetToken } from "./password-reset.js";
 import { RekognitionClient } from "@aws-sdk/client-rekognition";
 import { compareFaceWithRekognition } from "./rekognition-face-match.js";
-import { allFiveFaceMatches } from "./face-match-policy.js";
+import { allFiveFaceMatches, hasPassedLiveFaceCheck } from "./face-match-policy.js";
 const rekognitionClient = process.env.AWS_REKOGNITION_ENABLED === "true" ? new RekognitionClient({ region: process.env.AWS_REGION || "ap-south-1" }) : null;
 
 const app = express();
@@ -508,7 +508,7 @@ async function requireMemberVerified(req,res,next){
   const photoCount=Number(result.rows[0]?.photo_count||0);
   if(photoCount!==5)return res.status(403).json({error:"Keep exactly five permanent profile pictures on your account before using member sections.",code:"FIVE_PROFILE_PHOTOS_REQUIRED",requiredPhotos:5,uploadedPhotos:photoCount});
   const session=await pool.query("SELECT face_verified_at FROM auth_sessions WHERE id=$1 AND member_id=$2 AND revoked_at IS NULL",[req.authSessionId,req.member.id]);
-  if(!session.rowCount||!session.rows[0].face_verified_at)return res.status(403).json({error:"Complete the live face scan against all five saved pictures before entering Discovery.",code:"FACE_VERIFICATION_REQUIRED",requiredPhotos:5});
+  if(!hasPassedLiveFaceCheck(session))return res.status(403).json({error:"Complete the live face scan against all five saved pictures before entering Discovery.",code:"FACE_VERIFICATION_REQUIRED",requiredPhotos:5});
   return next();
  }catch(e){console.error("member verification gate failed",e.message);return res.status(503).json({error:"Your profile and live verification status could not be checked. Please try again."})}
 }
