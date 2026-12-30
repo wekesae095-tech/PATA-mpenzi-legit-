@@ -41,6 +41,6 @@ test("manual receipt claims serialize by normalized receipt code before duplicat
 
 test("manual M-Pesa receipt submissions are rate-limited per authenticated member", () => {
   assert.match(server, /const manualReceiptLimiter = rateLimit\(\{ windowMs: 15 \* 60 \* 1000, limit: 8/);
-  assert.match(server, /app\.post\("\/api\/payments\/manual\/receipt",requireAuth,manualReceiptLimiter,async/);
+  assert.match(server, /app\.post\("\/api\/payments\/manual\/receipt",requireAuth,requireMemberVerified,manualReceiptLimiter,async/);
   assert.match(server, /Too many receipt submissions/);
 });
