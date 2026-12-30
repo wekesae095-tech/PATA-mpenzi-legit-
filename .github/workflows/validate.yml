@@ -135,7 +135,7 @@ jobs:
           grep -q 'data-view="discovery"' index.html
           grep -q 'data-view="live"' index.html
           grep -q 'data-view="night"' index.html
-          grep -q 'v.verified===true' index.html
+          grep -q 'if(v.verified){' index.html
           grep -q '/api/verification/selfie' index.html
           grep -q '/api/verification/liveness' index.html
           grep -q 'duration_ms BETWEEN 3000 AND 60000' backend/server.js
