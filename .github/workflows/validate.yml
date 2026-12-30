@@ -138,6 +138,14 @@ jobs:
           grep -q 'v.verified===true' index.html
           grep -q '/api/verification/selfie' index.html
           grep -q '/api/verification/liveness' index.html
+          grep -q '/api/auth/face-verify' index.html
+          grep -Fq 'app.post("/api/auth/face-verify",requireAuth,authLimiter,requireMemberVerified' backend/server.js
+          grep -q 'optionalFaceVerifyPrompt' index.html
+          grep -q 'setTimeout(()=>optionalFaceVerifyPrompt(),250)' index.html
+          grep -q 'elapsed/5000' index.html
+          grep -Fq '},5000);' index.html
+          grep -Fq 'ORDER BY sort_order,created_at LIMIT 5' backend/server.js
+          grep -q 'No new profile photo was added' backend/server.js
           grep -q '/api/profile/photos' index.html
           grep -q '/api/profile",payload' index.html
           grep -q '/api/wallet/deposit/intent' index.html
