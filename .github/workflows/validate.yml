@@ -319,7 +319,7 @@ jobs:
             // isolated backend tests, never against member-facing production storage.
             if (photos.data.photos.length !== 0) throw new Error("Fresh production E2E account unexpectedly has profile photos");
             const discovery = await call("/api/discovery", { token });
-            if (discovery.response.status !== 403 || discovery.data.code !== "MEMBER_VERIFICATION_REQUIRED") throw new Error("Unverified account was not kept behind the verification gate");
+            if (discovery.response.status !== 403 || !["FIVE_PROFILE_PHOTOS_REQUIRED","MEMBER_VERIFICATION_REQUIRED"].includes(discovery.data.code)) throw new Error("Account without five approved access prerequisites was not kept behind its member-access gate");
             let wrongPassword;
             for (let attempt = 0; attempt < 5; attempt++) {
               wrongPassword = await call("/api/auth/login", {
