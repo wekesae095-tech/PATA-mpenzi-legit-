@@ -181,7 +181,7 @@ $("start-liveness").onclick=async()=>{
    if(duration<3000||blob.size<20000){$("verify-status").textContent="No usable recording was captured. Keep your face visible and record for at least 3 seconds, then try again.";$("liveness-capture-screen").classList.remove("is-open");document.body.classList.remove("liveness-capture-active");if(document.fullscreenElement)try{await document.exitFullscreen()}catch{}return}
    try{
     $("verify-status").textContent="Recording captured ("+Math.round(duration/1000)+" seconds). Preparing your face match and photo submission…";
-    pendingVerificationLiveness={blob,type,duration:Math.min(30000,Math.max(3000,duration)),challenge:"Face camera, turn head left and right, then smile"};
+    pendingVerificationLiveness={blob,type,duration:Math.min(60000,Math.max(3000,duration)),challenge:"Face camera, turn head left and right, then smile"};
    }catch(e){pendingVerificationLiveness=null;$("verify-status").textContent="Recording captured, but could not prepare upload: "+e.message}
    finally{const screen=$("liveness-capture-screen");screen.classList.remove("is-open");document.body.classList.remove("liveness-capture-active");if(document.fullscreenElement)try{await document.exitFullscreen()}catch{}$("liveness-live-preview").srcObject=null;if(duration>=3000&&blob.size>=20000&&$("biometric-consent").checked&&mainProfilePhotoUploaded){$("verify-status").textContent="Live capture finished. Checking your face against your main profile photo…";$("capture-selfie").click()}}
   };
@@ -197,8 +197,8 @@ $("start-liveness").onclick=async()=>{
   $("liveness-capture-status").textContent="Recording… follow the instructions until the timer finishes.";
   $("verify-status").textContent="LIVE SCANNER ACTIVE — keep your full face visible and follow the on-screen instructions.";const scanButton=$("start-photo-scan");scanButton.textContent="LIVE SCANNER ACTIVE";
   const started=livenessStart;
-  const progressTimer=setInterval(()=>{if(!recorder||recorder.state!=="recording"){clearInterval(progressTimer);return}const elapsed=Date.now()-started;$("liveness-capture-progress").style.width=Math.min(100,elapsed/5000*100)+"%";$("liveness-capture-status").textContent="Recording · "+Math.max(0,5-Math.floor(elapsed/1000))+" seconds remaining"},200);
-  setTimeout(()=>{clearInterval(progressTimer);if(recorder&&recorder.state==="recording")recorder.stop()},5000);
+  const progressTimer=setInterval(()=>{if(!recorder||recorder.state!=="recording"){clearInterval(progressTimer);return}const elapsed=Date.now()-started;$("liveness-capture-progress").style.width=Math.min(100,elapsed/60000*100)+"%";$("liveness-capture-status").textContent="Recording · "+Math.max(0,60-Math.floor(elapsed/1000))+" seconds remaining"},200);
+  setTimeout(()=>{clearInterval(progressTimer);if(recorder&&recorder.state==="recording")recorder.stop()},60000);
  }catch(e){$("start-liveness").disabled=false;$("stop-liveness").disabled=true;const screen=$("liveness-capture-screen");screen.classList.remove("is-open");document.body.classList.remove("liveness-capture-active");$("liveness-live-preview").srcObject=null;if(document.fullscreenElement)try{await document.exitFullscreen()}catch{}$("verify-status").textContent="Could not start camera recording: "+e.message}
 };
 $("stop-liveness").onclick=()=>{if(recorder&&recorder.state==="recording"){recorder.requestData();recorder.stop()}};
