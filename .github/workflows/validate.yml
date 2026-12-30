@@ -143,16 +143,20 @@ jobs:
           grep -q 'duration>60000' backend/server.js
           grep -q '/api/auth/face-verify' index.html
           grep -Fq 'app.post("/api/auth/face-verify",requireAuth,authLimiter,requireMemberVerified' backend/server.js
-          grep -q 'optionalFaceVerifyPrompt' index.html
+          grep -q 'runMandatoryFaceVerify' index.html
+          ! grep -q 'optionalFaceVerifyPrompt' index.html
+          grep -q 'allFiveFaceMatches' backend/server.js
+          grep -q 'NOT VALID' backend/server.js
+          test -s backend/test/face-match-policy.test.js
           grep -Fq 'r.liveStreaming?.configured===true' index.html
           ! grep -Fq 'JSON.stringify(r).toLowerCase().includes("connected")' index.html
-          grep -q 'setTimeout(()=>optionalFaceVerifyPrompt(),250)' index.html
+          ! grep -q 'setTimeout(()=>optionalFaceVerifyPrompt(),250)' index.html
           grep -q 'elapsed/60000' index.html
           grep -q '60-Math.floor(elapsed/1000)' index.html
           grep -Fq '},60000);' index.html
           grep -Fq 'ORDER BY sort_order,created_at LIMIT 5' backend/server.js
           grep -q 'No new profile photo was added' backend/server.js
-          grep -Fq 'matchedPhotoIndex:matched.photoIndex+1' backend/server.js
+          grep -Fq 'matchedPhotoCount:5' backend/server.js
           grep -Fq 'profilePhotoCount:5' backend/server.js
           grep -Fq 'Promise.all(photos.rows.map' backend/server.js
           grep -Fq '"Verification submission",60000' index.html
