@@ -1681,7 +1681,8 @@ app.post("/api/auth/face-check",requireAuth,faceCheckLimiter,express.raw({type:[
   return res.json({matched:true,message:"Face matched your saved registration photos. No profile photo was added or changed."});
  }catch(error){console.error("optional face check failed",error.message);return res.status(502).json({error:"The face-match provider could not complete this optional check. Your normal password sign-in remains active."});}
 });
-\napp.post("/api/verification/photo-check",requireAuth,express.raw({type:["application/octet-stream"],limit:"16mb"}),async(req,res)=>{
+
+app.post("/api/verification/photo-check",requireAuth,express.raw({type:["application/octet-stream"],limit:"16mb"}),async(req,res)=>{
  const packed=req.body;
  if(!Buffer.isBuffer(packed)||packed.length<12)return res.status(400).json({error:"Send the live selfie and one profile photo for comparison."});
  const selfieLength=packed.readUInt32BE(0);
