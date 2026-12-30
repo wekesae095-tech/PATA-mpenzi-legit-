@@ -139,8 +139,13 @@ $("start-liveness").onclick=async()=>{
     const challenge="Face camera, turn head left and right, then smile";
     const r=await fetch(API+"/api/verification/liveness",{method:"POST",headers:{"Content-Type":type,"Authorization":"Bearer "+token(),"X-Liveness-Challenge":challenge,"X-Liveness-Duration":String(Math.min(30000,Math.max(3000,duration)))},body:blob,credentials:"include"});
     const d=await r.json().catch(()=>({}));
-    if(!r.ok)throw Error(d.error||"Liveness upload failed");
-    $("verify-status").textContent=(d.message||"Liveness evidence uploaded successfully.")+" Your recording preview is shown below.";
+    if(!r.ok){
+     const providerManaged=r.status===409&&/Liveness is handled by your configured verification provider/i.test(String(d.error||""));
+     if(!providerManaged)throw Error(d.error||"Liveness upload failed");
+     $("verify-status").textContent="Camera recording captured and previewed. Your configured verification provider performs the official liveness check; this local preview does not approve your account. Continue the provider verification step.";
+    }else{
+     $("verify-status").textContent=(d.message||"Liveness evidence uploaded successfully.")+" Your recording preview is shown below.";
+    }
    }catch(e){$("verify-status").textContent="Recording captured, but upload failed: "+e.message}
    finally{const screen=$("liveness-capture-screen");screen.classList.remove("is-open");document.body.classList.remove("liveness-capture-active");if(document.fullscreenElement)try{await document.exitFullscreen()}catch{}$("liveness-live-preview").srcObject=null}
   };
