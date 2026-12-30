@@ -1641,7 +1641,46 @@ async function diditPost(path,parts,apiKey){
  if(!response.ok)throw Error(data.detail||data.message||("Didit "+path+" request failed ("+response.status+")"));
  return data;
 }
-app.post("/api/verification/photo-check",requireAuth,express.raw({type:["application/octet-stream"],limit:"16mb"}),async(req,res)=>{
+
+app.post("/api/auth/face-check",requireAuth,express.raw({type:["image/jpeg"],limit:"5mb"}),async(req,res)=>{
+ const selfie=req.body;
+ if(!Buffer.isBuffer(selfie)||selfie.length<100||selfie.length>5*1024*1024||selfie[0]!==255||selfie[1]!==216||selfie[2]!==255)return res.status(415).json({error:"Capture a valid JPEG face image under 5 MB."});
+ try{
+  const verified=await pool.query(`SELECT v.status,v.face_match_passed,v.liveness_passed,COALESCE(v.reviewed_at,v.created_at) AS verification_at,
+   (SELECT COUNT(*)::int FROM member_profile_photos p WHERE p.member_id=v.member_id) AS photo_count,
+   (SELECT MAX(created_at) FROM member_profile_photos p WHERE p.member_id=v.member_id) AS latest_photo_at,
+   (CASE WHEN v.review_method='manual' THEN (SELECT COUNT(*)::int FROM verification_evidence_photos p WHERE p.verification_request_id=v.id) ELSE (SELECT COUNT(*)::int FROM didit_verification_jobs j WHERE j.verification_request_id=v.id AND j.status='approved') END) AS matched_photo_count,
+   EXISTS(SELECT 1 FROM verification_selfies s WHERE v.selfie_storage_key='db-selfie:'||s.id::text AND s.member_id=v.member_id) AS has_selfie
+   FROM verification_requests v WHERE v.member_id=$1 ORDER BY v.created_at DESC,v.id DESC LIMIT 1`,[req.member.id]);
+  const v=verified.rows[0];
+  if(!v||v.status!=="approved"||!isMemberVerificationApproved({status:v.status,faceMatchPassed:v.face_match_passed,livenessPassed:v.liveness_passed,photoCount:v.photo_count,verificationAt:v.verification_at,latestPhotoAt:v.latest_photo_at})||Number(v.matched_photo_count)!==5||v.has_selfie!==true)return res.status(403).json({error:"Optional Face Verify is available after your account's original identity verification is approved."});
+  const photos=await pool.query("SELECT content_type,image_data FROM member_profile_photos WHERE member_id=$1 ORDER BY sort_order,created_at LIMIT 5",[req.member.id]);
+  if(photos.rowCount!==5||photos.rows.some(p=>p.content_type!=="image/jpeg"))return res.status(409).json({error:"Your five saved registration photos are not available for face matching."});
+  let matched=false;
+  for(let index=0;index<photos.rows.length&&!matched;index++){
+   const photo=photos.rows[index];
+   if(process.env.AWS_REKOGNITION_ENABLED==="true"){
+    if(!rekognitionClient)return res.status(503).json({error:"Face matching is configured but the provider is unavailable. Password sign-in remains active."});
+    const result=await compareFaceWithRekognition({client:rekognitionClient,sourceBytes:selfie,targetBytes:photo.image_data,threshold:Number(process.env.AWS_FACE_MATCH_THRESHOLD||90)});
+    matched=result.passed===true;
+   }else{
+    if(!process.env.DIDIT_API_KEY)return res.status(503).json({error:"Optional face matching is not configured. Your normal password sign-in remains active."});
+    const result=await diditPost("face-match",[
+     {name:"user_image",value:selfie,type:"image/jpeg",filename:"optional-face-check.jpg"},
+     {name:"ref_image",value:photo.image_data,type:"image/jpeg",filename:"saved-registration-photo-"+(index+1)+".jpg"},
+     {name:"save_api_request",value:"false"},
+     {name:"face_match_score_decline_threshold",value:String(Math.max(0,Math.min(100,Number(process.env.DIDIT_FACE_MATCH_THRESHOLD||70))))},
+     {name:"vendor_data",value:req.member.id}
+    ],process.env.DIDIT_API_KEY);
+    matched=String((result.face_match||result).status||"").toLowerCase()==="approved";
+   }
+  }
+  if(!matched)return res.status(422).json({matched:false,error:"Your live face did not match the saved registration photos. Your signed-in session is unchanged; you can continue using normal password sign-in."});
+  await audit(req.member.id,"account.optional_face_check.passed",req.member.id,{referencePhotos:5,profilePhotoAdded:false});
+  return res.json({matched:true,message:"Face matched your saved registration photos. No profile photo was added or changed."});
+ }catch(error){console.error("optional face check failed",error.message);return res.status(502).json({error:"The face-match provider could not complete this optional check. Your normal password sign-in remains active."});}
+});
+\napp.post("/api/verification/photo-check",requireAuth,express.raw({type:["application/octet-stream"],limit:"16mb"}),async(req,res)=>{
  const packed=req.body;
  if(!Buffer.isBuffer(packed)||packed.length<12)return res.status(400).json({error:"Send the live selfie and one profile photo for comparison."});
  const selfieLength=packed.readUInt32BE(0);
