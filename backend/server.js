@@ -27,6 +27,7 @@ import { SESSION_TTL_SECONDS, SESSION_COOKIE_MAX_AGE_MS } from "./session-policy
 import { createPasswordResetToken, hashPasswordResetToken } from "./password-reset.js";
 import { RekognitionClient } from "@aws-sdk/client-rekognition";
 import { compareFaceWithRekognition } from "./rekognition-face-match.js";
+import { allFiveFaceMatches } from "./face-match-policy.js";
 const rekognitionClient = process.env.AWS_REKOGNITION_ENABLED === "true" ? new RekognitionClient({ region: process.env.AWS_REGION || "ap-south-1" }) : null;
 
 const app = express();
@@ -1674,15 +1675,17 @@ app.post("/api/auth/face-verify",requireAuth,authLimiter,requireMemberVerified,e
   if(process.env.AWS_REKOGNITION_ENABLED==="true"){
    if(!rekognitionClient)return res.status(503).json({error:"Face matching provider is unavailable. Continue using password sign-in."});
    const matches=await Promise.all(photos.rows.map(async(photo,photoIndex)=>({photoIndex,match:await compareFaceWithRekognition({client:rekognitionClient,sourceBytes:selfie,targetBytes:photo.image_data,threshold:Number(process.env.AWS_FACE_MATCH_THRESHOLD||90)})})));
-   const matched=matches.find(item=>item.match.passed);
-   if(matched){await audit(req.member.id,"account.face_verify.passed",req.member.id,{method:"aws_rekognition",matchedPhotoIndex:matched.photoIndex+1,checkedPhotoCount:5,profilePhotoCount:5});return res.json({matched:true,message:"Face Verify passed."});}
-   await audit(req.member.id,"account.face_verify.failed",req.member.id,{method:"aws_rekognition",checkedPhotoCount:5,profilePhotoCount:5});return res.status(422).json({matched:false,error:"Your live face did not match the saved registration photos."});
+   const passed=allFiveFaceMatches(matches.map(item=>({passed:item.match.passed})));
+   if(passed){await audit(req.member.id,"account.face_verify.passed",req.member.id,{method:"aws_rekognition",checkedPhotoCount:5,matchedPhotoCount:5,profilePhotoCount:5});return res.json({matched:true,checkedPhotoCount:5,message:"Face Verify passed against all five saved pictures."});}
+   const failedPhotoIndexes=matches.filter(item=>!item.match.passed).map(item=>item.photoIndex+1);
+   await audit(req.member.id,"account.face_verify.failed",req.member.id,{method:"aws_rekognition",checkedPhotoCount:5,failedPhotoIndexes,profilePhotoCount:5});return res.status(422).json({matched:false,checkedPhotoCount:5,failedPhotoIndexes,error:"NOT VALID — your live face did not match all five saved registration pictures."});
   }
   if(!process.env.DIDIT_API_KEY)return res.status(503).json({error:"Automatic face matching is not configured. Continue using password sign-in."});
   const matches=await Promise.all(photos.rows.map(async(photo,photoIndex)=>{const match=await diditPost("face-match",[{name:"user_image",value:selfie,type:"image/jpeg",filename:"optional-face-check.jpg"},{name:"ref_image",value:photo.image_data,type:"image/jpeg",filename:"saved-registration-photo.jpg"},{name:"save_api_request",value:"false"},{name:"face_match_score_decline_threshold",value:String(Math.max(0,Math.min(100,Number(process.env.DIDIT_FACE_MATCH_THRESHOLD||70))))},{name:"vendor_data",value:req.member.id}],process.env.DIDIT_API_KEY);const decision=match.face_match||match;return {photoIndex,approved:String(decision.status||"").toLowerCase()==="approved"};}));
-  const matched=matches.find(item=>item.approved);
-  if(matched){await audit(req.member.id,"account.face_verify.passed",req.member.id,{method:"didit",matchedPhotoIndex:matched.photoIndex+1,checkedPhotoCount:5,profilePhotoCount:5});return res.json({matched:true,message:"Face Verify passed."});}
-  await audit(req.member.id,"account.face_verify.failed",req.member.id,{method:"didit",checkedPhotoCount:5,profilePhotoCount:5});return res.status(422).json({matched:false,error:"Your live face did not match the saved registration photos."});
+  const passed=allFiveFaceMatches(matches.map(item=>({passed:item.approved})));
+  if(passed){await audit(req.member.id,"account.face_verify.passed",req.member.id,{method:"didit",checkedPhotoCount:5,matchedPhotoCount:5,profilePhotoCount:5});return res.json({matched:true,checkedPhotoCount:5,message:"Face Verify passed against all five saved pictures."});}
+  const failedPhotoIndexes=matches.filter(item=>!item.approved).map(item=>item.photoIndex+1);
+  await audit(req.member.id,"account.face_verify.failed",req.member.id,{method:"didit",checkedPhotoCount:5,failedPhotoIndexes,profilePhotoCount:5});return res.status(422).json({matched:false,checkedPhotoCount:5,failedPhotoIndexes,error:"NOT VALID — your live face did not match all five saved registration pictures."});
  }catch(error){console.error("optional account face verification failed",error.message);return res.status(502).json({error:"The face-match provider could not complete this optional check. Your password sign-in remains active."});}
 });
 app.post("/api/verification/selfie",requireAuth,express.raw({type:["image/jpeg","image/png","image/webp"],limit:"8mb"}),async(req,res)=>{
