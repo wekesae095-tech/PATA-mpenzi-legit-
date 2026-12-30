@@ -307,7 +307,7 @@ await pool.query(`
     content_type TEXT NOT NULL CHECK(content_type IN ('video/webm','video/mp4')),
     video_data BYTEA NOT NULL,
     challenge TEXT NOT NULL,
-    duration_ms INTEGER NOT NULL CHECK(duration_ms BETWEEN 3000 AND 30000),
+    duration_ms INTEGER NOT NULL CHECK(duration_ms BETWEEN 3000 AND 60000),
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
   );
   CREATE INDEX IF NOT EXISTS verification_liveness_member_idx ON verification_liveness_evidence(member_id,created_at DESC);
@@ -1770,11 +1770,11 @@ app.post("/api/verification/selfie",requireAuth,express.raw({type:["image/jpeg",
  }finally{db.release();}
 });
 
-app.post("/api/verification/liveness",requireAuth,express.raw({type:["video/webm","video/mp4"],limit:"8mb"}),async(req,res)=>{
+app.post("/api/verification/liveness",requireAuth,express.raw({type:["video/webm","video/mp4"],limit:"24mb"}),async(req,res)=>{
  const video=req.body,contentType=String(req.get("content-type")||"").split(";")[0].toLowerCase();
  const challenge=String(req.get("X-Liveness-Challenge")||"").slice(0,160),duration=Number(req.get("X-Liveness-Duration"));
- if(!Buffer.isBuffer(video)||video.length<20000||video.length>8*1024*1024||!["video/webm","video/mp4"].includes(contentType))return res.status(415).json({error:"Record a 3–30 second camera liveness video (maximum 8 MB)."});
- if(!challenge||!Number.isInteger(duration)||duration<3000||duration>30000)return res.status(400).json({error:"A valid live challenge and recording duration are required."});
+ if(!Buffer.isBuffer(video)||video.length<20000||video.length>24*1024*1024||!["video/webm","video/mp4"].includes(contentType))return res.status(415).json({error:"Record a 3–60 second camera liveness video (maximum 24 MB)."});
+ if(!challenge||!Number.isInteger(duration)||duration<3000||duration>60000)return res.status(400).json({error:"A valid live challenge and recording duration are required."});
  try{
   const request=await pool.query("SELECT id,review_method FROM verification_requests WHERE member_id=$1 AND status IN ('pending','reviewing') ORDER BY created_at DESC LIMIT 1",[req.member.id]);
   if(!request.rowCount)return res.status(409).json({error:"Submit your selfie and five profile photos before sending liveness evidence."});
