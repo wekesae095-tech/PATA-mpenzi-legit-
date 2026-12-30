@@ -142,7 +142,7 @@ jobs:
           grep -q 'limit:"24mb"' backend/server.js
           grep -q 'duration>60000' backend/server.js
           grep -q '/api/auth/face-verify' index.html
-          grep -Fq 'app.post("/api/auth/face-verify",requireAuth,authLimiter,requireMemberVerified' backend/server.js
+          grep -Fq 'app.post("/api/auth/face-verify",requireAuth,authLimiter,express.raw' backend/server.js
           grep -q 'runMandatoryFaceVerify' index.html
           ! grep -q 'optionalFaceVerifyPrompt' index.html
           grep -q 'allFiveFaceMatches' backend/server.js
