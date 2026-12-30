@@ -148,6 +148,10 @@ jobs:
           grep -q 'allFiveFaceMatches' backend/server.js
           grep -q 'NOT VALID' backend/server.js
           test -s backend/test/face-match-policy.test.js
+          grep -q 'hasPassedLiveFaceCheck' backend/server.js
+          grep -Fq 'UPDATE auth_sessions SET face_verified_at=NULL WHERE member_id=$1 AND revoked_at IS NULL' backend/server.js
+          grep -q 'a protected session must have a recorded live face pass' backend/test/face-match-policy.test.js
+          grep -q 'Please repeat the live face scan' index.html
           grep -Fq 'r.liveStreaming?.configured===true' index.html
           ! grep -Fq 'JSON.stringify(r).toLowerCase().includes("connected")' index.html
           ! grep -q 'setTimeout(()=>optionalFaceVerifyPrompt(),250)' index.html
