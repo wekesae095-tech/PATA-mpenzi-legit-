@@ -70,7 +70,7 @@ app.use((req,res,next)=>{
 });
 app.use(cookieParser());
 const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 20, standardHeaders: "draft-7", legacyHeaders: false, keyGenerator: req => { const identifier=String(req.body?.identifier||req.body?.email||"").trim().toLowerCase(); return identifier ? "account:"+crypto.createHash("sha256").update(identifier).digest("hex") : req.ip; }, message: { error: "Too many sign-in attempts for this account. Wait a few minutes, then try again or use Forgot password if your password is not accepted." } });
-const manualReceiptLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 8, standardHeaders: "draft-7", legacyHeaders: false, keyGenerator: req => "member:"+crypto.createHash("sha256").update(String(req.member?.id||"anonymous")).digest("hex"), message: { error: "Too many receipt submissions. Wait 15 minutes or contact support if you need help." } });
+const faceCheckLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 5, standardHeaders: "draft-7", legacyHeaders: false, keyGenerator: req => "member:"+crypto.createHash("sha256").update(String(req.member?.id||req.ip||"anonymous")).digest("hex"), message: { error: "Too many optional face checks. Wait 15 minutes and use your normal password sign-in in the meantime." } });\nconst manualReceiptLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 8, standardHeaders: "draft-7", legacyHeaders: false, keyGenerator: req => "member:"+crypto.createHash("sha256").update(String(req.member?.id||"anonymous")).digest("hex"), message: { error: "Too many receipt submissions. Wait 15 minutes or contact support if you need help." } });
 const cookieOptions = { httpOnly: true, secure: true, sameSite: "none", path: "/", maxAge: SESSION_COOKIE_MAX_AGE_MS };
 
 app.get("/readyz", async (_req,res) => {
@@ -1642,7 +1642,7 @@ async function diditPost(path,parts,apiKey){
  return data;
 }
 
-app.post("/api/auth/face-check",requireAuth,express.raw({type:["image/jpeg"],limit:"5mb"}),async(req,res)=>{
+app.post("/api/auth/face-check",requireAuth,faceCheckLimiter,express.raw({type:["image/jpeg"],limit:"5mb"}),async(req,res)=>{
  const selfie=req.body;
  if(!Buffer.isBuffer(selfie)||selfie.length<100||selfie.length>5*1024*1024||selfie[0]!==255||selfie[1]!==216||selfie[2]!==255)return res.status(415).json({error:"Capture a valid JPEG face image under 5 MB."});
  try{
