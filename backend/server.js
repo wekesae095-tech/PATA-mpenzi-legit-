@@ -702,6 +702,7 @@ app.post("/api/profile/photos",requireAuth,express.raw({type:["image/jpeg"],limi
   const count=await client.query("SELECT COUNT(*)::int AS total FROM member_profile_photos WHERE member_id=$1",[req.member.id]);
   if(count.rows[0].total>=5){await client.query("ROLLBACK");return res.status(409).json({error:"Your account must keep exactly five pictures. Use Replace picture to change a saved picture."})}
   const row=await client.query("INSERT INTO member_profile_photos(member_id,content_type,image_data,sort_order) VALUES($1,$2,$3,$4) RETURNING id,sort_order,created_at",[req.member.id,contentType,req.body,count.rows[0].total]);
+  await client.query("UPDATE auth_sessions SET face_verified_at=NULL WHERE member_id=$1 AND revoked_at IS NULL",[req.member.id]);
   await client.query("INSERT INTO audit_events(actor_id,action,target_id,details) VALUES($1,'member.profile.photo.uploaded',$2,$3)",[req.member.id,row.rows[0].id,JSON.stringify({sortOrder:row.rows[0].sort_order,bytes:req.body.length})]);
   await client.query("COMMIT");res.status(201).json({photo:row.rows[0],message:"Photo saved securely to your account."});
  }catch(e){await client.query("ROLLBACK").catch(()=>{});console.error("profile photo upload failed",e.message);res.status(500).json({error:"Could not save this photo."})}
@@ -710,7 +711,8 @@ app.post("/api/profile/photos",requireAuth,express.raw({type:["image/jpeg"],limi
 app.put("/api/profile/photos/:id",requireAuth,express.raw({type:["image/jpeg"],limit:"8mb"}),async(req,res)=>{
  const image=req.body;
  if(!Buffer.isBuffer(image)||image.length<4||image.length>8*1024*1024||image[0]!==255||image[1]!==216||image[2]!==255)return res.status(415).json({error:"Choose a valid JPEG picture no larger than 8 MB."});
- try{const r=await pool.query("UPDATE member_profile_photos SET image_data=$1,content_type='image/jpeg',created_at=NOW() WHERE id=$2 AND member_id=$3 RETURNING id,sort_order,created_at",[image,req.params.id,req.member.id]);if(!r.rowCount)return res.status(404).json({error:"That saved picture was not found."});await audit(req.member.id,"member.profile.photo.replaced",String(req.params.id),{bytes:image.length});res.json({photo:r.rows[0],message:"Picture replaced successfully. Five saved pictures remain on your account."})}catch(e){console.error("profile photo replace failed",e.message);res.status(500).json({error:"Could not replace this picture."})}
+ const client=await pool.connect();
+ try{await client.query("BEGIN");const r=await client.query("UPDATE member_profile_photos SET image_data=$1,content_type='image/jpeg',created_at=NOW() WHERE id=$2 AND member_id=$3 RETURNING id,sort_order,created_at",[image,req.params.id,req.member.id]);if(!r.rowCount){await client.query("ROLLBACK");return res.status(404).json({error:"That saved picture was not found."});}await client.query("UPDATE auth_sessions SET face_verified_at=NULL WHERE member_id=$1 AND revoked_at IS NULL",[req.member.id]);await client.query("INSERT INTO audit_events(actor_id,action,target_id,details) VALUES($1,'member.profile.photo.replaced',$2,$3)",[req.member.id,String(req.params.id),JSON.stringify({bytes:image.length,faceVerificationReset:true})]);await client.query("COMMIT");res.json({photo:r.rows[0],message:"Picture replaced. Please complete the live face scan again before Discovery."})}catch(e){await client.query("ROLLBACK").catch(()=>{});console.error("profile photo replace failed",e.message);res.status(500).json({error:"Could not replace this picture."})}finally{client.release()}
 });
 app.get("/api/profile/photos/:id",requireAuth,async(req,res)=>{
  try{
@@ -746,6 +748,7 @@ app.delete("/api/profile/photos/:id",requireAuth,async(req,res)=>{
   if(Number(count.rows[0]?.total||0)<=5){await client.query("ROLLBACK");return res.status(409).json({error:"Your account must always keep five pictures. Use Replace picture instead of deleting one."})}
   const removed=await client.query("DELETE FROM member_profile_photos WHERE id=$1 AND member_id=$2 RETURNING id",[req.params.id,req.member.id]);
   if(!removed.rowCount){await client.query("ROLLBACK");return res.status(404).json({error:"Photo not found."})}
+  await client.query("UPDATE auth_sessions SET face_verified_at=NULL WHERE member_id=$1 AND revoked_at IS NULL",[req.member.id]);
   const rows=await client.query("SELECT id FROM member_profile_photos WHERE member_id=$1 ORDER BY sort_order,created_at",[req.member.id]);
   for(let i=0;i<rows.rows.length;i++)await client.query("UPDATE member_profile_photos SET sort_order=$1 WHERE id=$2",[i,rows.rows[i].id]);
   await client.query("INSERT INTO audit_events(actor_id,action,target_id,details) VALUES($1,'member.profile.photo.deleted',$2,'{}')",[req.member.id,removed.rows[0].id]);
