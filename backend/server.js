@@ -1669,7 +1669,7 @@ app.post("/api/verification/photo-check",requireAuth,express.raw({type:["applica
   return res.json({matched:true,message:"Face match passed."});
  }catch(error){console.error("single profile photo face check failed",error.message);return res.status(502).json({error:"The face-match provider could not check this photo. Please retry; it has not been approved."});}
 });
-app.post("/api/auth/face-verify",requireAuth,requireMemberVerified,express.raw({type:["image/jpeg"],limit:"5mb"}),async(req,res)=>{
+app.post("/api/auth/face-verify",requireAuth,authLimiter,requireMemberVerified,express.raw({type:["image/jpeg"],limit:"5mb"}),async(req,res)=>{
  const selfie=req.body;
  const isJpeg=Buffer.isBuffer(selfie)&&selfie.length>=100&&selfie.length<=5*1024*1024&&selfie[0]===255&&selfie[1]===216&&selfie[2]===255;
  if(!isJpeg)return res.status(415).json({error:"Capture a valid JPEG face image smaller than 5 MB."});
