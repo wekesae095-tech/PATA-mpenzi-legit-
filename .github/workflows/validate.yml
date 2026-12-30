@@ -106,7 +106,7 @@ jobs:
           grep -q 'Photo index must be 0–4.' backend/server.js
           grep -q 'for(let index=0;index<5;index++)' admin.html
           grep -q 'Production smoke tests must never upload synthetic or malformed biometric' .github/workflows/validate.yml
-          grep -q 'This exact photo is already uploaded' backend/server.js
+          grep -q 'This photo was already saved securely to your account' backend/server.js
           grep -q 'profilePhotoCount:5' backend/server.js
           grep -q 'evidence.rows\[0\].photo_matches===5' backend/server.js
           grep -Fq 'evidencePhotoCount:evidence.rows[0].photos' backend/server.js
