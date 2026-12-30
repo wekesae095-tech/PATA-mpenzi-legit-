@@ -502,24 +502,11 @@ async function requireAuth(req, res, next) {
 async function requireMemberVerified(req,res,next){
  if(req.member?.is_admin)return next();
  try{
-  const result=await pool.query(`
-   SELECT
-    (SELECT COUNT(*)::int FROM member_profile_photos WHERE member_id=$1) AS photo_count,
-    (SELECT MAX(created_at) FROM member_profile_photos WHERE member_id=$1) AS latest_photo_at,
-    latest.status AS verification_status,
-    latest.review_method,
-    latest.face_match_passed,
-    latest.liveness_passed,
-    COALESCE(latest.reviewed_at,latest.created_at) AS verification_at
-   FROM (SELECT status,review_method,face_match_passed,liveness_passed,created_at,reviewed_at
-         FROM verification_requests WHERE member_id=$1
-         ORDER BY created_at DESC,id DESC LIMIT 1) latest
-  `,[req.member.id]);
-  const v=result.rows[0]||{};
-  const approved=isMemberVerificationApproved({status:v.verification_status,faceMatchPassed:v.face_match_passed,livenessPassed:v.liveness_passed,photoCount:v.photo_count,verificationAt:v.verification_at,latestPhotoAt:v.latest_photo_at});
-  if(!approved)return res.status(403).json({error:"Complete five-photo camera verification before using member sections.",code:"MEMBER_VERIFICATION_REQUIRED",requiredPhotos:5,uploadedPhotos:Number(v.photo_count||0),verificationStatus:v.verification_status||"not_submitted"});
+  const result=await pool.query("SELECT COUNT(*)::int AS photo_count FROM member_profile_photos WHERE member_id=$1",[req.member.id]);
+  const photoCount=Number(result.rows[0]?.photo_count||0);
+  if(photoCount!==5)return res.status(403).json({error:"Keep exactly five permanent profile pictures on your account before using member sections.",code:"FIVE_PROFILE_PHOTOS_REQUIRED",requiredPhotos:5,uploadedPhotos:photoCount});
   return next();
- }catch(e){console.error("member verification gate failed",e.message);return res.status(503).json({error:"Verification status is temporarily unavailable. Please try again."})}
+ }catch(e){console.error("five-photo member gate failed",e.message);return res.status(503).json({error:"Your saved profile pictures could not be checked. Please try again."})}
 }
 app.post("/api/auth/register", authLimiter, async (req,res) => {
   const identifier = String(req.body?.identifier || req.body?.email || "").trim();
@@ -709,12 +696,17 @@ app.post("/api/profile/photos",requireAuth,express.raw({type:["image/jpeg"],limi
   const duplicate=await client.query("SELECT id,sort_order,created_at FROM member_profile_photos WHERE member_id=$1 AND image_data=$2 LIMIT 1",[req.member.id,req.body]);
   if(duplicate.rowCount){await client.query("COMMIT");return res.status(200).json({photo:duplicate.rows[0],alreadySaved:true,message:"This photo was already saved securely to your account."});}
   const count=await client.query("SELECT COUNT(*)::int AS total FROM member_profile_photos WHERE member_id=$1",[req.member.id]);
-  if(count.rows[0].total>=6){await client.query("ROLLBACK");return res.status(409).json({error:"A profile can contain at most 6 photos."})}
+  if(count.rows[0].total>=5){await client.query("ROLLBACK");return res.status(409).json({error:"Your account must keep exactly five pictures. Use Replace picture to change a saved picture."})}
   const row=await client.query("INSERT INTO member_profile_photos(member_id,content_type,image_data,sort_order) VALUES($1,$2,$3,$4) RETURNING id,sort_order,created_at",[req.member.id,contentType,req.body,count.rows[0].total]);
   await client.query("INSERT INTO audit_events(actor_id,action,target_id,details) VALUES($1,'member.profile.photo.uploaded',$2,$3)",[req.member.id,row.rows[0].id,JSON.stringify({sortOrder:row.rows[0].sort_order,bytes:req.body.length})]);
   await client.query("COMMIT");res.status(201).json({photo:row.rows[0],message:"Photo saved securely to your account."});
  }catch(e){await client.query("ROLLBACK").catch(()=>{});console.error("profile photo upload failed",e.message);res.status(500).json({error:"Could not save this photo."})}
  finally{client.release()}
+});
+app.put("/api/profile/photos/:id",requireAuth,express.raw({type:["image/jpeg"],limit:"8mb"}),async(req,res)=>{
+ const image=req.body;
+ if(!Buffer.isBuffer(image)||image.length<4||image.length>8*1024*1024||image[0]!==255||image[1]!==216||image[2]!==255)return res.status(415).json({error:"Choose a valid JPEG picture no larger than 8 MB."});
+ try{const r=await pool.query("UPDATE member_profile_photos SET image_data=$1,content_type='image/jpeg',created_at=NOW() WHERE id=$2 AND member_id=$3 RETURNING id,sort_order,created_at",[image,req.params.id,req.member.id]);if(!r.rowCount)return res.status(404).json({error:"That saved picture was not found."});await audit(req.member.id,"member.profile.photo.replaced",String(req.params.id),{bytes:image.length});res.json({photo:r.rows[0],message:"Picture replaced successfully. Five saved pictures remain on your account."})}catch(e){console.error("profile photo replace failed",e.message);res.status(500).json({error:"Could not replace this picture."})}
 });
 app.get("/api/profile/photos/:id",requireAuth,async(req,res)=>{
  try{
@@ -746,6 +738,8 @@ app.delete("/api/profile/photos/:id",requireAuth,async(req,res)=>{
  const client=await pool.connect();
  try{
   await client.query("BEGIN");
+  const count=await client.query("SELECT COUNT(*)::int AS total FROM member_profile_photos WHERE member_id=$1",[req.member.id]);
+  if(Number(count.rows[0]?.total||0)<=5){await client.query("ROLLBACK");return res.status(409).json({error:"Your account must always keep five pictures. Use Replace picture instead of deleting one."})}
   const removed=await client.query("DELETE FROM member_profile_photos WHERE id=$1 AND member_id=$2 RETURNING id",[req.params.id,req.member.id]);
   if(!removed.rowCount){await client.query("ROLLBACK");return res.status(404).json({error:"Photo not found."})}
   const rows=await client.query("SELECT id FROM member_profile_photos WHERE member_id=$1 ORDER BY sort_order,created_at",[req.member.id]);
