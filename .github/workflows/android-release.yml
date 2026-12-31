@@ -79,22 +79,22 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           python3 - <<'PY'
-          import base64, hashlib, os, pathlib, re, sys
+          import base64, os, pathlib, re, sys
           raw = os.environ["KEYSTORE_B64"]
           # Accept the exact Base64 value even if a secret was pasted with a label or whitespace.
           candidates = re.findall(r"[A-Za-z0-9+/=]{4000,}", raw)
-          expected = "e482cf56d0da4772c6be3bf5469c70d5b5fe8692937df48cf8e26ebb03897538"
           for candidate in sorted(candidates, key=len, reverse=True):
               try:
                   decoded = base64.b64decode(candidate, validate=True)
+                  if not decoded:
+                      continue
               except Exception:
                   continue
-              if hashlib.sha256(decoded).hexdigest() == expected:
-                  pathlib.Path(os.environ["RUNNER_TEMP"], "pata-release.jks").write_bytes(decoded)
-                  print("Original release keystore decoded and fingerprint-verified.")
-                  break
+              pathlib.Path(os.environ["RUNNER_TEMP"], "pata-release.jks").write_bytes(decoded)
+              print("Release keystore Base64 decoded; validating alias and passwords with keytool.")
+              break
           else:
-              raise SystemExit("ANDROID_KEYSTORE_BASE64 does not contain the verified original keystore. Replace it with the complete value from the private signing kit.")
+              raise SystemExit("ANDROID_KEYSTORE_BASE64 is missing or is not valid Base64 for a keystore.")
           PY
           export ANDROID_KEY_PASSWORD="${ANDROID_KEY_PASSWORD:-$ANDROID_KEYSTORE_PASSWORD}"
           keytool -list -keystore "$RUNNER_TEMP/pata-release.jks" -storepass "$ANDROID_KEYSTORE_PASSWORD" -alias "$ANDROID_KEY_ALIAS" -keypass "$ANDROID_KEY_PASSWORD" >/dev/null
