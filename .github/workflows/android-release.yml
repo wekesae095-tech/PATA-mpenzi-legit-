@@ -81,20 +81,20 @@ jobs:
           python3 - <<'PY'
           import base64, os, pathlib, re, sys
           raw = os.environ["KEYSTORE_B64"]
-          # Accept the exact Base64 value even if a secret was pasted with a label or whitespace.
-          candidates = re.findall(r"[A-Za-z0-9+/=]{4000,}", raw)
-          for candidate in sorted(candidates, key=len, reverse=True):
-              try:
-                  decoded = base64.b64decode(candidate, validate=True)
-                  if not decoded:
-                      continue
-              except Exception:
-                  continue
-              pathlib.Path(os.environ["RUNNER_TEMP"], "pata-release.jks").write_bytes(decoded)
-              print("Release keystore Base64 decoded; validating alias and passwords with keytool.")
-              break
-          else:
-              raise SystemExit("ANDROID_KEYSTORE_BASE64 is missing or is not valid Base64 for a keystore.")
+          # Base64 secrets may be shorter than 4,000 characters and may contain
+          # line breaks from copy/paste. Remove whitespace, but never truncate.
+          candidate = re.sub(r"\\s+", "", raw).strip()
+          try:
+              decoded = base64.b64decode(candidate, validate=True)
+          except Exception as exc:
+              raise SystemExit(
+                  "ANDROID_KEYSTORE_BASE64 is not valid Base64. Store only the complete "
+                  "Base64-encoded keystore value in the GitHub Actions secret."
+              ) from exc
+          if not decoded:
+              raise SystemExit("ANDROID_KEYSTORE_BASE64 decoded to an empty file.")
+          pathlib.Path(os.environ["RUNNER_TEMP"], "pata-release.jks").write_bytes(decoded)
+          print("Release keystore Base64 decoded; validating alias and passwords with keytool.")
           PY
           export ANDROID_KEY_PASSWORD="${ANDROID_KEY_PASSWORD:-$ANDROID_KEYSTORE_PASSWORD}"
           keytool -list -keystore "$RUNNER_TEMP/pata-release.jks" -storepass "$ANDROID_KEYSTORE_PASSWORD" -alias "$ANDROID_KEY_ALIAS" -keypass "$ANDROID_KEY_PASSWORD" >/dev/null
