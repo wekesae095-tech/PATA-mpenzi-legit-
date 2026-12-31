@@ -83,7 +83,7 @@ jobs:
           raw = os.environ["KEYSTORE_B64"]
           # Base64 secrets may be shorter than 4,000 characters and may contain
           # line breaks from copy/paste. Remove whitespace, but never truncate.
-          candidate = re.sub(r"\\s+", "", raw).strip()
+          candidate = re.sub(r"\s+", "", raw).strip()
           try:
               decoded = base64.b64decode(candidate, validate=True)
           except Exception as exc:
