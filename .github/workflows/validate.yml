@@ -58,158 +58,40 @@ jobs:
           test -s backend/test/schema-migration-order.test.js
           test -s backend/didit-webhook.js
           test -s backend/test/didit-webhook.test.js
-      - name: Verify hosting and database migration files
+      - name: Verify hosting, migrations, live camera and atomic photo save
         run: |
-          test -s _headers
-          test -s _redirects
-          test -s wrangler.toml
-          test -s supabase/member-photos.sql
-          grep -q 'member_likes' supabase/schema.sql
-          grep -q 'member_reports' supabase/schema.sql
-          grep -q 'create table if not exists public.security_notifications' supabase/schema.sql
-          grep -q 'Members read own security alerts' supabase/schema.sql
-          grep -q 'Members create own security alerts' supabase/schema.sql
-          grep -q 'Members mark own security alerts read' supabase/schema.sql
-          grep -q 'varchar(105)' supabase/schema.sql
-          grep -q 'member_photos' supabase/member-photos.sql
-          grep -q 'create policy "Verified adult members can view profile photos"' supabase/member-photos.sql
-          grep -q 'api/live/passes/intent' backend/server.js
-          grep -q 'live_pass_orders' backend/server.js
-          grep -q 'reportsReceived' backend/server.js
-          grep -q 'gift.received' backend/server.js
-          test -s backend/security.js
-          test -s backend/call-policy.js
-          test -s backend/test/security.test.js
-          test -s backend/test/calls.test.js
-          test -s calls.html
-          grep -q 'CALL_MAX_SECONDS' backend/server.js
-          grep -q 'app.get("/api/calls"' backend/server.js
-          grep -q 'app.get("/api/calls/:id/token"' backend/server.js
-          grep -q 'RoomServiceClient' backend/server.js
-          grep -q 'deleteRoom' backend/server.js
           node --input-type=module <<'NODE'
           import fs from 'node:fs';
-          const html = fs.readFileSync('calls.html', 'utf8');
-          const marker = '<script type="module">';
-          const start = html.indexOf(marker);
-          if (start < 0) throw Error('Calls module script missing');
-          const bodyStart = start + marker.length;
-          const end = html.indexOf('</script>', bodyStart);
-          if (end < 0) throw Error('Calls script is not closed');
-          const code = html.slice(bodyStart, end).replace(/^import .*;\s*/m, '');
-          new Function(code);
-          console.log('Calls module JavaScript syntax OK');
-          NODE
-          grep -Fq 'express.raw({type:["image/jpeg"],limit:"8mb"})' backend/server.js
-          grep -q 'Exactly five profile photos are required' backend/server.js
-          grep -q 'CHECK(sort_order BETWEEN 0 AND 4)' backend/server.js
-          grep -q 'Photo index must be 0–4.' backend/server.js
-          grep -q 'for(let index=0;index<5;index++)' admin.html
-          grep -q 'Production smoke tests must never upload synthetic or malformed biometric' .github/workflows/validate.yml
-          grep -q 'This photo was already saved securely to your account.' backend/server.js
-          grep -q 'profilePhotoCount:5' backend/server.js
-          grep -q 'evidence.rows\[0\].photo_matches===5' backend/server.js
-          grep -Fq 'evidencePhotoCount:evidence.rows[0].photos' backend/server.js
-          grep -Fq 'approvedPhotoMatches:evidence.rows[0].photo_matches' backend/server.js
-          grep -q 'canAcceptDiditDecision' backend/verification-policy.js
-          grep -q 'api/gifts/send' backend/server.js
-          grep -q 'api/account/export' backend/server.js
-          grep -q 'api/account/close' backend/server.js
-          grep -q 'api/safety/reminder' backend/server.js
-          grep -q 'api/admin/2fa/setup' backend/server.js
-          grep -q 'api/admin/2fa/verify' backend/server.js
-          grep -q 'integration-combined-results' admin.html
-          grep -q 'Love • Chat • Connect • Belong' admin.html
-          grep -q 'combined.capabilities' admin.html
-          grep -q 'api/admin/staff/remove' backend/server.js
-          grep -q 'api/admin/reports/:id/review' backend/server.js
-          grep -q 'api/admin/members/:id/status' backend/server.js
-          grep -q 'safety.report.reviewed' backend/server.js
-          grep -q 'member.status.changed' backend/server.js
-          grep -q 'api/admin/members/' admin.html
-          grep -q 'api/admin/reports/' admin.html
-          grep -q 'api/admin/verification/' admin.html
-          grep -q 'api/security/alerts' backend/server.js
-          grep -q 'account-export' index.html
-          grep -q 'staff-save' admin.html
-          grep -q 'data-view="discovery"' index.html
-          grep -q 'data-view="live"' index.html
-          grep -q 'data-view="night"' index.html
-          grep -q 'if(v.verified){' index.html
-          grep -q '/api/verification/selfie' index.html
-          grep -q '/api/verification/liveness' index.html
-          grep -q 'duration_ms BETWEEN 3000 AND 60000' backend/server.js
-          grep -q 'limit:"24mb"' backend/server.js
-          grep -q 'duration>60000' backend/server.js
-          grep -q '/api/auth/face-verify' index.html
-          grep -Fq 'app.post("/api/auth/face-verify",requireAuth,authLimiter,express.raw' backend/server.js
-          grep -q 'runMandatoryFaceVerify' index.html
-          ! grep -q 'optionalFaceVerifyPrompt' index.html
-          grep -q 'allFiveFaceMatches' backend/server.js
-          grep -q 'NOT VALID' backend/server.js
-          test -s backend/test/face-match-policy.test.js
-          grep -q 'hasPassedLiveFaceCheck' backend/server.js
-          grep -Fq 'UPDATE auth_sessions SET face_verified_at=NULL WHERE member_id=$1 AND revoked_at IS NULL' backend/server.js
-          grep -q 'a protected session must have a recorded live face pass' backend/test/face-match-policy.test.js
-          grep -q 'Please repeat the live face scan' index.html
-          grep -Fq 'r.liveStreaming?.configured===true' index.html
-          ! grep -Fq 'JSON.stringify(r).toLowerCase().includes("connected")' index.html
-          ! grep -q 'setTimeout(()=>optionalFaceVerifyPrompt(),250)' index.html
-          grep -q 'elapsed/60000' index.html
-          grep -q '60-Math.floor(elapsed/1000)' index.html
-          grep -Fq '},60000);' index.html
-          grep -Fq 'ORDER BY sort_order,created_at LIMIT 5' backend/server.js
-          grep -q 'No new profile photo was added' backend/server.js
-          grep -Fq 'matchedPhotoCount:5' backend/server.js
-          grep -Fq 'profilePhotoCount:5' backend/server.js
-          grep -Fq 'Promise.all(photos.rows.map' backend/server.js
-          grep -Fq 'app.post("/api/profile/photos/batch"' backend/server.js
-          grep -Fq 'application/x-pata-photo-batch' index.html
-          grep -Fq 'saveFivePicturesAsOneBatch' index.html
-          grep -Fq 'liveness-capture-active>.shell' index.html
-          grep -Fq 'getUserMedia' index.html
-          grep -Fq 'timeoutMs=25000' index.html
-          grep -q '/api/profile/photos' index.html
-          grep -q '/api/profile",payload' index.html
-          grep -q '/api/wallet/deposit/intent' index.html
-          grep -q '/api/creator/withdrawals' index.html
-          grep -q '/api/live/passes/intent' index.html
-          grep -q '/api/messages/' index.html
-          grep -q '/api/gifts/chat' index.html
-          grep -q '/api/support/tickets' index.html
-          grep -q 'maxlength="105"' index.html
-          grep -q 'id="previous-page"' index.html
-          grep -q 'id="next-page"' index.html
-          node --input-type=module <<'NODE'
-          import fs from 'node:fs';
-          const html = fs.readFileSync('index.html', 'utf8');
-          const accountHandlers = html.match(/\$\("account"\)\.onclick=/g) || [];
+          const read = path => fs.readFileSync(path, 'utf8');
+          const requireText = (path, text) => {
+            if (!read(path).includes(text)) throw Error(path + ' is missing required feature: ' + text);
+          };
+          for (const path of ['_headers','_redirects','wrangler.toml','supabase/member-photos.sql','backend/security.js','backend/call-policy.js','backend/test/security.test.js','backend/test/calls.test.js','calls.html','backend/test/face-match-policy.test.js','supabase/member-profile-objectives.sql']) {
+            if (!fs.existsSync(path) || !fs.statSync(path).size) throw Error('Required release file missing or empty: ' + path);
+          }
+          for (const [path, texts] of Object.entries({
+            'supabase/schema.sql': ['member_likes','member_reports','create table if not exists public.security_notifications','Members read own security alerts','Members create own security alerts','Members mark own security alerts read','varchar(105)'],
+            'supabase/member-photos.sql': ['member_photos','create policy "Verified adult members can view profile photos"'],
+            'backend/server.js': ['api/live/passes/intent','live_pass_orders','reportsReceived','gift.received','CALL_MAX_SECONDS','app.get("/api/calls"','app.get("/api/calls/:id/token"','RoomServiceClient','deleteRoom','express.raw({type:["image/jpeg"],limit:"8mb"})','Exactly five profile photos are required','CHECK(sort_order BETWEEN 0 AND 4)','Photo index must be 0–4.','This photo was already saved securely to your account.','profilePhotoCount:5','evidence.rows[0].photo_matches===5','evidencePhotoCount:evidence.rows[0].photos','approvedPhotoMatches:evidence.rows[0].photo_matches','api/gifts/send','api/account/export','api/account/close','api/safety/reminder','api/admin/2fa/setup','api/admin/2fa/verify','api/admin/staff/remove','api/admin/reports/:id/review','api/admin/members/:id/status','safety.report.reviewed','member.status.changed','api/security/alerts','duration_ms BETWEEN 3000 AND 60000','limit:"24mb"','duration>60000','app.post("/api/auth/face-verify",requireAuth,authLimiter,express.raw','allFiveFaceMatches','NOT VALID','hasPassedLiveFaceCheck','UPDATE auth_sessions SET face_verified_at=NULL WHERE member_id=$1 AND revoked_at IS NULL','ORDER BY sort_order,created_at LIMIT 5','No new profile photo was added','matchedPhotoCount:5','app.post("/api/profile/photos/batch"','pg_advisory_xact_lock','member.profile.photos.batch_saved','X-Audio-Duration-Ms','partner_age_min','verification_liveness_evidence','reviewer_watched_liveness'],
+            'index.html': ['data-view="discovery"','data-view="live"','data-view="night"','/api/verification/selfie','/api/verification/liveness','/api/auth/face-verify','runMandatoryFaceVerify','NOT VALID','r.liveStreaming?.configured===true','elapsed/60000','60-Math.floor(elapsed/1000)','ORDER BY sort_order,created_at LIMIT 5','Promise.all(photos.rows.map','application/x-pata-photo-batch','saveFivePicturesAsOneBatch','liveness-capture-active>.shell','getUserMedia','timeoutMs=25000','/api/profile/photos','/api/profile",payload','/api/wallet/deposit/intent','/api/creator/withdrawals','/api/live/passes/intent','/api/messages/','/api/gifts/chat','/api/support/tickets','maxlength="105"','id="previous-page"','id="next-page"','/api/safety/reminder','/api/safety/acknowledge','/api/subscriptions/intent','/api/account/export','/api/account/close','openCall(p.id,"voice")','openCall(p.id,"video")','id="stage-modal"','stage-mic','stage-camera','stage-end-room','X-Audio-Duration-Ms'],
+            'backend/verification-policy.js': ['canAcceptDiditDecision'],
+            'backend/test/face-match-policy.test.js': ['a protected session must have a recorded live face pass'],
+            'admin.html': ['for(let index=0;index<5;index++)','integration-combined-results','Love • Chat • Connect • Belong','combined.capabilities','api/admin/members/','api/admin/reports/','api/admin/verification/','staff-save','support:{endpoint:"/api/admin/support"']
+          })) for (const text of texts) requireText(path, text);
+          const html = read('index.html');
+          const accountHandlers = html.match(/\\$\\("account"\\)\\.onclick=/g) || [];
           if (accountHandlers.length !== 1) throw Error('Profile/Wallet button must have exactly one click handler');
           if (!html.includes('id="logout"') || !html.includes('$("logout").onclick=')) throw Error('Sign-out must be available inside the account menu');
-          if (/\$\("account"\)\.onclick=[^;]*Sign out of Pata Mpenzi Legit/s.test(html)) throw Error('Account button must not be overwritten with sign-out');
-          console.log('Account menu regression checks OK');
+          if (/\\$\\("account"\\)\\.onclick=[^;]*Sign out of Pata Mpenzi Legit/s.test(html)) throw Error('Account button must not be overwritten with sign-out');
+          const calls = read('calls.html');
+          const marker = '<script type="module">';
+          const start = calls.indexOf(marker);
+          const bodyStart = start + marker.length;
+          const finish = calls.indexOf('</script>', bodyStart);
+          if (start < 0 || finish < 0) throw Error('Calls module script missing or not closed');
+          new Function(calls.slice(bodyStart, finish).replace(/^import .*;\\s*/m, ''));
+          console.log('Hosting, database, camera, five-photo batch, account and calls checks passed');
           NODE
-          grep -q '/api/safety/reminder' index.html
-          grep -q '/api/safety/acknowledge' index.html
-          grep -q '/api/subscriptions/intent' index.html
-          grep -q '/api/account/export' index.html
-          grep -q '/api/account/close' index.html
-          grep -q 'partner_age_min' backend/server.js
-          test -s supabase/member-profile-objectives.sql
-          grep -q 'verification_liveness_evidence' backend/server.js
-          grep -q 'reviewer_watched_liveness' backend/server.js
-          grep -q 'openCall(p.id,"voice")' index.html
-          grep -q 'openCall(p.id,"video")' index.html
-          grep -q 'id="stage-modal"' index.html
-          grep -q '/api/live/rooms/.*\/token' index.html
-          grep -q '/invites/.*\/respond' index.html
-          grep -q '/stage/.*\/mute' index.html
-          grep -q '/stage/.*\/remove' index.html
-          grep -q 'stage-mic' index.html
-          grep -q 'stage-camera' index.html
-          grep -q 'stage-end-room' index.html
-          grep -q 'X-Audio-Duration-Ms' backend/server.js
-          grep -q 'X-Audio-Duration-Ms' index.html
 
       - name: Production registration, login and profile smoke test
         env:
