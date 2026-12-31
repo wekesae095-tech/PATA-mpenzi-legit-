@@ -687,7 +687,7 @@ app.get("/api/profile/photos",requireAuth,async(req,res)=>{
  try{const r=await pool.query("SELECT id,sort_order,created_at FROM member_profile_photos WHERE member_id=$1 ORDER BY sort_order,created_at",[req.member.id]);res.json({photos:r.rows})}
  catch(e){console.error("profile photos read failed",e.message);res.status(500).json({error:"Could not load profile photos."})}
 });
-app.post("/api/profile/photos/batch",requireAuth,express.raw({type:["application/x-pata-photo-batch"],limit:"40mb"}),async(req,res)=>{
+app.post("/api/profile/photos/batch",requireAuth,express.raw({type:["application/x-pata-photo-batch"],limit:"42mb"}),async(req,res)=>{
  const body=req.body;
  if(!Buffer.isBuffer(body)||body.length<20)return res.status(400).json({error:"Upload all five pictures together. The photo batch is incomplete."});
  const photos=[];let offset=20;
