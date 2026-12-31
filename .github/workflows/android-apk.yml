@@ -1,4 +1,5 @@
 name: Build Pata Mpenzi Legit Android APK
+# Release refresh: rebuild the latest five-photo camera onboarding bundle.
 
 on:
   workflow_dispatch:
