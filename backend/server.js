@@ -687,6 +687,45 @@ app.get("/api/profile/photos",requireAuth,async(req,res)=>{
  try{const r=await pool.query("SELECT id,sort_order,created_at FROM member_profile_photos WHERE member_id=$1 ORDER BY sort_order,created_at",[req.member.id]);res.json({photos:r.rows})}
  catch(e){console.error("profile photos read failed",e.message);res.status(500).json({error:"Could not load profile photos."})}
 });
+app.post("/api/profile/photos/batch",requireAuth,express.raw({type:["application/x-pata-photo-batch"],limit:"40mb"}),async(req,res)=>{
+ const body=req.body;
+ if(!Buffer.isBuffer(body)||body.length<20)return res.status(400).json({error:"Upload all five pictures together. The photo batch is incomplete."});
+ const photos=[];let offset=20;
+ try{
+  for(let i=0;i<5;i++){
+   const length=body.readUInt32BE(i*4);
+   if(length<4||length>8*1024*1024||offset+length>body.length)return res.status(400).json({error:"One of the five pictures is incomplete or larger than 8 MB."});
+   const photo=body.subarray(offset,offset+length);offset+=length;
+   if(photo[0]!==0xff||photo[1]!==0xd8||photo[2]!==0xff)return res.status(415).json({error:"All five pictures must be valid JPEG images."});
+   photos.push(photo);
+  }
+  if(offset!==body.length)return res.status(400).json({error:"The five-picture upload contains unexpected data."});
+ }catch{return res.status(400).json({error:"Could not read the five-picture upload. Please choose the pictures again."});}
+ if(new Set(photos.map(p=>p.toString("base64"))).size!==5)return res.status(400).json({error:"Choose five different pictures. Duplicate pictures cannot be saved."});
+ const client=await pool.connect();
+ try{
+  await client.query("BEGIN");
+  await client.query("SELECT pg_advisory_xact_lock(hashtext($1))",[req.member.id]);
+  const existing=await client.query("SELECT id,image_data FROM member_profile_photos WHERE member_id=$1 ORDER BY sort_order,created_at FOR UPDATE",[req.member.id]);
+  const chosen=[];
+  for(const photo of photos){
+   const duplicate=existing.rows.find(row=>Buffer.from(row.image_data).equals(photo));
+   if(duplicate){chosen.push(duplicate);continue;}
+   const count=await client.query("SELECT COUNT(*)::int AS total FROM member_profile_photos WHERE member_id=$1",[req.member.id]);
+   if(count.rows[0].total>=5){await client.query("ROLLBACK");return res.status(409).json({error:"Your account already has five different saved pictures. Replace the pictures you want to change, then run the live face scan."});}
+   const inserted=await client.query("INSERT INTO member_profile_photos(member_id,content_type,image_data,sort_order) VALUES($1,'image/jpeg',$2,$3) RETURNING id,image_data",[req.member.id,photo,count.rows[0].total]);
+   chosen.push(inserted.rows[0]);
+  }
+  if(chosen.length!==5||new Set(chosen.map(row=>row.id)).size!==5){await client.query("ROLLBACK");return res.status(409).json({error:"Five different pictures could not be saved. Check your selections and retry."});}
+  for(let i=0;i<chosen.length;i++)await client.query("UPDATE member_profile_photos SET sort_order=$1 WHERE id=$2 AND member_id=$3",[i,chosen[i].id,req.member.id]);
+  await client.query("UPDATE auth_sessions SET face_verified_at=NULL WHERE member_id=$1 AND revoked_at IS NULL",[req.member.id]);
+  await client.query("INSERT INTO audit_events(actor_id,action,target_id,details) VALUES($1,'member.profile.photos.batch_saved',$2,$3)",[req.member.id,req.member.id,JSON.stringify({count:5,bytes:body.length,atomic:true})]);
+  await client.query("COMMIT");
+  res.status(200).json({photos:chosen.map((row,index)=>({id:row.id,sort_order:index})),savedCount:5,atomic:true,message:"All five pictures saved together. Starting your live camera scan."});
+ }catch(e){await client.query("ROLLBACK").catch(()=>{});console.error("profile photo batch upload failed",e.message);res.status(500).json({error:"The five-picture save failed. No partial batch was committed; retry once."});}
+ finally{client.release();}
+});
+
 app.post("/api/profile/photos",requireAuth,express.raw({type:["image/jpeg"],limit:"8mb"}),async(req,res)=>{
  const contentType=String(req.get("content-type")||"").split(";")[0].toLowerCase();
  if(contentType!=="image/jpeg"||!Buffer.isBuffer(req.body)||!req.body.length)return res.status(415).json({error:"Profile photos must be converted to JPEG before upload so all five can be checked by the biometric provider."});
