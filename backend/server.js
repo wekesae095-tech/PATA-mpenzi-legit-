@@ -69,6 +69,11 @@ app.use((req,res,next)=>{
   }
   next();
 });
+// Safaricom callback alias avoids the restricted provider name in callback URLs.
+app.use((req,res,next)=>{
+  if(req.method==="POST"&&req.path==="/api/webhooks/payment/stk") req.url="/api/webhooks/mpesa/stk";
+  next();
+});
 app.use(cookieParser());
 const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 20, standardHeaders: "draft-7", legacyHeaders: false, keyGenerator: req => { const identifier=String(req.body?.identifier||req.body?.email||"").trim().toLowerCase(); return identifier ? "account:"+crypto.createHash("sha256").update(identifier).digest("hex") : req.ip; }, message: { error: "Too many sign-in attempts for this account. Wait a few minutes, then try again or use Forgot password if your password is not accepted." } });
 const manualReceiptLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 8, standardHeaders: "draft-7", legacyHeaders: false, keyGenerator: req => "member:"+crypto.createHash("sha256").update(String(req.member?.id||"anonymous")).digest("hex"), message: { error: "Too many receipt submissions. Wait 15 minutes or contact support if you need help." } });
@@ -1346,7 +1351,7 @@ app.post("/api/admin/payments/register-c2b",requireAuth,requireAdmin,requireAdmi
   return res.json({registered:true,message:"Safaricom accepted C2B callback URL registration.",responseCode:data.ResponseCode});
  }catch(e){console.error("C2B URL registration failed",e.message);return res.status(502).json({error:"Could not register C2B URLs with Safaricom."});}
 });
-app.post(["/api/webhooks/mpesa/stk","/api/webhooks/payment/stk"],async(req,res)=>{
+app.post("/api/webhooks/mpesa/stk",async(req,res)=>{
  const callback=req.body?.Body?.stkCallback;
  if(!callback?.CheckoutRequestID)return res.status(400).json({error:"Invalid Safaricom callback."});
  try{
