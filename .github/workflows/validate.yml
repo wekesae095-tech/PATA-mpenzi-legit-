@@ -28,10 +28,10 @@ jobs:
           test -s live.html
       - name: Check frontend JavaScript syntax
         run: |
-          node --input-type=module -e "import fs from 'node:fs'; const s=fs.readFileSync('index.html','utf8'); const scripts=[...s.matchAll(/<script(?:\\s[^>]*)?>([\\s\\S]*?)<\\/script>/gi)].map(x=>x[1]).filter(x=>x.trim()); for (const script of scripts) new Function(script); console.log('Frontend inline JavaScript syntax OK')"
+          node --input-type=module -e "import fs from 'node:fs'; const s=fs.readFileSync('index.html','utf8'); const scripts=[...s.matchAll(/<script(?:\s[^>]*)?>([\s\\S]*?)<\\/script>/gi)].map(x=>x[1]).filter(x=>x.trim()); for (const script of scripts) new Function(script); console.log('Frontend inline JavaScript syntax OK')"
       - name: Check owner dashboard JavaScript syntax
         run: |
-          node --input-type=module -e "import fs from 'node:fs'; const s=fs.readFileSync('admin.html','utf8'); const scripts=[...s.matchAll(/<script(?:\\s[^>]*)?>([\\s\\S]*?)<\\/script>/gi)].map(x=>x[1]).filter(x=>x.trim()); for (const script of scripts) new Function(script); console.log('Admin dashboard inline JavaScript syntax OK')"
+          node --input-type=module -e "import fs from 'node:fs'; const s=fs.readFileSync('admin.html','utf8'); const scripts=[...s.matchAll(/<script(?:\s[^>]*)?>([\s\\S]*?)<\\/script>/gi)].map(x=>x[1]).filter(x=>x.trim()); for (const script of scripts) new Function(script); console.log('Admin dashboard inline JavaScript syntax OK')"
           grep -q 'support:{endpoint:"/api/admin/support"' admin.html
       - name: Check backend JavaScript syntax
         run: node --check backend/server.js
@@ -79,17 +79,17 @@ jobs:
             'admin.html': ['for(let index=0;index<5;index++)','integration-combined-results','Love • Chat • Connect • Belong','combined.capabilities','api/admin/members/','api/admin/reports/','api/admin/verification/','staff-save','support:{endpoint:"/api/admin/support"']
           })) for (const text of texts) requireText(path, text);
           const html = read('index.html');
-          const accountHandlers = html.match(/\\$\\("account"\\)\\.onclick=/g) || [];
+          const accountHandlers = html.match(/\$\("account"\)\.onclick=/g) || [];
           if (accountHandlers.length !== 1) throw Error('Profile/Wallet button must have exactly one click handler');
           if (!html.includes('id="logout"') || !html.includes('$("logout").onclick=')) throw Error('Sign-out must be available inside the account menu');
-          if (/\\$\\("account"\\)\\.onclick=[^;]*Sign out of Pata Mpenzi Legit/s.test(html)) throw Error('Account button must not be overwritten with sign-out');
+          if (/\$\("account"\)\.onclick=[^;]*Sign out of Pata Mpenzi Legit/s.test(html)) throw Error('Account button must not be overwritten with sign-out');
           const calls = read('calls.html');
           const marker = '<script type="module">';
           const start = calls.indexOf(marker);
           const bodyStart = start + marker.length;
           const finish = calls.indexOf('</script>', bodyStart);
           if (start < 0 || finish < 0) throw Error('Calls module script missing or not closed');
-          new Function(calls.slice(bodyStart, finish).replace(/^import .*;\\s*/m, ''));
+          new Function(calls.slice(bodyStart, finish).replace(/^import .*;\s*/m, ''));
           console.log('Hosting, database, camera, five-photo batch, account and calls checks passed');
           NODE
 
