@@ -706,20 +706,15 @@ app.post("/api/profile/photos/batch",requireAuth,express.raw({type:["application
  try{
   await client.query("BEGIN");
   await client.query("SELECT pg_advisory_xact_lock(hashtext($1))",[req.member.id]);
-  const existing=await client.query("SELECT id,image_data FROM member_profile_photos WHERE member_id=$1 ORDER BY sort_order,created_at FOR UPDATE",[req.member.id]);
+  await client.query("SELECT id FROM member_profile_photos WHERE member_id=$1 FOR UPDATE",[req.member.id]);
+  await client.query("DELETE FROM member_profile_photos WHERE member_id=$1",[req.member.id]);
   const chosen=[];
-  for(const photo of photos){
-   const duplicate=existing.rows.find(row=>Buffer.from(row.image_data).equals(photo));
-   if(duplicate){chosen.push(duplicate);continue;}
-   const count=await client.query("SELECT COUNT(*)::int AS total FROM member_profile_photos WHERE member_id=$1",[req.member.id]);
-   if(count.rows[0].total>=5){await client.query("ROLLBACK");return res.status(409).json({error:"Your account already has five different saved pictures. Replace the pictures you want to change, then run the live face scan."});}
-   const inserted=await client.query("INSERT INTO member_profile_photos(member_id,content_type,image_data,sort_order) VALUES($1,'image/jpeg',$2,$3) RETURNING id,image_data",[req.member.id,photo,count.rows[0].total]);
+  for(let i=0;i<5;i++){
+   const inserted=await client.query("INSERT INTO member_profile_photos(member_id,content_type,image_data,sort_order) VALUES($1,'image/jpeg',$2,$3) RETURNING id",[req.member.id,photos[i],i]);
    chosen.push(inserted.rows[0]);
   }
-  if(chosen.length!==5||new Set(chosen.map(row=>row.id)).size!==5){await client.query("ROLLBACK");return res.status(409).json({error:"Five different pictures could not be saved. Check your selections and retry."});}
-  for(let i=0;i<chosen.length;i++)await client.query("UPDATE member_profile_photos SET sort_order=$1 WHERE id=$2 AND member_id=$3",[i,chosen[i].id,req.member.id]);
   await client.query("UPDATE auth_sessions SET face_verified_at=NULL WHERE member_id=$1 AND revoked_at IS NULL",[req.member.id]);
-  await client.query("INSERT INTO audit_events(actor_id,action,target_id,details) VALUES($1,'member.profile.photos.batch_saved',$2,$3)",[req.member.id,req.member.id,JSON.stringify({count:5,bytes:body.length,atomic:true})]);
+  await client.query("INSERT INTO audit_events(actor_id,action,target_id,details) VALUES($1,'member.profile.photos.batch_saved',$2,$3)",[req.member.id,req.member.id,JSON.stringify({count:5,bytes:body.length,atomic:true,replaced:true})]);
   await client.query("COMMIT");
   res.status(200).json({photos:chosen.map((row,index)=>({id:row.id,sort_order:index})),savedCount:5,atomic:true,message:"All five pictures saved together. Starting your live camera scan."});
  }catch(e){await client.query("ROLLBACK").catch(()=>{});console.error("profile photo batch upload failed",e.message);res.status(500).json({error:"The five-picture save failed. No partial batch was committed; retry once."});}
