@@ -348,9 +348,16 @@ jobs:
               if (recovered.response.status === 200) token = recovered.data.sessionToken;
             }
             if (token) {
-              const closed = await call("/api/account/close", { method: "POST", token, body: { password } });
+              let closed = await call("/api/account/close", { method: "POST", token, body: { password } });
+              if (closed.response.status === 401) {
+                const renewed = await call("/api/auth/login", { method: "POST", body: { identifier, password } });
+                if (renewed.response.status === 200 && renewed.data.sessionToken) {
+                  token = renewed.data.sessionToken;
+                  closed = await call("/api/account/close", { method: "POST", token, body: { password } });
+                }
+              }
               if (closed.response.status !== 200 || closed.data.closed !== true) {
-                throw new Error(`Could not close temporary E2E account: HTTP ${closed.response.status} ${closed.data.error || ""}`);
+                throw new Error(`Could not close temporary E2E account after session renewal: HTTP ${closed.response.status} ${closed.data.error || ""}`);
               }
               const stale = await call("/api/auth/me", { token });
               if (stale.response.status !== 401) throw new Error("Closed test account session was not revoked");
