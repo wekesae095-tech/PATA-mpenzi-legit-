@@ -163,7 +163,11 @@ jobs:
           grep -Fq 'matchedPhotoCount:5' backend/server.js
           grep -Fq 'profilePhotoCount:5' backend/server.js
           grep -Fq 'Promise.all(photos.rows.map' backend/server.js
-          grep -Fq '"Verification submission",60000' index.html
+          grep -Fq 'app.post("/api/profile/photos/batch"' backend/server.js
+          grep -Fq 'application/x-pata-photo-batch' index.html
+          grep -Fq 'saveFivePicturesAsOneBatch' index.html
+          grep -Fq 'liveness-capture-active>.shell' index.html
+          grep -Fq 'getUserMedia' index.html
           grep -Fq 'timeoutMs=25000' index.html
           grep -q '/api/profile/photos' index.html
           grep -q '/api/profile",payload' index.html
