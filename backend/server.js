@@ -64,7 +64,7 @@ app.use(cors({ origin(origin, callback) {
 app.use(express.json({ limit: "20kb" }));
 app.use((req,res,next)=>{
   if (["POST","PUT","PATCH","DELETE"].includes(req.method)) {
-    const providerCallback=!req.get("origin")&&(["/api/webhooks/didit","/api/webhooks/mpesa/stk"].includes(req.path)||req.path.startsWith("/api/webhooks/c2b/confirm/")||req.path.startsWith("/api/webhooks/c2b/validate/"));
+    const providerCallback=!req.get("origin")&&(["/api/webhooks/didit","/api/webhooks/mpesa/stk","/api/webhooks/payment/stk"].includes(req.path)||req.path.startsWith("/api/webhooks/c2b/confirm/")||req.path.startsWith("/api/webhooks/c2b/validate/"));
     if (!providerCallback&&!isAllowedOrigin(req.get("origin"))) return res.status(403).json({error:"Request origin not allowed."});
   }
   next();
@@ -1346,7 +1346,7 @@ app.post("/api/admin/payments/register-c2b",requireAuth,requireAdmin,requireAdmi
   return res.json({registered:true,message:"Safaricom accepted C2B callback URL registration.",responseCode:data.ResponseCode});
  }catch(e){console.error("C2B URL registration failed",e.message);return res.status(502).json({error:"Could not register C2B URLs with Safaricom."});}
 });
-app.post("/api/webhooks/mpesa/stk",async(req,res)=>{
+app.post(["/api/webhooks/mpesa/stk","/api/webhooks/payment/stk"],async(req,res)=>{
  const callback=req.body?.Body?.stkCallback;
  if(!callback?.CheckoutRequestID)return res.status(400).json({error:"Invalid Safaricom callback."});
  try{
