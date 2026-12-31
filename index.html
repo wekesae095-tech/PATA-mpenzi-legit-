@@ -142,13 +142,14 @@ async function runMandatoryFaceVerify(){
  const screen=$("liveness-capture-screen"),video=$("liveness-live-preview"),status=$("liveness-capture-status"),progress=$("liveness-capture-progress"),instruction=$("liveness-capture-instruction");
  if(!screen||!video||!status||!progress)throw Error("Live camera scanner is unavailable. Please reload and retry.");
  if(screen.classList.contains("is-open"))return false;
+ if(!$("biometric-consent")?.checked){$("verify-panel").classList.remove("hidden");$("verify-status").textContent="Please accept private biometric-evidence consent before starting the live identity check.";return false;}
  const hud=screen.querySelector(".capture-hud");
  hud.querySelectorAll("button[data-pata-capture-control]").forEach(button=>button.remove());
  screen.classList.add("is-open");document.body.classList.add("liveness-capture-active");
  const retry=document.createElement("button");retry.dataset.pataCaptureControl="true";retry.type="button";retry.textContent="RETRY LIVE SCAN";retry.style.cssText="display:none;margin:10px auto 0;padding:13px 20px;border:1px solid #f5c84c;border-radius:12px;background:#24172f;color:#fff;font-weight:800";
  const signout=document.createElement("button");signout.dataset.pataCaptureControl="true";signout.type="button";signout.textContent="SIGN OUT";signout.style.cssText="margin:10px auto 0;padding:10px 18px;border:1px solid #7653a5;border-radius:12px;background:#24172f;color:#fff";
  const bypass=document.createElement("button");bypass.dataset.pataCaptureControl="true";bypass.type="button";bypass.textContent="BYPASS & EXPLORE APP";bypass.style.cssText="margin:10px auto 0;padding:14px 22px;border:1px solid #f5c84c;border-radius:12px;background:linear-gradient(110deg,#7b3fc6,#e53935);color:#fff;font-weight:900;letter-spacing:.4px";bypass.title="Temporary local preview only. This does not verify your identity or unlock protected server actions.";
- hud.append(retry,signout,bypass);
+ if(new URLSearchParams(location.search).get("preview")==="1")hud.append(retry,signout,bypass);else hud.append(retry,signout);
  const close=()=>{if(closed)return;closed=true;stream?.getTracks().forEach(track=>track.stop());video.srcObject=null;screen.classList.remove("is-open");document.body.classList.remove("liveness-capture-active");retry.remove();signout.remove();bypass.remove()};
  signout.onclick=()=>{close();signOut()};
  bypass.onclick=async()=>{if(closed)return;previewBypass=true;close();document.body.classList.remove("verification-only");$("verify-panel").classList.add("hidden");$("nav").style.display="grid";$("account").classList.remove("hidden");$("identity").textContent="PREVIEW MODE · Verification not passed";await show("discovery")};
