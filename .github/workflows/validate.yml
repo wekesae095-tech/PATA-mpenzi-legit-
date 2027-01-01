@@ -112,7 +112,7 @@ jobs:
           export ANDROID_KEY_PASSWORD="${ANDROID_KEY_PASSWORD:-$ANDROID_KEYSTORE_PASSWORD}"
           python3 - <<'PY'
           import base64, os, pathlib, re
-          encoded = re.sub(r"\\s+", "", os.environ["KEYSTORE_B64"])
+          encoded = re.sub(r"\s+", "", os.environ["KEYSTORE_B64"])
           try:
               data = base64.b64decode(encoded, validate=True)
           except Exception as exc:
