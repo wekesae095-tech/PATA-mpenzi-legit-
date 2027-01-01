@@ -185,13 +185,14 @@ async function runMandatoryFaceVerify(){
    if(video.readyState<2||!video.videoWidth||!video.videoHeight)throw Error("Camera preview is not producing live frames. Allow camera permission and tap retry.");
    const canvas=document.createElement("canvas");canvas.width=video.videoWidth;canvas.height=video.videoHeight;const context=canvas.getContext("2d");if(!context)throw Error("The live camera image could not be processed. Retry.");
    context.drawImage(video,0,0);const blob=await new Promise(resolve=>canvas.toBlob(resolve,"image/jpeg",.9));if(!blob)throw Error("Live face scan could not process the image. Retry.");
-   status.textContent="Comparing your live face with all five saved pictures…";progress.style.width="100%";
-   const response=await fetch(API+"/api/auth/face-verify",{method:"POST",headers:{"Content-Type":"image/jpeg","Authorization":"Bearer "+token()},body:blob,credentials:"include",cache:"no-store",signal:AbortSignal.timeout(30000)});
+   status.textContent="Submitting live selfie to trusted identity verification…";progress.style.width="100%";
+   const response=await fetch(API+"/api/verification/selfie",{method:"POST",headers:{"Content-Type":"image/jpeg","Authorization":"Bearer "+token(),"X-Biometric-Consent":"granted"},body:blob,credentials:"include",cache:"no-store",signal:AbortSignal.timeout(45000)});
    const result=await response.json().catch(()=>({}));
-   if(!response.ok||result.matched!==true){const message=response.status===422?"NOT VALID — saved picture(s) "+(result.failedPhotoIndexes||[]).join(", ")+" did not match your live face.":(result.error||"Face verification failed. Discovery remains locked.");throw Error(message)}
-   verificationApproved=true;status.textContent="WELCOME! Face match passed. Opening Discovery…";await new Promise(resolve=>setTimeout(resolve,650));close();
-   document.body.classList.remove("verification-only");$("verify-panel").classList.add("hidden");$("nav").style.display="grid";$("account").classList.remove("hidden");
-   await Promise.allSettled([checkSafetyReminder(),loadStageInvites()]);await show("discovery");return true;
+   if(response.status!==202||!result.verification)throw Error(result.error||"Trusted verification did not accept the live selfie. Discovery remains locked.");
+   close();
+   if(result.verificationUrl){$("verify-status").textContent="Complete the secure provider liveness check. You will return here after it finishes.";window.location.assign(result.verificationUrl);return false;}
+   $("verify-panel").classList.remove("hidden");$("verify-status").textContent=result.message||"Live evidence submitted. Discovery remains locked until trusted provider approval.";
+   $("continue-after-verification").textContent="CHECK VERIFICATION STATUS";$("continue-after-verification").classList.remove("hidden");$("continue-after-verification").onclick=()=>refreshVerification();return false;
   }catch(error){if(!closed){status.textContent=error.message||"NOT VALID — face scan failed. Discovery remains locked.";retry.style.display="block"}return false}
   finally{busy=false}
  };
