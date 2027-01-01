@@ -83,6 +83,8 @@ jobs:
           if (!html.includes('API+"/api/verification/selfie"')) throw Error('Client must submit selfie evidence to trusted verification');
           if (!html.includes('id="biometric-consent"') || !html.includes('!$("biometric-consent")?.checked')) throw Error('Explicit biometric consent must be present and enforced before live verification');
           if (!read('backend/server.js').includes('Still-image face matching cannot approve identity')) throw Error('Legacy still-image verification endpoint must remain disabled');
+          if (!read('backend/server.js').includes('Complete or retry the live camera challenge recording')) throw Error('Manual verification must allow safe liveness-video retry without duplicate requests');
+          if (!html.includes('/api/verification/liveness') || !html.includes('new MediaRecorder(stream') || !html.includes('X-Liveness-Challenge')) throw Error('Manual verification must capture and submit a live camera challenge video');
           const accountHandlers = html.match(/\$\("account"\)\.onclick=/g) || [];
           if (accountHandlers.length !== 1) throw Error('Profile/Wallet button must have exactly one click handler');
           if (!html.includes('id="logout"') || !html.includes('$("logout").onclick=')) throw Error('Sign-out must be available inside the account menu');
