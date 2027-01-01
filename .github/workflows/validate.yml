@@ -108,7 +108,8 @@ jobs:
           const appUrl = process.env.APP_URL;
           const apiUrl = process.env.API_URL;
           const origin = new URL(appUrl).origin;
-          const deadline = Date.now() + 180000;
+          // The Render API runs on the free tier and may need a longer cold-start window after idle suspension.
+          const deadline = Date.now() + 480000;
           let ready = false;
           let lastReadinessError = "no response received";
           while (Date.now() < deadline) {
