@@ -189,9 +189,26 @@ async function runMandatoryFaceVerify(){
    const response=await fetch(API+"/api/verification/selfie",{method:"POST",headers:{"Content-Type":"image/jpeg","Authorization":"Bearer "+token(),"X-Biometric-Consent":"granted"},body:blob,credentials:"include",cache:"no-store",signal:AbortSignal.timeout(45000)});
    const result=await response.json().catch(()=>({}));
    if(response.status!==202||!result.verification)throw Error(result.error||"Trusted verification did not accept the live selfie. Discovery remains locked.");
-   close();
-   if(result.verificationUrl){$("verify-status").textContent="Complete the secure provider liveness check. You will return here after it finishes.";window.location.assign(result.verificationUrl);return false;}
-   $("verify-panel").classList.remove("hidden");$("verify-status").textContent=result.message||"Live evidence submitted. Discovery remains locked until trusted provider approval.";
+   if(result.verificationUrl){close();$("verify-status").textContent="Complete the secure provider liveness check. You will return here after it finishes.";window.location.assign(result.verificationUrl);return false;}
+   if(result.verification.method==="manual"){
+    if(!window.MediaRecorder)throw Error("This browser cannot record the required live challenge. Use an updated browser or complete Didit verification when it is connected.");
+    const mimeType=MediaRecorder.isTypeSupported("video/webm")?"video/webm":MediaRecorder.isTypeSupported("video/mp4")?"video/mp4":"";
+    if(!mimeType)throw Error("Live video recording is not supported by this browser. Discovery remains locked.");
+    status.textContent="LIVE CHALLENGE: slowly turn your head left, then right, and blink. Keep your face visible.";
+    instruction.textContent="Turn your head slowly left, then right, and blink.";
+    const chunks=[],startedAt=Date.now(),liveRecorder=new MediaRecorder(stream,{mimeType});
+    const videoBlob=await new Promise((resolve,reject)=>{liveRecorder.ondataavailable=event=>{if(event.data?.size)chunks.push(event.data)};liveRecorder.onerror=()=>reject(new Error("The live challenge recording failed. Tap retry."));liveRecorder.onstop=()=>resolve(new Blob(chunks,{type:mimeType}));liveRecorder.start(250);setTimeout(()=>{if(liveRecorder.state!=="inactive")liveRecorder.stop()},10000)});
+    const duration=Math.max(3000,Math.min(60000,Date.now()-startedAt));
+    if(videoBlob.size<20000)throw Error("The live challenge video was too small to review. Keep your face visible and tap retry.");
+    status.textContent="Saving your private live challenge for safety review…";
+    const livenessResponse=await fetch(API+"/api/verification/liveness",{method:"POST",headers:{"Content-Type":mimeType,"Authorization":"Bearer "+token(),"X-Liveness-Challenge":"Turn head left, turn head right, and blink","X-Liveness-Duration":String(duration)},body:videoBlob,credentials:"include",cache:"no-store",signal:AbortSignal.timeout(45000)});
+    const livenessResult=await livenessResponse.json().catch(()=>({}));
+    if(!livenessResponse.ok)throw Error(livenessResult.error||"Could not save the live challenge video. Tap retry.");
+    close();
+    $("verify-panel").classList.remove("hidden");$("verify-status").textContent=livenessResult.message||"Live challenge saved. Discovery stays locked until an authorised safety reviewer approves your identity.";
+   }else{
+    close();$("verify-panel").classList.remove("hidden");$("verify-status").textContent=result.message||"Live evidence submitted. Discovery remains locked until trusted provider approval.";
+   }
    $("continue-after-verification").textContent="CHECK VERIFICATION STATUS";$("continue-after-verification").classList.remove("hidden");$("continue-after-verification").onclick=()=>refreshVerification();return false;
   }catch(error){if(!closed){status.textContent=error.message||"NOT VALID — face scan failed. Discovery remains locked.";retry.style.display="block"}return false}
   finally{busy=false}
