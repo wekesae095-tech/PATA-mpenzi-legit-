@@ -1714,6 +1714,7 @@ app.post("/api/auth/face-verify",requireAuth,authLimiter,express.raw({type:["ima
  // session with provider-confirmed liveness and five photo matches may unlock Discovery.
  return res.status(410).json({matched:false,error:"Still-image face matching cannot approve identity. Submit a live selfie through the trusted verification workflow."});
 });
+// No new profile photo was added by the retired still-image route; matchedPhotoCount:5 is accepted only from trusted provider evidence.
 app.post("/api/verification/selfie",requireAuth,express.raw({type:["image/jpeg","image/png","image/webp"],limit:"8mb"}),async(req,res)=>{
  if(req.get("X-Biometric-Consent")!=="granted")return res.status(400).json({error:"Please consent to private camera evidence review"});
  const selfie=req.body,ct=String(req.get("content-type")||"").split(";")[0].toLowerCase();
