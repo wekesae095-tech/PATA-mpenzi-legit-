@@ -81,6 +81,7 @@ jobs:
           const html = read('index.html');
           if (html.includes('API+"/api/auth/face-verify"')) throw Error('Client must not unlock Discovery from a still-image face match alone');
           if (!html.includes('API+"/api/verification/selfie"')) throw Error('Client must submit selfie evidence to trusted verification');
+          if (!html.includes('id="biometric-consent"') || !html.includes('!$("biometric-consent")?.checked')) throw Error('Explicit biometric consent must be present and enforced before live verification');
           if (!read('backend/server.js').includes('Still-image face matching cannot approve identity')) throw Error('Legacy still-image verification endpoint must remain disabled');
           const accountHandlers = html.match(/\$\("account"\)\.onclick=/g) || [];
           if (accountHandlers.length !== 1) throw Error('Profile/Wallet button must have exactly one click handler');
