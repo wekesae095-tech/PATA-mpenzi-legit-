@@ -99,33 +99,6 @@ jobs:
           console.log('Hosting, database, camera, five-photo batch, account and calls checks passed');
           NODE
 
-      - name: Validate original Android release signing kit
-        env:
-          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: |
-          test -n "$KEYSTORE_B64" || { echo "::error::Missing repository secret ANDROID_KEYSTORE_BASE64"; exit 1; }
-          test -n "$ANDROID_KEYSTORE_PASSWORD" || { echo "::error::Missing repository secret ANDROID_KEYSTORE_PASSWORD"; exit 1; }
-          test -n "$ANDROID_KEY_ALIAS" || { echo "::error::Missing repository secret ANDROID_KEY_ALIAS"; exit 1; }
-          export ANDROID_KEY_PASSWORD="${ANDROID_KEY_PASSWORD:-$ANDROID_KEYSTORE_PASSWORD}"
-          python3 - <<'PY'
-          import base64, os, pathlib, re
-          encoded = re.sub(r"\s+", "", os.environ["KEYSTORE_B64"])
-          try:
-              data = base64.b64decode(encoded, validate=True)
-          except Exception as exc:
-              raise SystemExit("ANDROID_KEYSTORE_BASE64 is not valid complete Base64.") from exc
-          if not data:
-              raise SystemExit("ANDROID_KEYSTORE_BASE64 decoded to an empty keystore.")
-          path = pathlib.Path(os.environ["RUNNER_TEMP"]) / "pata-original-release.jks"
-          path.write_bytes(data)
-          print("Original Android keystore decoded; validating its alias and passwords without exposing values.")
-          PY
-          keytool -list -keystore "$RUNNER_TEMP/pata-original-release.jks" -storepass "$ANDROID_KEYSTORE_PASSWORD" -alias "$ANDROID_KEY_ALIAS" -keypass "$ANDROID_KEY_PASSWORD" >/dev/null
-          echo "Original Android release signing kit validated."
-          
       - name: Production registration, login and profile smoke test
         env:
           APP_URL: https://pata-mpenzi-legit.onrender.com
@@ -290,3 +263,30 @@ jobs:
           }
           if (failure) throw failure;
           NODE
+
+      - name: Validate original Android release signing kit
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          test -n "$KEYSTORE_B64" || { echo "::error::Missing repository secret ANDROID_KEYSTORE_BASE64"; exit 1; }
+          test -n "$ANDROID_KEYSTORE_PASSWORD" || { echo "::error::Missing repository secret ANDROID_KEYSTORE_PASSWORD"; exit 1; }
+          test -n "$ANDROID_KEY_ALIAS" || { echo "::error::Missing repository secret ANDROID_KEY_ALIAS"; exit 1; }
+          export ANDROID_KEY_PASSWORD="${ANDROID_KEY_PASSWORD:-$ANDROID_KEYSTORE_PASSWORD}"
+          python3 - <<'PY'
+          import base64, os, pathlib, re
+          encoded = re.sub(r"\s+", "", os.environ["KEYSTORE_B64"])
+          try:
+              data = base64.b64decode(encoded, validate=True)
+          except Exception as exc:
+              raise SystemExit("ANDROID_KEYSTORE_BASE64 is not valid complete Base64.") from exc
+          if not data:
+              raise SystemExit("ANDROID_KEYSTORE_BASE64 decoded to an empty keystore.")
+          path = pathlib.Path(os.environ["RUNNER_TEMP"]) / "pata-original-release.jks"
+          path.write_bytes(data)
+          print("Original Android keystore decoded; validating its alias and passwords without exposing values.")
+          PY
+          keytool -list -keystore "$RUNNER_TEMP/pata-original-release.jks" -storepass "$ANDROID_KEYSTORE_PASSWORD" -alias "$ANDROID_KEY_ALIAS" -keypass "$ANDROID_KEY_PASSWORD" >/dev/null
+          echo "Original Android release signing kit validated."
