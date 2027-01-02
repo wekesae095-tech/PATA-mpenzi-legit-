@@ -69,10 +69,19 @@ jobs:
 
       - name: Generate or sync Android project
         run: |
-          if [ -d android ]; then
+          if [ -f android/gradlew ] && [ -f android/app/src/main/AndroidManifest.xml ]; then
             npx cap sync android
           else
+            # The android/ folder may contain only the encrypted signing kit.
+            # Preserve it while generating the actual Capacitor Android platform.
+            if [ -d android/keystore ]; then
+              mv android/keystore "$RUNNER_TEMP/pata-android-keystore"
+            fi
+            rm -rf android
             npx cap add android
+            if [ -d "$RUNNER_TEMP/pata-android-keystore" ]; then
+              mv "$RUNNER_TEMP/pata-android-keystore" android/keystore
+            fi
             npx cap sync android
           fi
 
