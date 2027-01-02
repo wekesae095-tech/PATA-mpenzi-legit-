@@ -284,11 +284,23 @@ jobs:
           export ANDROID_KEY_PASSWORD="${ANDROID_KEY_PASSWORD:-$ANDROID_KEYSTORE_PASSWORD}"
           python3 - <<'PY'
           import base64, os, pathlib, re
-          encoded = re.sub(r"\s+", "", os.environ["KEYSTORE_B64"])
+          raw = os.environ["KEYSTORE_B64"].strip()
+          for prefix in ("ANDROID_KEYSTORE_BASE64=", "KEYSTORE_B64="):
+              if raw.startswith(prefix):
+                  raw = raw[len(prefix):].strip()
+                  break
+          if len(raw) >= 2 and raw[0] == raw[-1] and raw[0] in ("'", '"'):
+              raw = raw[1:-1].strip()
+          encoded = re.sub(r"\s+", "", raw)
+          if not re.fullmatch(r"[A-Za-z0-9+/]*={0,2}", encoded):
+              raise SystemExit("ANDROID_KEYSTORE_BASE64 contains non-Base64 characters; secret value withheld.")
+          if len(encoded) % 4 == 1:
+              raise SystemExit("ANDROID_KEYSTORE_BASE64 is truncated or incomplete.")
+          encoded += "=" * ((-len(encoded)) % 4)
           try:
               data = base64.b64decode(encoded, validate=True)
-          except Exception as exc:
-              raise SystemExit("ANDROID_KEYSTORE_BASE64 is not valid complete Base64.") from exc
+          except Exception:
+              raise SystemExit("ANDROID_KEYSTORE_BASE64 could not be decoded; secret value withheld.")
           if not data:
               raise SystemExit("ANDROID_KEYSTORE_BASE64 decoded to an empty keystore.")
           path = pathlib.Path(os.environ["RUNNER_TEMP"]) / "pata-original-release.jks"
