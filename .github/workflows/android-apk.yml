@@ -129,10 +129,81 @@ jobs:
           ./gradlew --no-daemon assembleDebug
           test -s app/build/outputs/apk/debug/app-debug.apk
 
-      - name: Upload installable APK
+      - name: Decode and validate original release signing identity
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          test -n "$KEYSTORE_B64" || { echo "::error::Missing ANDROID_KEYSTORE_BASE64 repository secret"; exit 1; }
+          test -n "$ANDROID_KEYSTORE_PASSWORD" || { echo "::error::Missing ANDROID_KEYSTORE_PASSWORD repository secret"; exit 1; }
+          test -n "$ANDROID_KEY_ALIAS" || { echo "::error::Missing ANDROID_KEY_ALIAS repository secret"; exit 1; }
+          export ANDROID_KEY_PASSWORD="${ANDROID_KEY_PASSWORD:-$ANDROID_KEYSTORE_PASSWORD}"
+          python3 - <<'PY'
+          import base64, os, pathlib, re
+          raw = os.environ["KEYSTORE_B64"].strip()
+          for prefix in ("ANDROID_KEYSTORE_BASE64=", "KEYSTORE_B64="):
+              if raw.startswith(prefix):
+                  raw = raw[len(prefix):].strip()
+                  break
+          if len(raw) >= 2 and raw[0] == raw[-1] and raw[0] in ("'", '"'):
+              raw = raw[1:-1].strip()
+          encoded = re.sub(r"\s+", "", raw)
+          if not re.fullmatch(r"[A-Za-z0-9+/]*={0,2}", encoded):
+              raise SystemExit("Signing secret contains characters outside Base64. Recheck the secret value; its contents were not printed.")
+          if len(encoded) % 4 == 1:
+              raise SystemExit("Signing secret is truncated or incomplete Base64 (invalid length).")
+          encoded += "=" * ((-len(encoded)) % 4)
+          try:
+              data = base64.b64decode(encoded, validate=True)
+          except Exception:
+              raise SystemExit("Signing secret could not be decoded as Base64; the value appears incomplete.")
+          if not data:
+              raise SystemExit("Signing secret decoded to an empty keystore.")
+          path = pathlib.Path(os.environ["RUNNER_TEMP"]) / "pata-original-release.jks"
+          path.write_bytes(data)
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env:
+              env.write(f"PATA_RELEASE_KEYSTORE={path}\n")
+          print(f"Original signing keystore decoded ({len(data)} bytes); secret value withheld.")
+          PY
+          keytool -list -keystore "$PATA_RELEASE_KEYSTORE" -storepass "$ANDROID_KEYSTORE_PASSWORD" -alias "$ANDROID_KEY_ALIAS" -keypass "$ANDROID_KEY_PASSWORD" >/dev/null
+          echo "Original release signing alias and passwords validated."
+
+      - name: Build and verify signed release APK
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        working-directory: android
+        run: |
+          export ANDROID_KEY_PASSWORD="${ANDROID_KEY_PASSWORD:-$ANDROID_KEYSTORE_PASSWORD}"
+          ./gradlew --no-daemon assembleRelease \
+            -Pandroid.injected.signing.store.file="$PATA_RELEASE_KEYSTORE" \
+            -Pandroid.injected.signing.store.password="$ANDROID_KEYSTORE_PASSWORD" \
+            -Pandroid.injected.signing.key.alias="$ANDROID_KEY_ALIAS" \
+            -Pandroid.injected.signing.key.password="$ANDROID_KEY_PASSWORD" \
+            -Pandroid.injected.signing.store.type=JKS
+          APK="app/build/outputs/apk/release/app-release.apk"
+          test -s "$APK"
+          APKSIGNER="$(find "$ANDROID_SDK_ROOT/build-tools" -type f -name apksigner | sort -V | tail -1)"
+          test -x "$APKSIGNER"
+          "$APKSIGNER" verify --verbose "$APK"
+          "$APKSIGNER" verify --print-certs "$APK" | grep -F "6C:C3:5D:11:EE:2F:27:B9:9B:41:2F:A4:17:99:6F:66:2D:A2:EC:49:4F:DD:03:C2:85:22:CF:5F:30:B1:F1:21"
+          echo "Signed release APK verified against the preserved original certificate."
+
+      - name: Upload installable debug APK
         uses: actions/upload-artifact@v4
         with:
           name: pata-mpenzi-legit-debug-apk
           path: android/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 14
+
+      - name: Upload original-identity signed release APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: pata-mpenzi-legit-signed-release-apk
+          path: android/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+          retention-days: 30
