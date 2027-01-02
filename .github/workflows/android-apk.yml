@@ -145,7 +145,7 @@ jobs:
         run: |
           test -n "$STORE_PASSWORD"
           test -n "$KEY_ALIAS"
-          python3 -c 'import base64,pathlib; p=pathlib.Path("android/keystore/pata-mpenzi-release.jks.enc.b64"); pathlib.Path("$RUNNER_TEMP/pata-release.enc").write_bytes(base64.b64decode("".join(p.read_text().split()),validate=True))'
+          python3 -c 'import base64,pathlib,os; p=pathlib.Path("android/keystore/pata-mpenzi-release.jks.enc.b64"); pathlib.Path(os.environ["RUNNER_TEMP"],"pata-release.enc").write_bytes(base64.b64decode("".join(p.read_text().split()),validate=True))'
           openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -pass env:STORE_PASSWORD -in "$RUNNER_TEMP/pata-release.enc" -out "$RUNNER_TEMP/pata-original-release.jks"
           chmod 600 "$RUNNER_TEMP/pata-original-release.jks"
           echo "PATA_RELEASE_KEYSTORE=$RUNNER_TEMP/pata-original-release.jks" >> "$GITHUB_ENV"
