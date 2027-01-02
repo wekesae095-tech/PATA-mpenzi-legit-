@@ -108,30 +108,37 @@ jobs:
           const appUrl = process.env.APP_URL;
           const apiUrl = process.env.API_URL;
           const origin = new URL(appUrl).origin;
-          // The Render API runs on the free tier and may need a longer cold-start window after idle suspension.
+          // Validate the static shell once, then poll the sleeping Free-tier API with
+          // bounded exponential backoff. A five-second tight loop can itself trigger
+          // edge rate limits and turn a cold start into repeated 429/502 responses.
+          const page = await fetch(appUrl, { cache: "no-store", signal: AbortSignal.timeout(20000) });
+          if (!page.ok) throw new Error(`Frontend returned HTTP ${page.status}`);
+          const html = await page.text();
+          const release = html.match(/<meta name="app-release" content="([^"]+)"/)?.[1];
+          if (release !== "pata-five-photo-auto-camera-2026-12-31-v4") throw new Error("Expected deployed camera preview-bypass release, received " + (release || "no app-release marker"));
           const deadline = Date.now() + 480000;
           let ready = false;
           let lastReadinessError = "no response received";
+          let delayMs = 10000;
           while (Date.now() < deadline) {
             try {
-              const page = await fetch(appUrl, { cache: "no-store", signal: AbortSignal.timeout(15000) });
-              if (!page.ok) throw new Error(`Frontend returned HTTP ${page.status}`);
-              const html = await page.text();
-              const release = html.match(/<meta name="app-release" content="([^"]+)"/)?.[1];
-          if (release !== "pata-five-photo-auto-camera-2026-12-31-v4") throw new Error("Expected deployed camera preview-bypass release, received " + (release || "no app-release marker"));
-              const response = await fetch(apiUrl + "/readyz", { headers: { Origin: origin }, signal: AbortSignal.timeout(20000) });
-              if (!response.ok) throw new Error(`API readiness returned HTTP ${response.status}`);
-              const data = await response.json();
-              if (!data.ok || data.database !== "connected") throw new Error("API database is not ready");
-              console.log("Production integration readiness (presence only):", JSON.stringify(data.integrations || {}));
-              if (!data.integrations?.didit) { const cfg=data.integrations?.diditConfig||{}; const missing=Object.entries(cfg).filter(([,present])=>!present).map(([name])=>name); console.warn("Verification provider is not configured; member onboarding may run, but camera verification and Discovery must remain locked:", missing.join(", ") || "provider status unavailable"); }
-              ready = true;
-              break;
+              const response = await fetch(apiUrl + "/readyz", { headers: { Origin: origin }, signal: AbortSignal.timeout(30000), cache: "no-store" });
+              if (response.ok) {
+                const data = await response.json();
+                if (!data.ok || data.database !== "connected") throw new Error("API database is not ready");
+                console.log("Production integration readiness (presence only):", JSON.stringify(data.integrations || {}));
+                if (!data.integrations?.didit) { const cfg=data.integrations?.diditConfig||{}; const missing=Object.entries(cfg).filter(([,present])=>!present).map(([name])=>name); console.warn("Verification provider is not configured; member onboarding may run, but camera verification and Discovery must remain locked:", missing.join(", ") || "provider status unavailable"); }
+                ready = true;
+                break;
+              }
+              const retryAfter = Number(response.headers.get("retry-after"));
+              throw new Error(`API readiness returned HTTP ${response.status}${Number.isFinite(retryAfter) && retryAfter > 0 ? " (Retry-After " + retryAfter + "s)" : ""}`);
             } catch (error) {
               lastReadinessError = error?.message || String(error);
               console.error("Production readiness attempt failed:", lastReadinessError);
               if (Date.now() >= deadline) throw new Error("Production readiness failed after retries: " + lastReadinessError);
-              await new Promise(resolve => setTimeout(resolve, 5000));
+              await new Promise(resolve => setTimeout(resolve, delayMs));
+              delayMs = Math.min(30000, Math.round(delayMs * 1.7));
             }
           }
           if (!ready) throw new Error("Production services did not become ready: " + lastReadinessError);
