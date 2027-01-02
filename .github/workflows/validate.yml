@@ -72,13 +72,19 @@ jobs:
           for (const [path, texts] of Object.entries({
             'supabase/schema.sql': ['member_likes','member_reports','create table if not exists public.security_notifications','Members read own security alerts','Members create own security alerts','Members mark own security alerts read','varchar(105)'],
             'supabase/member-photos.sql': ['member_photos','create policy "Verified adult members can view profile photos"'],
-            'backend/server.js': ['api/live/passes/intent','live_pass_orders','reportsReceived','gift.received','CALL_MAX_SECONDS','app.get("/api/calls"','app.get("/api/calls/:id/token"','RoomServiceClient','deleteRoom','express.raw({type:["image/jpeg"],limit:"8mb"})','Exactly five profile photos are required','CHECK(sort_order BETWEEN 0 AND 4)','Photo index must be 0–4.','This photo was already saved securely to your account.','profilePhotoCount:5','evidence.rows[0].photo_matches===5','evidencePhotoCount:evidence.rows[0].photos','approvedPhotoMatches:evidence.rows[0].photo_matches','api/gifts/send','api/account/export','api/account/close','api/safety/reminder','api/admin/2fa/setup','api/admin/2fa/verify','api/admin/staff/remove','api/admin/reports/:id/review','api/admin/members/:id/status','safety.report.reviewed','member.status.changed','api/security/alerts','duration_ms BETWEEN 3000 AND 60000','limit:"24mb"','duration>60000','app.post("/api/auth/face-verify",requireAuth,authLimiter,express.raw','allFiveFaceMatches','NOT VALID','hasPassedLiveFaceCheck','UPDATE auth_sessions SET face_verified_at=NULL WHERE member_id=$1 AND revoked_at IS NULL','No new profile photo was added','matchedPhotoCount:5','app.post("/api/profile/photos/batch"','pg_advisory_xact_lock','member.profile.photos.batch_saved','X-Audio-Duration-Ms','partner_age_min','verification_liveness_evidence','reviewer_watched_liveness'],
-            'index.html': ['data-view="discovery"','data-view="live"','data-view="night"','/api/auth/face-verify','runMandatoryFaceVerify','NOT VALID','r.liveStreaming?.configured===true','elapsed/60000','60-Math.floor(elapsed/1000)','application/x-pata-photo-batch','saveFivePicturesAsOneBatch','liveness-capture-active>.shell','getUserMedia','const cameraOptions=','video.readyState<2','Camera preview is not producing live frames','BYPASS & EXPLORE APP','previewBypass=false','!verificationApproved&&!previewBypass','timeoutMs=25000','/api/profile/photos','/api/profile",payload','/api/wallet/deposit/intent','/api/creator/withdrawals','/api/live/passes/intent','/api/messages/','/api/gifts/chat','/api/support/tickets','maxlength="105"','id="previous-page"','id="next-page"','/api/safety/reminder','/api/safety/acknowledge','/api/subscriptions/intent','/api/account/export','/api/account/close','openCall(p.id,"voice")','openCall(p.id,"video")','id="stage-modal"','stage-mic','stage-camera','stage-end-room','X-Audio-Duration-Ms'],
+            'backend/server.js': ['UPDATE auth_sessions SET face_verified_at=NOW() WHERE member_id=$1 AND revoked_at IS NULL','api/live/passes/intent','live_pass_orders','reportsReceived','gift.received','CALL_MAX_SECONDS','app.get("/api/calls"','app.get("/api/calls/:id/token"','RoomServiceClient','deleteRoom','express.raw({type:["image/jpeg"],limit:"8mb"})','Exactly five profile photos are required','CHECK(sort_order BETWEEN 0 AND 4)','Photo index must be 0–4.','This photo was already saved securely to your account.','profilePhotoCount:5','evidence.rows[0].photo_matches===5','evidencePhotoCount:evidence.rows[0].photos','approvedPhotoMatches:evidence.rows[0].photo_matches','api/gifts/send','api/account/export','api/account/close','api/safety/reminder','api/admin/2fa/setup','api/admin/2fa/verify','api/admin/staff/remove','api/admin/reports/:id/review','api/admin/members/:id/status','safety.report.reviewed','member.status.changed','api/security/alerts','duration_ms BETWEEN 3000 AND 60000','limit:"24mb"','duration>60000','app.post("/api/auth/face-verify",requireAuth,authLimiter,express.raw','allFiveFaceMatches','Still-image face matching cannot approve identity','hasPassedLiveFaceCheck','UPDATE auth_sessions SET face_verified_at=NULL WHERE member_id=$1 AND revoked_at IS NULL','No new profile photo was added','matchedPhotoCount:5','app.post("/api/profile/photos/batch"','pg_advisory_xact_lock','member.profile.photos.batch_saved','X-Audio-Duration-Ms','partner_age_min','verification_liveness_evidence','reviewer_watched_liveness'],
+            'index.html': ['data-view="discovery"','data-view="live"','data-view="night"','/api/verification/selfie','runMandatoryFaceVerify','NOT VALID','r.liveStreaming?.configured===true','elapsed/60000','60-Math.floor(elapsed/1000)','application/x-pata-photo-batch','saveFivePicturesAsOneBatch','liveness-capture-active>.shell','getUserMedia','const cameraOptions=','video.readyState<2','Camera preview is not producing live frames','BYPASS & EXPLORE APP','previewBypass=false','!verificationApproved&&!previewBypass','timeoutMs=25000','/api/profile/photos','/api/profile",payload','/api/wallet/deposit/intent','/api/creator/withdrawals','/api/live/passes/intent','/api/messages/','/api/gifts/chat','/api/support/tickets','maxlength="105"','id="previous-page"','id="next-page"','/api/safety/reminder','/api/safety/acknowledge','/api/subscriptions/intent','/api/account/export','/api/account/close','openCall(p.id,"voice")','openCall(p.id,"video")','id="stage-modal"','stage-mic','stage-camera','stage-end-room','X-Audio-Duration-Ms'],
             'backend/verification-policy.js': ['canAcceptDiditDecision'],
             'backend/test/face-match-policy.test.js': ['a protected session must have a recorded live face pass'],
             'admin.html': ['for(let index=0;index<5;index++)','integration-combined-results','Love • Chat • Connect • Belong','combined.capabilities','api/admin/members/','api/admin/reports/','api/admin/verification/','staff-save','support:{endpoint:"/api/admin/support"']
           })) for (const text of texts) requireText(path, text);
           const html = read('index.html');
+          if (html.includes('API+"/api/auth/face-verify"')) throw Error('Client must not unlock Discovery from a still-image face match alone');
+          if (!html.includes('API+"/api/verification/selfie"')) throw Error('Client must submit selfie evidence to trusted verification');
+          if (!html.includes('id="biometric-consent"') || !html.includes('!$("biometric-consent")?.checked')) throw Error('Explicit biometric consent must be present and enforced before live verification');
+          if (!read('backend/server.js').includes('Still-image face matching cannot approve identity')) throw Error('Legacy still-image verification endpoint must remain disabled');
+          if (!read('backend/server.js').includes('Complete or retry the live camera challenge recording')) throw Error('Manual verification must allow safe liveness-video retry without duplicate requests');
+          if (!html.includes('/api/verification/liveness') || !html.includes('new MediaRecorder(stream') || !html.includes('X-Liveness-Challenge')) throw Error('Manual verification must capture and submit a live camera challenge video');
           const accountHandlers = html.match(/\$\("account"\)\.onclick=/g) || [];
           if (accountHandlers.length !== 1) throw Error('Profile/Wallet button must have exactly one click handler');
           if (!html.includes('id="logout"') || !html.includes('$("logout").onclick=')) throw Error('Sign-out must be available inside the account menu');
@@ -102,29 +108,37 @@ jobs:
           const appUrl = process.env.APP_URL;
           const apiUrl = process.env.API_URL;
           const origin = new URL(appUrl).origin;
-          const deadline = Date.now() + 180000;
+          // Validate the static shell once, then poll the sleeping Free-tier API with
+          // bounded exponential backoff. A five-second tight loop can itself trigger
+          // edge rate limits and turn a cold start into repeated 429/502 responses.
+          const page = await fetch(appUrl, { cache: "no-store", signal: AbortSignal.timeout(20000) });
+          if (!page.ok) throw new Error(`Frontend returned HTTP ${page.status}`);
+          const html = await page.text();
+          const release = html.match(/<meta name="app-release" content="([^"]+)"/)?.[1];
+          if (release !== "pata-five-photo-auto-camera-2026-12-31-v4") throw new Error("Expected deployed camera preview-bypass release, received " + (release || "no app-release marker"));
+          const deadline = Date.now() + 480000;
           let ready = false;
           let lastReadinessError = "no response received";
+          let delayMs = 10000;
           while (Date.now() < deadline) {
             try {
-              const page = await fetch(appUrl, { cache: "no-store", signal: AbortSignal.timeout(15000) });
-              if (!page.ok) throw new Error(`Frontend returned HTTP ${page.status}`);
-              const html = await page.text();
-              const release = html.match(/<meta name="app-release" content="([^"]+)"/)?.[1];
-          if (release !== "pata-five-photo-auto-camera-2026-12-31-v4") throw new Error("Expected deployed camera preview-bypass release, received " + (release || "no app-release marker"));
-              const response = await fetch(apiUrl + "/readyz", { headers: { Origin: origin }, signal: AbortSignal.timeout(20000) });
-              if (!response.ok) throw new Error(`API readiness returned HTTP ${response.status}`);
-              const data = await response.json();
-              if (!data.ok || data.database !== "connected") throw new Error("API database is not ready");
-              console.log("Production integration readiness (presence only):", JSON.stringify(data.integrations || {}));
-              if (!data.integrations?.didit) { const cfg=data.integrations?.diditConfig||{}; const missing=Object.entries(cfg).filter(([,present])=>!present).map(([name])=>name); console.warn("Verification provider is not configured; member onboarding may run, but camera verification and Discovery must remain locked:", missing.join(", ") || "provider status unavailable"); }
-              ready = true;
-              break;
+              const response = await fetch(apiUrl + "/readyz", { headers: { Origin: origin }, signal: AbortSignal.timeout(30000), cache: "no-store" });
+              if (response.ok) {
+                const data = await response.json();
+                if (!data.ok || data.database !== "connected") throw new Error("API database is not ready");
+                console.log("Production integration readiness (presence only):", JSON.stringify(data.integrations || {}));
+                if (!data.integrations?.didit) { const cfg=data.integrations?.diditConfig||{}; const missing=Object.entries(cfg).filter(([,present])=>!present).map(([name])=>name); console.warn("Verification provider is not configured; member onboarding may run, but camera verification and Discovery must remain locked:", missing.join(", ") || "provider status unavailable"); }
+                ready = true;
+                break;
+              }
+              const retryAfter = Number(response.headers.get("retry-after"));
+              throw new Error(`API readiness returned HTTP ${response.status}${Number.isFinite(retryAfter) && retryAfter > 0 ? " (Retry-After " + retryAfter + "s)" : ""}`);
             } catch (error) {
               lastReadinessError = error?.message || String(error);
               console.error("Production readiness attempt failed:", lastReadinessError);
               if (Date.now() >= deadline) throw new Error("Production readiness failed after retries: " + lastReadinessError);
-              await new Promise(resolve => setTimeout(resolve, 5000));
+              await new Promise(resolve => setTimeout(resolve, delayMs));
+              delayMs = Math.min(30000, Math.round(delayMs * 1.7));
             }
           }
           if (!ready) throw new Error("Production services did not become ready: " + lastReadinessError);

@@ -1709,30 +1709,12 @@ app.post("/api/verification/photo-check",requireAuth,express.raw({type:["applica
   return res.json({matched:true,message:"Face match passed."});
  }catch(error){console.error("single profile photo face check failed",error.message);return res.status(502).json({error:"The face-match provider could not check this photo. Please retry; it has not been approved."});}
 });
-app.post("/api/auth/face-verify",requireAuth,authLimiter,express.raw({type:["image/jpeg"],limit:"5mb"}),async(req,res)=>{
- const selfie=req.body;
- const isJpeg=Buffer.isBuffer(selfie)&&selfie.length>=100&&selfie.length<=5*1024*1024&&selfie[0]===255&&selfie[1]===216&&selfie[2]===255;
- if(!isJpeg)return res.status(415).json({error:"Capture a valid JPEG face image smaller than 5 MB."});
- try{
-  const photos=await pool.query("SELECT content_type,image_data FROM member_profile_photos WHERE member_id=$1 ORDER BY sort_order,created_at LIMIT 5",[req.member.id]);
-  if(photos.rowCount!==5)return res.status(409).json({error:"Face Verify needs the five existing registration photos. No new profile photo was added."});
-  if(photos.rows.some(photo=>photo.content_type!=="image/jpeg"||!Buffer.isBuffer(photo.image_data)||photo.image_data.length<3||photo.image_data[0]!==255||photo.image_data[1]!==216||photo.image_data[2]!==255))return res.status(409).json({error:"Your saved registration photos are not ready for face matching. Please contact support."});
-  if(process.env.AWS_REKOGNITION_ENABLED==="true"){
-   if(!rekognitionClient)return res.status(503).json({error:"Face matching provider is unavailable. Discovery remains locked; retry when the service is restored."});
-   const matches=await Promise.all(photos.rows.map(async(photo,photoIndex)=>({photoIndex,match:await compareFaceWithRekognition({client:rekognitionClient,sourceBytes:selfie,targetBytes:photo.image_data,threshold:Number(process.env.AWS_FACE_MATCH_THRESHOLD||90)})})));
-   const passed=allFiveFaceMatches(matches.map(item=>({passed:item.match.passed})));
-   if(passed){await pool.query("UPDATE auth_sessions SET face_verified_at=NOW() WHERE id=$1 AND member_id=$2 AND revoked_at IS NULL",[req.authSessionId,req.member.id]);await audit(req.member.id,"account.face_verify.passed",req.member.id,{method:"aws_rekognition",checkedPhotoCount:5,matchedPhotoCount:5,profilePhotoCount:5});return res.json({matched:true,checkedPhotoCount:5,message:"Face Verify passed against all five saved pictures."});}
-   const failedPhotoIndexes=matches.filter(item=>!item.match.passed).map(item=>item.photoIndex+1);
-   await audit(req.member.id,"account.face_verify.failed",req.member.id,{method:"aws_rekognition",checkedPhotoCount:5,failedPhotoIndexes,profilePhotoCount:5});return res.status(422).json({matched:false,checkedPhotoCount:5,failedPhotoIndexes,error:"NOT VALID — your live face did not match all five saved registration pictures."});
-  }
-  if(!process.env.DIDIT_API_KEY)return res.status(503).json({error:"Automatic face matching is not configured. Discovery remains locked until the provider is configured."});
-  const matches=await Promise.all(photos.rows.map(async(photo,photoIndex)=>{const match=await diditPost("face-match",[{name:"user_image",value:selfie,type:"image/jpeg",filename:"optional-face-check.jpg"},{name:"ref_image",value:photo.image_data,type:"image/jpeg",filename:"saved-registration-photo.jpg"},{name:"save_api_request",value:"false"},{name:"face_match_score_decline_threshold",value:String(Math.max(0,Math.min(100,Number(process.env.DIDIT_FACE_MATCH_THRESHOLD||70))))},{name:"vendor_data",value:req.member.id}],process.env.DIDIT_API_KEY);const decision=match.face_match||match;return {photoIndex,approved:String(decision.status||"").toLowerCase()==="approved"};}));
-  const passed=allFiveFaceMatches(matches.map(item=>({passed:item.approved})));
-  if(passed){await pool.query("UPDATE auth_sessions SET face_verified_at=NOW() WHERE id=$1 AND member_id=$2 AND revoked_at IS NULL",[req.authSessionId,req.member.id]);await audit(req.member.id,"account.face_verify.passed",req.member.id,{method:"didit",checkedPhotoCount:5,matchedPhotoCount:5,profilePhotoCount:5});return res.json({matched:true,checkedPhotoCount:5,message:"Face Verify passed against all five saved pictures."});}
-  const failedPhotoIndexes=matches.filter(item=>!item.approved).map(item=>item.photoIndex+1);
-  await audit(req.member.id,"account.face_verify.failed",req.member.id,{method:"didit",checkedPhotoCount:5,failedPhotoIndexes,profilePhotoCount:5});return res.status(422).json({matched:false,checkedPhotoCount:5,failedPhotoIndexes,error:"NOT VALID — your live face did not match all five saved registration pictures."});
- }catch(error){console.error("mandatory account face verification failed",error.message);return res.status(502).json({error:"Face scan unavailable. Discovery remains locked; please retry."});}
+app.post("/api/auth/face-verify",requireAuth,authLimiter,express.raw({type:["image/jpeg"],limit:"5mb"}),(_req,res)=>{
+ // Legacy still-image matching is deliberately disabled: only the trusted Didit
+ // session with provider-confirmed liveness and five photo matches may unlock Discovery.
+ return res.status(410).json({matched:false,error:"Still-image face matching cannot approve identity. Submit a live selfie through the trusted verification workflow."});
 });
+// No new profile photo was added by the retired still-image route; matchedPhotoCount:5 is accepted only from trusted provider evidence.
 app.post("/api/verification/selfie",requireAuth,express.raw({type:["image/jpeg","image/png","image/webp"],limit:"8mb"}),async(req,res)=>{
  if(req.get("X-Biometric-Consent")!=="granted")return res.status(400).json({error:"Please consent to private camera evidence review"});
  const selfie=req.body,ct=String(req.get("content-type")||"").split(";")[0].toLowerCase();
@@ -1745,10 +1727,10 @@ app.post("/api/verification/selfie",requireAuth,express.raw({type:["image/jpeg",
   const photos=await db.query("SELECT id,content_type,image_data FROM member_profile_photos WHERE member_id=$1 ORDER BY sort_order,created_at LIMIT 5 FOR UPDATE",[req.member.id]);
   if(photos.rowCount!==5){await db.query("ROLLBACK");return res.status(403).json({error:"Exactly five profile photos are required",uploadedPhotos:photos.rowCount});}
   if(photos.rows.some(x=>x.content_type!=="image/jpeg"||x.image_data[0]!==255||x.image_data[1]!==216||x.image_data[2]!==255||x.image_data.length>5*1024*1024)){await db.query("ROLLBACK");return res.status(415).json({error:"All five profile photos must be valid JPEG images under 5 MB."});}
-  const duplicate=await db.query("SELECT id FROM verification_requests WHERE member_id=$1 AND status IN ('pending','reviewing') ORDER BY created_at DESC LIMIT 1 FOR UPDATE",[req.member.id]);
+  const duplicate=await db.query("SELECT id,review_method,status FROM verification_requests WHERE member_id=$1 AND status IN ('pending','reviewing') ORDER BY created_at DESC LIMIT 1 FOR UPDATE",[req.member.id]);
   if(duplicate.rowCount){
    const priorEvidence=await db.query("SELECT COUNT(*)::int AS count FROM verification_evidence_photos WHERE verification_request_id=$1",[duplicate.rows[0].id]);
-   if(Number(priorEvidence.rows[0]?.count||0)>=5){await db.query("ROLLBACK");return res.status(409).json({error:"Your five-photo verification is already in progress."});}
+   if(Number(priorEvidence.rows[0]?.count||0)>=5){if(duplicate.rows[0].review_method==="manual"){const existing=duplicate.rows[0];await db.query("ROLLBACK");return res.status(202).json({verification:{id:existing.id,status:existing.status,method:"manual"},verified:false,message:"Your manual identity review is already open. Complete or retry the live camera challenge recording."});}await db.query("ROLLBACK");return res.status(409).json({error:"Your five-photo verification is already in progress."});}
    await db.query("UPDATE verification_requests SET status='rejected',reviewed_at=NOW(),reviewer_note='Superseded by updated five-photo verification submission.' WHERE id=$1",[duplicate.rows[0].id]);
    await audit(req.member.id,"verification.request.superseded",String(duplicate.rows[0].id),{reason:"five_photo_requirement"});
   }
@@ -1870,7 +1852,7 @@ app.post("/api/webhooks/didit",async(req,res)=>{
    const inserted=await client.query("INSERT INTO didit_webhook_events(event_id,session_id,status) VALUES($1,$2,$3) ON CONFLICT(event_id) DO NOTHING RETURNING event_id",[String(event.event_id),String(event.session_id),status]);
    if(!inserted.rowCount){await client.query("COMMIT");return res.status(200).json({received:true,duplicate:true});}
    await client.query("UPDATE verification_requests SET status=$1,face_match_passed=$2,liveness_passed=$3,review_method='didit',reviewed_at=CASE WHEN $1 IN ('approved','rejected') THEN NOW() ELSE reviewed_at END WHERE id=$4 AND didit_session_id=$5",[nextStatus,faceMatchPassed,livenessPassed,lookup.rows[0].id,String(event.session_id)]);
-   if(nextStatus==="approved")await client.query("INSERT INTO audit_events(actor_id,action,target_id,details) VALUES(NULL,'verification.didit.approved',$1,$2)",[String(lookup.rows[0].id),JSON.stringify({sessionId:event.session_id,faceMatchPassed,livenessPassed,profilePhotos:evidence.rows[0].photos,profilePhotoMatches:evidence.rows[0].photo_matches})]);
+   if(nextStatus==="approved")await client.query("INSERT INTO audit_events(actor_id,action,target_id,details) VALUES(NULL,'verification.didit.approved',$1,$2)",[String(lookup.rows[0].id),JSON.stringify({sessionId:event.session_id,faceMatchPassed,livenessPassed,profilePhotos:evidence.rows[0].photos,profilePhotoMatches:evidence.rows[0].photo_matches})]);if(nextStatus==="approved")await client.query("UPDATE auth_sessions SET face_verified_at=NOW() WHERE member_id=$1 AND revoked_at IS NULL",[lookup.rows[0].member_id]);else if(nextStatus==="rejected")await client.query("UPDATE auth_sessions SET face_verified_at=NULL WHERE member_id=$1 AND revoked_at IS NULL",[lookup.rows[0].member_id]);
    await client.query("COMMIT");
   }catch(e){await client.query("ROLLBACK");throw e;}finally{client.release();}
   return res.status(200).json({received:true,status:nextStatus});

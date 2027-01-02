@@ -67,10 +67,23 @@ jobs:
           cp index.html calls.html live.html admin.html manifest.webmanifest sw.js supabase-config.js www/
           cp icons/pata-icon.svg www/icons/
 
-      - name: Generate Android project
+      - name: Generate or sync Android project
         run: |
-          npx cap add android
-          npx cap sync android
+          if [ -f android/gradlew ] && [ -f android/app/src/main/AndroidManifest.xml ]; then
+            npx cap sync android
+          else
+            # The android/ folder may contain only the encrypted signing kit.
+            # Preserve it while generating the actual Capacitor Android platform.
+            if [ -d android/keystore ]; then
+              mv android/keystore "$RUNNER_TEMP/pata-android-keystore"
+            fi
+            rm -rf android
+            npx cap add android
+            if [ -d "$RUNNER_TEMP/pata-android-keystore" ]; then
+              mv "$RUNNER_TEMP/pata-android-keystore" android/keystore
+            fi
+            npx cap sync android
+          fi
 
       - name: Configure Android camera and microphone permissions
         run: |
@@ -129,10 +142,57 @@ jobs:
           ./gradlew --no-daemon assembleDebug
           test -s app/build/outputs/apk/debug/app-debug.apk
 
-      - name: Upload installable APK
+      - name: Upload installable debug APK
         uses: actions/upload-artifact@v4
         with:
           name: pata-mpenzi-legit-debug-apk
           path: android/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 14
+
+      - name: Restore original release signing identity
+        env:
+          STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          test -n "$STORE_PASSWORD"
+          test -n "$KEY_ALIAS"
+          python3 -c 'import base64,pathlib,os; p=pathlib.Path("android/keystore/pata-mpenzi-release.jks.enc.b64"); pathlib.Path(os.environ["RUNNER_TEMP"],"pata-release.enc").write_bytes(base64.b64decode("".join(p.read_text().split()),validate=True))'
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -pass env:STORE_PASSWORD -in "$RUNNER_TEMP/pata-release.enc" -out "$RUNNER_TEMP/pata-original-release.jks"
+          chmod 600 "$RUNNER_TEMP/pata-original-release.jks"
+          echo "PATA_RELEASE_KEYSTORE=$RUNNER_TEMP/pata-original-release.jks" >> "$GITHUB_ENV"
+          echo "e482cf56d0da4772c6be3bf5469c70d5b5fe8692937df48cf8e26ebb03897538  $RUNNER_TEMP/pata-original-release.jks" | sha256sum --check -
+          keytool -list -keystore "$RUNNER_TEMP/pata-original-release.jks" -storepass "$STORE_PASSWORD" -alias "$KEY_ALIAS" -keypass "${KEY_PASSWORD:-$STORE_PASSWORD}" >/dev/null
+          echo "Original signing identity validated."
+
+      - name: Build and verify signed release APK
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        working-directory: android
+        run: |
+          export ANDROID_KEY_PASSWORD="${ANDROID_KEY_PASSWORD:-$ANDROID_KEYSTORE_PASSWORD}"
+          ./gradlew --no-daemon assembleRelease \
+            -Pandroid.injected.signing.store.file="$PATA_RELEASE_KEYSTORE" \
+            -Pandroid.injected.signing.store.password="$ANDROID_KEYSTORE_PASSWORD" \
+            -Pandroid.injected.signing.key.alias="$ANDROID_KEY_ALIAS" \
+            -Pandroid.injected.signing.key.password="$ANDROID_KEY_PASSWORD" \
+            -Pandroid.injected.signing.store.type=JKS
+          APK="app/build/outputs/apk/release/app-release.apk"
+          test -s "$APK"
+          APKSIGNER="$(find "$ANDROID_SDK_ROOT/build-tools" -type f -name apksigner | sort -V | tail -1)"
+          test -x "$APKSIGNER"
+          "$APKSIGNER" verify --verbose "$APK"
+          keytool -printcert -jarfile "$APK" | tr '[:lower:]' '[:upper:]' | grep -F "6C:C3:5D:11:EE:2F:27:B9:9B:41:2F:A4:17:99:6F:66:2D:A2:EC:49:4F:DD:03:C2:85:22:CF:5F:30:B1:F1:21"
+          echo "Signed release APK verified against the preserved original certificate."
+
+      - name: Upload original-identity signed release APK
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pata-mpenzi-legit-signed-release-apk
+          path: android/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+          retention-days: 30
