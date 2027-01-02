@@ -137,48 +137,21 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      - name: Decode and validate original release signing identity
+      - name: Restore original release signing identity
         env:
-          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          test -n "$KEYSTORE_B64" || { echo "::error::Missing ANDROID_KEYSTORE_BASE64 repository secret"; exit 1; }
-          test -n "$ANDROID_KEYSTORE_PASSWORD" || { echo "::error::Missing ANDROID_KEYSTORE_PASSWORD repository secret"; exit 1; }
-          test -n "$ANDROID_KEY_ALIAS" || { echo "::error::Missing ANDROID_KEY_ALIAS repository secret"; exit 1; }
-          export ANDROID_KEY_PASSWORD="${ANDROID_KEY_PASSWORD:-$ANDROID_KEYSTORE_PASSWORD}"
-          python3 - <<'PY'
-          import base64, os, pathlib, re
-          raw = os.environ["KEYSTORE_B64"].strip()
-          for prefix in ("ANDROID_KEYSTORE_BASE64=", "KEYSTORE_B64="):
-              if raw.startswith(prefix):
-                  raw = raw[len(prefix):].strip()
-                  break
-          if len(raw) >= 2 and raw[0] == raw[-1] and raw[0] in ("'", '"'):
-              raw = raw[1:-1].strip()
-          encoded = re.sub(r"\s+", "", raw)
-          padding = len(encoded) - len(encoded.rstrip("="))
-          print(f"Signing secret shape check: {len(encoded)} characters, modulo-4={len(encoded) % 4}, trailing-padding={padding}; secret value withheld.")
-          if not re.fullmatch(r"[A-Za-z0-9+/]*={0,2}", encoded):
-              raise SystemExit("Signing secret contains characters outside Base64. Recheck the secret value; its contents were not printed.")
-          if len(encoded) % 4 == 1:
-              raise SystemExit("Signing secret is truncated or incomplete Base64 (invalid length).")
-          encoded += "=" * ((-len(encoded)) % 4)
-          try:
-              data = base64.b64decode(encoded, validate=True)
-          except Exception:
-              raise SystemExit("Signing secret could not be decoded as Base64; the value appears incomplete.")
-          if not data:
-              raise SystemExit("Signing secret decoded to an empty keystore.")
-          path = pathlib.Path(os.environ["RUNNER_TEMP"]) / "pata-original-release.jks"
-          path.write_bytes(data)
-          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env:
-              env.write(f"PATA_RELEASE_KEYSTORE={path}\n")
-          print(f"Original signing keystore decoded ({len(data)} bytes); secret value withheld.")
-          PY
-          keytool -list -keystore "$PATA_RELEASE_KEYSTORE" -storepass "$ANDROID_KEYSTORE_PASSWORD" -alias "$ANDROID_KEY_ALIAS" -keypass "$ANDROID_KEY_PASSWORD" >/dev/null
-          echo "Original release signing alias and passwords validated."
+          test -n "$STORE_PASSWORD"
+          test -n "$KEY_ALIAS"
+          python3 -c 'import base64,pathlib; p=pathlib.Path("android/keystore/pata-mpenzi-release.jks.enc.b64"); pathlib.Path("$RUNNER_TEMP/pata-release.enc").write_bytes(base64.b64decode("".join(p.read_text().split()),validate=True))'
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -pass env:STORE_PASSWORD -in "$RUNNER_TEMP/pata-release.enc" -out "$RUNNER_TEMP/pata-original-release.jks"
+          chmod 600 "$RUNNER_TEMP/pata-original-release.jks"
+          echo "PATA_RELEASE_KEYSTORE=$RUNNER_TEMP/pata-original-release.jks" >> "$GITHUB_ENV"
+          echo "e482cf56d0da4772c6be3bf5469c70d5b5fe8692937df48cf8e26ebb03897538  $RUNNER_TEMP/pata-original-release.jks" | sha256sum --check -
+          keytool -list -keystore "$RUNNER_TEMP/pata-original-release.jks" -storepass "$STORE_PASSWORD" -alias "$KEY_ALIAS" -keypass "${KEY_PASSWORD:-$STORE_PASSWORD}" >/dev/null
+          echo "Original signing identity validated."
 
       - name: Build and verify signed release APK
         env:
