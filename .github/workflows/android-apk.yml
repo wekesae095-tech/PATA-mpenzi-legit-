@@ -67,10 +67,14 @@ jobs:
           cp index.html calls.html live.html admin.html manifest.webmanifest sw.js supabase-config.js www/
           cp icons/pata-icon.svg www/icons/
 
-      - name: Generate Android project
+      - name: Generate or sync Android project
         run: |
-          npx cap add android
-          npx cap sync android
+          if [ -d android ]; then
+            npx cap sync android
+          else
+            npx cap add android
+            npx cap sync android
+          fi
 
       - name: Configure Android camera and microphone permissions
         run: |
